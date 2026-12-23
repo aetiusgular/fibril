@@ -1,0 +1,62 @@
+<h1 align="center">Fibril</h1>
+
+<p align="center">A desktop app for coding agents, sorted by chat.</p>
+
+<p align="center">
+  <img width="1280" alt="Fibril with chats from two projects side by side" src="docs/screenshot.png" />
+</p>
+
+Fibril runs the coding agents you already have, with your own sign-ins or your own local models. Every chat from every project is in one list. You can switch the agent in the middle of a chat, put chats from different projects next to each other, and read the whole command or the whole change before you allow it.
+
+> [!NOTE]
+> Fibril is early, and there are no downloads yet. It runs from source on Linux, where it was built and tested. The Mac build has not been tested yet, and with it computer use, voice input and the iOS simulator tab, which need a Mac. The Android tab has only been tried with a stand-in for a phone. Nobody has tried Windows.
+
+## What it does
+
+- **One list of chats.** All projects together, by date or by project. Whatever waits for you is on top.
+- **Any agent, same chat.** Start with Pi on a local model and go on with Claude Code. The next agent gets a written handoff, or the full history if you want.
+- **Approvals you can read.** The full command or the full change, with every line. Allow it once or for the whole chat, or set the chat to Never ask and let the agent work. Pi has no approvals of its own, so Fibril adds them.
+- **Tabs next to the chat.** Terminal, browser, Markdown, files, and an Android phone or iOS simulator. Drag a tab to split. Two projects can share a split.
+- **Projects.** Each has its chats, instructions, scheduled tasks and files.
+- **Artifacts.** The documents, pages and pictures your agents made, with their versions.
+- **Agents page.** What each agent is doing right now, in every project.
+- **Your look.** Background color by hex code, opacity, or a picture. Text stays readable.
+
+## Agents
+
+| Agent | In Fibril |
+| --- | --- |
+| Claude Code, Codex, Pi, OpenCode | tested |
+| Cursor, Grok Build, Antigravity, omp, fx, Hermes Agent, Devin | built in, not tried yet |
+| Anything else that speaks the [Agent Client Protocol](https://agentclientprotocol.com) | add it by its command |
+
+Fibril starts the agents' own programs and does not sell tokens. For local models, point Pi or OpenCode at your server (llama.cpp, llama-swap, Ollama, LM Studio, vLLM).
+
+## Run it from source
+
+You need Node.js 22 or newer, a stable Rust toolchain, and at least one agent that is installed and signed in ([agent setup](docs/providers.md)). Linux and macOS also need the usual build packages ([building](docs/building.md)).
+
+```sh
+git clone https://github.com/opone111/fibril.git
+cd fibril
+npm install
+npm run tauri dev
+```
+
+This opens Fibril Dev, which keeps its data apart from an installed Fibril.
+
+## What leaves your computer
+
+Fibril has no account, no server and no telemetry. Your agents talk to their own services, as they do without Fibril.
+
+Fibril itself looks up a few things: titles of links you send, your plan's usage, new versions of your agents, and your GitHub repositories through `gh`. Each has a switch in Settings, under General, More general settings, Outbound calls. It also reads the public list of agents when you open that list, and downloads a speech model if you turn on voice input.
+
+An agent can edit files and run commands on your computer. The approvals are there to be read. If you turn them off, you trust the agent as much as you would in a terminal.
+
+## Contributing
+
+Bug reports and small fixes are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first.
+
+## License
+
+[MIT](LICENSE). [NOTICE](NOTICE) lists the projects it builds on. Agent names and logos are trademarks of their owners, who have nothing to do with Fibril.

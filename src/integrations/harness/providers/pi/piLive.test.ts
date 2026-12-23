@@ -1,0 +1,362 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  close: vi.fn(),
+  request: vi.fn(),
+  resolveBinary: vi.fn(),
+  spawnChild: vi.fn(),
+  killChild: vi.fn(),
+  writeChild: vi.fn(),
+  insideOnDisk: vi.fn((_paths: string[]) => true),
+  frames: [] as Array<(record: Record<string, unknown>) => void>,
+}));
+
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: vi.fn(async (name: string, args?: { paths?: string[] }) => {
+    if (name === "pi_ask_first_path") return "/data/pi/ask-first.ts";
+    if (name === "approval_paths_within") return mocks.insideOnDisk(args?.paths ?? []);
+    throw new Error(name);
+  }),
+}));
+
+vi.mock("../../core/child", () => ({
+  killChild: mocks.killChild,
+  resolveOmpBinary: vi.fn(),
+  resolvePiBinary: mocks.resolveBinary,
+  spawnChild: mocks.spawnChild,
+  unwatchChild: vi.fn(),
+  watchChild: vi.fn(),
+  writeChild: mocks.writeChild,
+}));
+
+vi.mock("./piClient", () => ({
+  PiRpc: class {
+    constructor(
+      _sessionId: string,
+      onFrame: (record: Record<string, unknown>) => void,
+    ) {
+      mocks.frames.push(onFrame);
+    }
+
+    request = mocks.request;
+    close = mocks.close;
+    pushLine = vi.fn();
+  },
+}));
+
+import { compactPiContext, respondPiApproval, stopPiSession } from "./pi";
+import { piAdapter } from "./piAdapter";
+import type { HarnessEvent } from "../../core/types";
+import { toolExecutionEndFromEvent } from "./piProtocol";
+
+describe("Pi live session", () => {
+  beforeEach(() => {
+    mocks.close.mockReset();
+    mocks.request.mockReset();
+    mocks.resolveBinary.mockReset();
+    mocks.spawnChild.mockReset();
+    mocks.killChild.mockReset();
+    mocks.frames.length = 0;
+    mocks.resolveBinary.mockResolvedValue({ path: "/fake/pi" });
+    mocks.spawnChild.mockResolvedValue(undefined);
+    mocks.killChild.mockResolvedValue(undefined);
+    mocks.request.mockImplementation(
+      async (command: Record<string, unknown>) => {
+        if (command.type === "get_state") {
+          return {
+            data: {
+              sessionId: "pi_session",
+              model: { contextWindow: 200_000 },
+            },
+          };
+        }
+        if (command.type === "compact") {
+          return { data: { estimatedTokensAfter: 32_000 } };
+        }
+        return { data: {} };
+      },
+    );
+  });
+
+  describe("asking before a tool changes something", () => {
+    const start = async (
+      id: string,
+      runtimeMode: "supervised" | "auto-accept-edits" | "auto" | "full-access",
+      toolAccess?: { always?: string[]; never?: string[] },
+      intent?: "plan",
+    ) => {
+      const events: HarnessEvent[] = [];
+      mocks.writeChild.mockReset();
+      mocks.writeChild.mockResolvedValue(undefined);
+      await compactPiContext({
+        sessionId: id, cwd: "/repo", model: "pi:default", runtimeMode, toolAccess, intent,
+        onEvent: (event) => events.push(event),
+      } as Parameters<typeof compactPiContext>[0]);
+      const ask = (tool: string, input: Record<string, unknown>) =>
+        mocks.frames[mocks.frames.length - 1]!({
+          type: "extension_ui_request", id: "ui-1", method: "confirm", title: "fibril:tool-call",
+          message: JSON.stringify({ tool, callId: "call_1", input }),
+        });
+      const replies = () => mocks.writeChild.mock.calls.map((call) => JSON.parse(call[1] as string));
+      return { events, ask, replies };
+    };
+
+    it("starts Pi with the extension that asks, whatever the mode", async () => {
+      for (const mode of ["supervised", "full-access"] as const) {
+        await start(`pi-args-${mode}`, mode);
+        const args = mocks.spawnChild.mock.calls[mocks.spawnChild.mock.calls.length - 1]![2] as string[];
+        expect(args.join(" ")).toContain("--extension /data/pi/ask-first.ts");
+        await stopPiSession(`pi-args-${mode}`);
+      }
+    });
+
+    it("shows the command and waits; Pi hears nothing until someone answers", async () => {
+      const { events, ask, replies } = await start("pi-ask", "supervised");
+      ask("bash", { command: "git push origin main" });
+      await vi.waitFor(() => expect(events.some((event) => event.type === "approval.requested")).toBe(true));
+      const asked = events.find((event) => event.type === "approval.requested");
+      expect(asked).toMatchObject({ title: "git push origin main", kind: "execute", callId: "call_1", tool: { key: "bash" } });
+      expect(replies()).toEqual([]);
+      respondPiApproval("pi-ask", (asked as { requestId: number }).requestId, "deny");
+      await vi.waitFor(() => expect(replies()).toEqual([{ type: "extension_ui_response", id: "ui-1", cancelled: true }]));
+      await stopPiSession("pi-ask");
+    });
+
+    it("takes a rule set in the middle of a turn for the very next request", async () => {
+      const { events, ask, replies } = await start("pi-mid-turn", "supervised");
+      const asked = () => events.filter((event) => event.type === "approval.requested") as { requestId: number }[];
+      ask("bash", { command: "ls" });
+      await vi.waitFor(() => expect(asked()).toHaveLength(1));
+      // "Allow for this chat" saves the rule first, then says yes.
+      piAdapter.setToolAccess?.("pi-mid-turn", { always: ["bash"], never: [] });
+      respondPiApproval("pi-mid-turn", asked()[0]!.requestId, "allow");
+      await vi.waitFor(() => expect(replies()).toHaveLength(1));
+      ask("bash", { command: "cat a.txt" });
+      await vi.waitFor(() => expect(replies()).toHaveLength(2));
+      expect(asked()).toHaveLength(1);
+      // A rule that says never also answers what is on screen.
+      ask("write", { path: "a.txt" });
+      await vi.waitFor(() => expect(asked()).toHaveLength(2));
+      piAdapter.setToolAccess?.("pi-mid-turn", { always: [], never: ["write"] });
+      await vi.waitFor(() => expect(replies()[2]).toEqual({ type: "extension_ui_response", id: "ui-1", cancelled: true }));
+      await stopPiSession("pi-mid-turn");
+    });
+
+    it.each([
+      ["auto-accept-edits", "write", undefined, "allow"],
+      ["auto-accept-edits", "bash", undefined, "ask"],
+      ["auto", "write", undefined, "ask"],
+      ["full-access", "bash", undefined, "allow"],
+      ["full-access", "bash", { never: ["bash"] }, "deny"],
+      ["supervised", "bash", { always: ["bash"] }, "allow"],
+      ["supervised", "write", { always: ["bash"] }, "ask"],
+      ["auto-accept-edits", "my_write_tool", undefined, "ask"],
+    ] as const)("in %s, %s with rules %o: %s", async (mode, tool, access, outcome) => {
+      const id = `pi-${mode}-${tool}-${outcome}`;
+      const { events, ask, replies } = await start(id, mode, access as { always?: string[]; never?: string[] });
+      ask(tool, { path: "a.txt", command: "x" });
+      if (outcome === "ask") {
+        await vi.waitFor(() => expect(events.some((event) => event.type === "approval.requested")).toBe(true));
+        expect(replies()).toEqual([]);
+      } else {
+        await vi.waitFor(() => expect(replies()).toHaveLength(1));
+        expect(replies()[0]).toEqual(
+          outcome === "allow"
+            ? { type: "extension_ui_response", id: "ui-1", confirmed: true }
+            : { type: "extension_ui_response", id: "ui-1", cancelled: true },
+        );
+      }
+      await stopPiSession(id);
+    });
+  });
+
+  describe("a yes given by a setting or a rule", () => {
+    const edits = { always: ["edit", "write"], never: [] };
+    const outcome = async (tool: string, input: Record<string, unknown>, mode: "supervised" | "auto-accept-edits" | "full-access", access?: { always?: string[]; never?: string[] }, intent?: "plan") => {
+      const events: HarnessEvent[] = [];
+      const id = "pi-automatic";
+      mocks.writeChild.mockReset();
+      mocks.writeChild.mockResolvedValue(undefined);
+      await compactPiContext({
+        sessionId: id, cwd: "/repo", model: "pi:default", runtimeMode: mode, toolAccess: access, intent,
+        onEvent: (event) => events.push(event),
+      } as Parameters<typeof compactPiContext>[0]);
+      mocks.frames[mocks.frames.length - 1]!({
+        type: "extension_ui_request", id: "ui-1", method: "confirm", title: "fibril:tool-call",
+        message: JSON.stringify({ tool, callId: "call_1", input }),
+      });
+      const asked = () => events.some((event) => event.type === "approval.requested");
+      await vi.waitFor(() => expect(asked() || mocks.writeChild.mock.calls.length > 0).toBe(true));
+      await stopPiSession(id);
+      return asked() ? "ask" : "allow";
+    };
+
+    it.each([
+      ["a.txt", "allow"],
+      ["/repo/docs/a.txt", "allow"],
+      ["/etc/hosts", "ask"],
+      ["/repository/a.txt", "ask"],
+      ["../a.txt", "ask"],
+      // Pi reads these two as places of their own, not as names in the folder.
+      ["~/.zshrc", "ask"],
+      ["file:///etc/hosts", "ask"],
+      ["", "ask"],
+    ])("holds a change to %s to the chat's folder: %s", async (path, expected) => {
+      expect(await outcome("write", { path, content: "x" }, "auto-accept-edits")).toBe(expected);
+      expect(await outcome("edit", { path, edits: [] }, "supervised", edits)).toBe(expected);
+      expect(await outcome("write", { path, content: "x" }, "full-access")).toBe("allow");
+    });
+
+    it("asks when a link in the folder leads out of it", async () => {
+      mocks.insideOnDisk.mockReturnValue(false);
+      expect(await outcome("write", { path: "link/a.txt", content: "x" }, "auto-accept-edits")).toBe("ask");
+      mocks.insideOnDisk.mockReturnValue(true);
+    });
+
+    it("does not count while the chat is only planning", async () => {
+      expect(await outcome("bash", { command: "ls" }, "full-access", undefined, "plan")).toBe("ask");
+      expect(await outcome("bash", { command: "ls" }, "supervised", { always: ["bash"], never: [] }, "plan")).toBe("ask");
+    });
+  });
+
+  it("keeps the pictures a tool returned, bitmaps only", () => {
+    const ended = toolExecutionEndFromEvent({
+      type: "tool_execution_end", toolCallId: "c1", toolName: "browser_screenshot",
+      result: { content: [
+        { type: "text", text: "Opened" },
+        { type: "image", data: "AAAA", mimeType: "image/png" },
+        { type: "image", data: "BBBB", mimeType: "image/svg+xml" },
+      ] },
+    });
+    expect(ended).toMatchObject({ detail: "Opened", images: [{ data: "AAAA", mimeType: "image/png" }] });
+  });
+
+  it("publishes the resolved Pi default model for provider usage", async () => {
+    mocks.request.mockImplementation(async (command: Record<string, unknown>) => {
+      if (command.type === "get_state") return { data: {
+        sessionId: "pi_default",
+        model: { provider: "openai-codex", id: "gpt-5.4", contextWindow: 200_000 },
+      } };
+      return { data: {} };
+    });
+    const events: HarnessEvent[] = [];
+    await compactPiContext({
+      sessionId: "pi-default", cwd: "/repo", model: "pi:default",
+      runtimeMode: "supervised", onEvent: event => events.push(event),
+    });
+    expect(events).toContainEqual({
+      type: "session.configChanged", model: "pi:openai-codex/gpt-5.4",
+    });
+    await stopPiSession("pi-default");
+  });
+
+  it("does not publish an intermediate default when explicit model selection fails", async () => {
+    mocks.request.mockImplementation(async (command: Record<string, unknown>) => {
+      if (command.type === "get_state") return { data: {
+        sessionId: "pi_explicit",
+        model: { provider: "anthropic", id: "claude-sonnet-5", contextWindow: 200_000 },
+      } };
+      if (command.type === "set_model") throw new Error("Model unavailable");
+      return { data: {} };
+    });
+    const events: HarnessEvent[] = [];
+    await expect(compactPiContext({
+      sessionId: "pi-explicit", cwd: "/repo", model: "pi:openai-codex/gpt-5.4",
+      runtimeMode: "supervised", onEvent: event => events.push(event),
+    })).rejects.toThrow("Model unavailable");
+    expect(events.filter(event => event.type === "session.configChanged")).toEqual([]);
+    expect(mocks.request).toHaveBeenCalledWith({ type: "set_model", provider: "openai-codex", modelId: "gpt-5.4" });
+    await stopPiSession("pi-explicit");
+  });
+
+  it("uses the compact RPC command and publishes the post-compact estimate", async () => {
+    const events: HarnessEvent[] = [];
+
+    await compactPiContext({
+      sessionId: "pi-compact",
+      cwd: "/repo",
+      model: "pi:default",
+      runtimeMode: "supervised",
+      onEvent: (event) => events.push(event),
+    });
+
+    expect(mocks.request).toHaveBeenCalledWith(
+      { type: "compact" },
+      30 * 60_000,
+    );
+    expect(events).toContainEqual({
+      type: "context",
+      used: 32_000,
+      window: 200_000,
+    });
+    await stopPiSession("pi-compact");
+  });
+
+  it("publishes readable Ponytail status and extension notifications", async () => {
+    const events: HarnessEvent[] = [];
+    await compactPiContext({
+      sessionId: "pi-ansi",
+      cwd: "/repo",
+      model: "pi:default",
+      runtimeMode: "supervised",
+      onEvent: (event) => events.push(event),
+    });
+    const frame = mocks.frames[0]!;
+    frame({
+      type: "extension_ui_request",
+      id: "ponytail-status",
+      method: "setStatus",
+      statusKey: "ponytail",
+      statusText:
+        "\u001b[38;5;241m○\u001b[39m \u001b[38;5;244mponytail:\u001b[39m \u001b[38;5;188m⚡ FULL\u001b[0m",
+    });
+    frame({
+      type: "extension_ui_request",
+      id: "plugin-notify",
+      method: "notify",
+      message: "\u001b[32mPlugin ready\u001b[0m",
+    });
+    frame({
+      type: "extension_ui_request",
+      id: "empty-status",
+      method: "setStatus",
+      statusText: "\u001b[0m",
+    });
+    expect(events.filter((event) => event.type === "status")).toEqual([
+      { type: "status", key: "ponytail", text: "○ ponytail: ⚡ FULL" },
+      { type: "status", text: "Plugin ready" },
+    ]);
+    await stopPiSession("pi-ansi");
+  });
+
+  it("publishes animated extension status as one keyed slot", async () => {
+    const events: HarnessEvent[] = [];
+    await compactPiContext({
+      sessionId: "pi-caveman",
+      cwd: "/repo",
+      model: "pi:default",
+      runtimeMode: "supervised",
+      onEvent: (event) => events.push(event),
+    });
+    const frame = mocks.frames[0]!;
+    for (const [id, statusText] of [
+      ["frame-1", "⠋ \u001b[2mcaveman level: \u001b[0mULTRA"],
+      ["frame-2", "⠙ \u001b[2mcaveman level: \u001b[0mULTRA"],
+      ["clear", ""],
+    ]) {
+      frame({
+        type: "extension_ui_request",
+        id,
+        method: "setStatus",
+        statusKey: "caveman",
+        statusText,
+      });
+    }
+    expect(events.filter((event) => event.type === "status")).toEqual([
+      { type: "status", key: "caveman", text: "⠋ caveman level: ULTRA" },
+      { type: "status", key: "caveman", text: "⠙ caveman level: ULTRA" },
+      { type: "status", key: "caveman", text: "" },
+    ]);
+    await stopPiSession("pi-caveman");
+  });
+});

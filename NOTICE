@@ -1,0 +1,76 @@
+Fibril is licensed under the MIT License (LICENSE). It contains code and fonts
+from the projects below. Their notices are kept here, as their licenses ask.
+
+Fibril is not affiliated with, endorsed by, or sponsored by the makers of the
+agents it can run. Provider marks that appear in the UI (including Claude, Codex,
+Cursor, GitHub, GitLab, Linear, Grok, OpenCode, Pi, omp, fx, Hermes, Nous
+Research, Devin, and Cognition) are trademarks of their respective owners and are
+used only to identify those products.
+
+MonoCode
+--------
+Fibril is built on code from MonoCode 0.16
+(https://github.com/hardbeat920/monocode, commit 09d0443).
+MIT License
+
+Copyright (c) 2026 Nick
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+OpenWork
+--------
+The artifact library's file types and its list-beside-reader layout are ported
+from OpenWork (https://github.com/different-ai/openwork), outside its /ee folder.
+MIT License
+
+Copyright (c) 2026 Different AI
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+portable-pty
+------------
+vendor/portable-pty is a changed copy of portable-pty
+(https://github.com/wezterm/wezterm). MIT License, Copyright (c) 2018 Wez Furlong.
+The license text is in vendor/portable-pty/LICENSE.md, the changes are in
+vendor/portable-pty/UPSTREAM.md.
+
+Fonts
+-----
+Inter (https://github.com/rsms/inter) and JetBrains Mono
+(https://github.com/JetBrains/JetBrainsMono), both under the SIL Open Font
+License 1.1. Their licence files ship in the packages they are installed from.
+
+Source Serif 4 (https://github.com/adobe-fonts/source-serif), under the SIL Open
+Font License 1.1. Its text is in src/assets/fonts/SourceSerif4-OFL.txt.

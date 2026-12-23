@@ -1,0 +1,155 @@
+/* The chat layout. Every color comes from one background, set by chatThemeStore. */
+@theme {
+  --color-cs-canvas: #141517;
+  --color-cs-side: #1a1b1e;
+  --color-cs-side-glass: #1a1b1e;
+  --color-cs-raised: #212327;
+  --color-cs-selected: #2b2d32;
+  --color-cs-line: #2c2e33;
+  --color-cs-text: #ececee;
+  --color-cs-muted: #a0a3aa;
+  --color-cs-faint: #8b8e96;
+  --color-cs-wait: #e0a13a;
+  --color-cs-ok: #4cb782;
+  --color-cs-bad: #e5635b;
+  --color-cs-local: #6e9bf0;
+}
+
+/* The rest of the app reads the same palette through its own names. */
+html.layout-chat.layout-inset.layout-inset.layout-inset {
+  --cs-alpha: 1;
+  --inset-surface: var(--color-cs-side);
+  --inset-panel: var(--color-cs-canvas);
+  --inset-wash: transparent;
+  --inset-stroke: var(--color-cs-line);
+  --color-stroke: var(--color-cs-line);
+  --color-content: var(--color-cs-text);
+  --color-background-base: var(--color-cs-raised);
+  --color-cs-side-glass: color-mix(in srgb, var(--color-cs-side) calc(var(--cs-alpha) * 100%), transparent);
+}
+html.layout-chat.layout-inset.layout-inset.has-native-glass:not(.theme-light) {
+  --cs-alpha: var(--sidebar-opacity, 1);
+  --inset-panel: color-mix(in srgb, var(--color-cs-canvas) calc(var(--cs-alpha) * 100%), transparent);
+}
+html.layout-chat .cs-window { background: var(--color-cs-canvas); }
+/* On the body, so menus and windows outside the app's root match. */
+html.layout-chat {
+  --font-sans: "Inter Variable", Inter, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+html.layout-chat body { font-family: var(--font-sans); }
+html.layout-chat.has-native-glass:not(.theme-light) .cs-window { background: transparent; }
+html.layout-chat .cs-canvas { background: var(--inset-panel); }
+/* Commands, paths and changes show the characters that are there: no "===" drawn as one sign. */
+html.layout-chat .font-mono { font-variant-ligatures: none; }
+html.layout-chat.cs-no-project-colors .cs-project-mark { background: transparent !important; }
+html.layout-chat.cs-no-project-colors { --cs-run-line: var(--color-cs-line); }
+
+/* An artifact switches between its views itself, above the file's own head. */
+[data-artifact-pane] [data-file-head] [role="tablist"] { display: none; }
+
+.cs-scroll { scrollbar-width: thin; scrollbar-color: transparent transparent; }
+.cs-scroll:hover { scrollbar-color: var(--color-cs-line) transparent; }
+
+@keyframes cs-breathe { 50% { opacity: 0.45; } }
+.cs-working-dot { animation: cs-breathe 1.8s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .cs-working-dot { animation: none; } }
+
+/* The chat box. */
+html.layout-chat { --cs-chat-width: 732px; }
+html.layout-chat.cs-wide { --cs-chat-width: 1200px; }
+html.layout-chat .cs-window .max-w-4xl { max-width: var(--cs-chat-width); }
+.cs-composer { border-radius: 14px !important; border-color: var(--color-cs-line) !important; background: var(--color-cs-raised); }
+.cs-composer:focus-within { border-color: color-mix(in srgb, var(--color-cs-line) 60%, var(--color-cs-faint)) !important; }
+.cs-composer .composer-highlight, .cs-composer .composer-field { padding-inline: 16px; font-size: 15px; line-height: 22px; }
+.cs-composer .composer-field::placeholder { color: var(--color-cs-faint); }
+.cs-composer [data-access-picker-trigger] { height: 28px; background: transparent; color: var(--color-cs-muted); padding-inline: 8px; gap: 6px; border-radius: 7px; max-width: none; }
+.cs-composer [data-access-picker-trigger] > span { font-size: 13px; }
+.cs-composer [data-access-picker-trigger]:hover, .cs-composer [data-access-picker-trigger][aria-expanded="true"] { background: var(--color-cs-selected); color: var(--color-cs-text); }
+.cs-composer [data-composer-tools] > button, .cs-composer .cs-plus > button { width: 28px; height: 28px; background: transparent; color: var(--color-cs-muted); }
+.cs-composer .composer-send, .cs-composer button[aria-label="Stop"] { width: 30px; height: 30px; border-radius: 8px; background: var(--color-cs-text); color: var(--color-cs-canvas); }
+.cs-composer .composer-send:disabled { background: color-mix(in srgb, var(--color-cs-selected) 70%, var(--color-cs-faint)); color: var(--color-cs-muted); opacity: 1; }
+
+/* A low pane keeps the box's field and buttons, and gives the rest to the chat. */
+[data-low] :is([data-place-bar], [data-suggested-prompts], [data-instructions-stale]) { display: none; }
+[data-low] .cs-composer .cs-field { padding-bottom: 6px; }
+
+/* The older panel's sections inside the Session tab, in its type and spacing. */
+.cs-session-tab [data-panel-section] { border-top: 0; padding: 0 0 16px; }
+.cs-session-tab [data-panel-section] > div:first-child { min-height: 28px; padding: 0; }
+.cs-session-tab [data-panel-section] h4 button, .cs-session-tab [data-panel-section] h4 { height: 28px; padding-inline: 0; font-size: 12.5px; font-weight: 400; color: var(--color-cs-faint); background: transparent; }
+.cs-session-tab [data-panel-section] > [id] { margin-inline: -8px; }
+.cs-session-tab [data-panel-section="Preview"] > [id] { margin-inline: 0; }
+.cs-session-tab [data-panel-section="Preview"] > [id] > div { padding-inline: 0; }
+.cs-session-tab [data-preview-image] img { object-fit: cover; object-position: top; }
+
+/* Settings controls. */
+.cs-range { appearance: none; height: 16px; background: transparent; outline: none; }
+.cs-range::-webkit-slider-runnable-track { height: 3px; border-radius: 2px; background: linear-gradient(to right, var(--color-cs-text) var(--at), var(--color-cs-line) var(--at)); }
+.cs-range::-webkit-slider-thumb { appearance: none; width: 15px; height: 15px; margin-top: -6px; border-radius: 50%; background: var(--color-cs-text); }
+.cs-range:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-cs-local) 60%, transparent); }
+.cs-range:disabled { opacity: 0.45; }
+.cs-time { height: 32px; border-radius: 8px; border: 1px solid var(--color-cs-line); background: var(--color-cs-side); padding-inline: 10px; font-size: 13px; outline: none; }
+.cs-time:focus { border-color: var(--color-cs-local); }
+html.layout-chat:not(.theme-light) .cs-time { color-scheme: dark; }
+
+/* Chat text size: replies, prompts and the box, not the frame around them. */
+html.layout-chat.cs-text-small .agent-markdown, html.layout-chat.cs-text-small .cs-composer .composer-field, html.layout-chat.cs-text-small .cs-composer .composer-highlight { font-size: 13px; line-height: 20px; }
+html.layout-chat.cs-text-large .agent-markdown, html.layout-chat.cs-text-large .cs-composer .composer-field, html.layout-chat.cs-text-large .cs-composer .composer-highlight { font-size: 17px; line-height: 27px; }
+
+/* A Markdown file as a page. */
+.cs-rich { outline: none; font-size: 16px; line-height: 27px; color: color-mix(in srgb, var(--color-cs-text) 92%, transparent); overflow-wrap: anywhere; white-space: pre-wrap; caret-color: var(--color-cs-text); min-height: 60vh; }
+.cs-rich > * { margin: 0 0 20px; }
+.cs-rich p { min-height: 27px; }
+.cs-rich :is(h1, h2, h3, h4, h5, h6) { color: var(--color-cs-text); font-weight: 600; letter-spacing: -0.01em; text-wrap: balance; }
+.cs-rich h1 { font-size: 30px; line-height: 38px; margin-bottom: 18px; }
+.cs-rich h2 { font-size: 20px; line-height: 28px; margin: 30px 0 18px; }
+.cs-rich h3 { font-size: 17px; line-height: 26px; margin: 26px 0 12px; }
+.cs-rich :is(h4, h5, h6) { font-size: 16px; line-height: 24px; margin: 22px 0 10px; }
+.cs-rich > :is(h1, h2, h3):first-child { margin-top: 0; }
+.cs-rich :is(ul, ol) { padding-left: 24px; }
+.cs-rich ul { list-style: disc; }
+.cs-rich ol { list-style: decimal; }
+.cs-rich li { margin: 0 0 7px; }
+.cs-rich li > :is(p, ul, ol) { margin: 0; }
+.cs-rich li > :is(ul, ol) { margin-top: 7px; }
+.cs-rich li::marker { color: var(--color-cs-faint); }
+.cs-rich ul[data-type="taskList"] { list-style: none; padding: 0; }
+.cs-rich ul[data-type="taskList"] li { display: flex; gap: 11px; }
+.cs-rich ul[data-type="taskList"] li > label { flex: none; height: 27px; display: grid; place-items: center; }
+.cs-rich ul[data-type="taskList"] li > div { flex: 1; min-width: 0; }
+.cs-rich ul[data-type="taskList"] li[data-checked="true"] > div > p { color: var(--color-cs-muted); }
+.cs-rich input[type="checkbox"] { appearance: none; width: 17px; height: 17px; margin: 0; border: 1.5px solid var(--color-cs-faint); border-radius: 5px; background: transparent; }
+.cs-rich input[type="checkbox"]:checked { border-color: var(--color-cs-text); background: var(--color-cs-text) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 17 17' fill='none' stroke='%23141517' stroke-width='1.8'%3E%3Cpath d='M4.5 8.5l3 3 5-6'/%3E%3C/svg%3E") center / 15px no-repeat; }
+.cs-rich input[type="checkbox"]:focus-visible { outline: 2px solid var(--color-cs-local); outline-offset: 1px; }
+.cs-rich blockquote { border-left: 3px solid var(--color-cs-line); padding-left: 16px; color: var(--color-cs-muted); }
+.cs-rich blockquote > :last-child, .cs-rich td > :last-child, .cs-rich th > :last-child { margin: 0; }
+.cs-rich a { color: var(--color-cs-local); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); }
+.cs-rich :not(pre) > code { font-family: var(--font-mono); font-size: 0.86em; padding: 2px 5px; border-radius: 5px; background: var(--color-cs-raised); }
+.cs-rich pre { font-family: var(--font-mono); font-size: 13px; line-height: 21px; padding: 13px 16px; border: 1px solid var(--color-cs-line); border-radius: 10px; background: var(--color-cs-raised); white-space: pre-wrap; }
+.cs-rich pre[data-raw-block] { color: var(--color-cs-muted); background: transparent; border-style: dashed; cursor: default; }
+.cs-rich .soft-break { white-space: normal; }
+.cs-rich hr { border: 0; border-top: 1px solid var(--color-cs-line); margin: 28px 0; }
+.cs-rich :is(.ProseMirror-selectednode, [data-rich-image].is-selected) { outline: 2px solid var(--color-cs-local); outline-offset: 2px; border-radius: 6px; }
+.cs-rich .tableWrapper { overflow-x: auto; }
+.cs-rich table { border-collapse: collapse; font-size: 14px; line-height: 21px; }
+.cs-rich :is(td, th) { min-width: 80px; border: 1px solid var(--color-cs-line); padding: 6px 11px; text-align: left; vertical-align: top; position: relative; }
+.cs-rich :is(td, th) p { min-height: 21px; }
+.cs-rich th { font-weight: 500; background: var(--color-cs-raised); }
+.cs-rich .selectedCell::after { content: ""; position: absolute; inset: 0; background: color-mix(in srgb, var(--color-cs-local) 18%, transparent); pointer-events: none; }
+.cs-rich [data-rich-image] img { max-width: 100%; border-radius: 8px; }
+.cs-rich .is-empty[data-placeholder]::before { content: attr(data-placeholder); float: left; height: 0; color: var(--color-cs-faint); pointer-events: none; }
+
+/* Terminals. */
+html.layout-chat { --font-terminal: "JetBrainsMono NFM", "JetBrainsMono Nerd Font Mono", "JetBrainsMono NF", "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, "Symbols Nerd Font Mono", "Symbols Nerd Font", monospace; }
+html.layout-chat .fibril-terminal:not(.fibril-terminal--alt-screen) { padding: 11px 16px; }
+
+/* Menus lie over white pages too, so they are solid here. */
+html.layout-chat .popover-backdrop, html.layout-chat.layout-inset .modal-surface, html.layout-chat .bg-content\/5.backdrop-blur-xl, html.layout-chat .approval-toast { background: var(--color-cs-raised); }
+html.layout-chat.cs-system-mono { --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; --font-terminal: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+/* The window already names the page, and one switch looks the same on every page. */
+.cs-settings-body [data-settings-title] { display: none; }
+.cs-settings-body [data-settings-title] + section { padding-top: 0; }
+.cs-settings-body :has(> [data-settings-title]) { padding: 16px 40px 40px; }
+.cs-settings-body [role="switch"][aria-checked="true"] { background: var(--color-cs-text); }
+.cs-settings-body [role="switch"][aria-checked="true"] > span { background: var(--color-cs-canvas); }

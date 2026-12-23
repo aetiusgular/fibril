@@ -1,0 +1,9 @@
+# One Rust for everyone, so `clippy -D warnings` finds the same things on every
+# computer. rustup reads this file here and in every folder below, `macos/`
+# included (https://rust-lang.github.io/rustup/overrides.html), and installs
+# the toolchain on first use. Move it forward on purpose, in one commit with
+# the fixes the new clippy asks for.
+[toolchain]
+channel = "1.97.0"
+profile = "minimal"
+components = ["clippy", "rustfmt"]
