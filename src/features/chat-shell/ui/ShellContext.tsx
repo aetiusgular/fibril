@@ -3,6 +3,7 @@ import type { SessionSummary } from "../../sessions/data/sessionStore";
 import type { ChatDrop } from "../model/chatAttach";
 import type { ChatState } from "../model/chatGroups";
 import type { ShellProject } from "./ChatSidebar";
+import type { NewProjectStart } from "./NewProjectDialog";
 
 /** What the chat box and start screen need to know about the rest of the app. */
 export type ShellContextValue = {
@@ -12,7 +13,9 @@ export type ShellContextValue = {
   stateOf: (id: string) => ChatState;
   /** Moves an unused chat to a project, or to no project. */
   moveChat: (sessionId: string, path: string | null) => void;
-  addProject: () => void;
+  /** Moves an unused chat without a project to a machine, or to this computer as "". */
+  runChatOn: (sessionId: string, environmentId: string) => void;
+  addProject: (start?: NewProjectStart) => void;
   /** Points an unused chat at a branch, making its worktree when it has none. */
   chatOnBranch: (sessionId: string, branch: string, create: boolean) => Promise<void>;
   /** Opens another chat on a branch, with a recap of this one or empty. */

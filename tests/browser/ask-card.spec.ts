@@ -45,3 +45,36 @@ for (const { width, key } of [260, 345, 480, 560, 580, 620, 670, 680, 900].flatM
     const card = (await page.locator("[data-ask-card]").boundingBox())!;
     expect(card.x + card.width - (allow.x + allow.width)).toBeLessThan(16);
   });
+
+test("the answers are never between the title and the command, whatever they say", async ({ page }) => {
+  for (const width of [560, 580, 600, 640, 700, 780]) {
+    // Spaced letters stand in for a wider font and for longer answers.
+    await page.goto(`/tests/browser/ask-card.html?width=${width}&key=bash&space=1.5`);
+    await page.getByRole("button", { name: "Allow once" }).waitFor();
+    await page.evaluate(() => document.fonts.ready);
+    const box = async (text: string | RegExp) => (await page.locator("[data-ask-card]").getByText(text).first().boundingBox())!;
+    const [title, command, allow] = [await box(/wants to/), await box("python3 tests/test_gate.py"), await box("Allow once")];
+    const below = allow.y >= command.y + command.height - 1;
+    const beside = allow.x > title.x + title.width && allow.y < command.y;
+    expect({ width, fits: below || beside }).toEqual({ width, fits: true });
+    expect(title.width).toBeGreaterThanOrEqual(180);
+    expect(await page.evaluate(broken)).toEqual([]);
+  }
+});
+
+test("the diff colors chosen in the settings reach the chat's cards", async ({ page }) => {
+  await page.goto("/tests/browser/ask-card.html");
+  const colors = () => page.evaluate(() => {
+    const line = document.body.appendChild(document.createElement("i"));
+    line.className = "text-cs-add";
+    line.style.background = "var(--cs-add-wash)";
+    const { color, backgroundColor } = getComputedStyle(line);
+    line.remove();
+    return [color, backgroundColor];
+  });
+  const usual = await colors();
+  await page.evaluate(() => document.documentElement.classList.add("diff-palette-colorblind"));
+  const blue = await colors();
+  expect(blue[0]).toBe("rgb(121, 192, 255)");
+  expect(blue[1]).not.toBe(usual[1]);
+});

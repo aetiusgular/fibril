@@ -60,7 +60,10 @@ export function ProjectSearch({
   const [caseSensitive, setCaseSensitive] = useState(false);
   const [wholeWord, setWholeWord] = useState(false);
   const [regex, setRegex] = useState(false);
-  const [loading, setLoading] = useState(false);
+  /** What the shown matches answer. Until it is what was asked, the search is still on. */
+  const [answered, setAnswered] = useState("");
+  const asked = JSON.stringify([query.trim(), cwd, include.trim(), exclude.trim(), caseSensitive, wholeWord, regex]);
+  const loading = !!query.trim() && answered !== asked;
   const [error, setError] = useState<string | null>(null);
   const [matches, setMatches] = useState<ProjectSearchMatch[]>([]);
   const [truncated, setTruncated] = useState(false);
@@ -89,7 +92,6 @@ export function ProjectSearch({
       setMatches([]);
       setTruncated(false);
       setError(null);
-      setLoading(false);
       return;
     }
 
@@ -97,7 +99,6 @@ export function ProjectSearch({
     const timer = window.setTimeout(() => {
       const searchId = crypto.randomUUID();
       activeSearchId.current = searchId;
-      setLoading(true);
       setError(null);
       void search({
         cwd,
@@ -113,14 +114,14 @@ export function ProjectSearch({
           if (cancelled) return;
           setMatches(result.matches);
           setTruncated(result.truncated);
-          setLoading(false);
+          setAnswered(asked);
         })
         .catch((err: unknown) => {
           if (cancelled) return;
           setMatches([]);
           setTruncated(false);
           setError(err instanceof Error ? err.message : String(err));
-          setLoading(false);
+          setAnswered(asked);
         })
         .finally(() => {
           if (activeSearchId.current === searchId) activeSearchId.current = null;
@@ -136,7 +137,8 @@ export function ProjectSearch({
         void cancelProjectSearch(cwd, searchId).catch(() => undefined);
       }
     };
-  }, [caseSensitive, cwd, exclude, include, query, regex, wholeWord, search]);
+    // `asked` holds everything typed and chosen.
+  }, [asked, search]);
 
   const groups = useMemo(() => groupMatches(matches), [matches]);
   const matchCount = matches.length;

@@ -5,7 +5,7 @@ import {
   type LocalitySession,
 } from "../../server-locality/model/locality";
 import { addProjectMemory, type MemoryAddResult } from "./projectMemory";
-import { projectName } from "../../../shared/lib/paths";
+import { projectLabel } from "../../workspace/model/tabGroups";
 
 /**
  * The longest selection "Remember this" saves, in characters once spaces are
@@ -49,7 +49,7 @@ export function rememberedNotice(
   project: string,
   result: Pick<MemoryAddResult, "added">,
 ): string {
-  const name = projectName(project);
+  const name = projectLabel(project);
   return result.added
     ? `Remembered for ${name}.`
     : `Already remembered for ${name}.`;

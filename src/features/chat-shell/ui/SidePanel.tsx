@@ -10,7 +10,7 @@ export function SidePanel({ tab, onTab, onHide, trailing, children }: {
   tab: PanelTab; onTab: (tab: PanelTab) => void; onHide: () => void; trailing?: ReactNode; children: ReactNode;
 }) {
   return (
-    <div data-side-panel={tab} className="flex min-h-0 flex-1 flex-col bg-cs-side font-sans text-cs-text">
+    <div data-side-panel={tab} className="flex min-h-0 flex-1 flex-col bg-cs-side-glass font-sans text-cs-text">
       <div className="flex h-[43px] shrink-0 items-center border-b border-cs-line pl-2" data-tauri-drag-region="deep">
         <div role="tablist" aria-label="Side panel" className="flex min-w-0 flex-1 items-center gap-0.5">
           {PANEL_TABS.map((entry) => {

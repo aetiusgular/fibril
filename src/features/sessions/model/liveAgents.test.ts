@@ -83,6 +83,13 @@ describe("liveAgentsFromSessions", () => {
     ]);
   });
 
+  it("says nothing of the work before the last message", () => {
+    const blocks: Block[] = [{ id: "u1", role: "user", text: "hello" }, edit("t1", "src/App.tsx", "completed"), { id: "u2", role: "user", text: "and now?" }];
+    const line = (more: Block[]) => liveAgentsFromSessions([chat("/repo", { busy: true, blocks: [...blocks, ...more] })])[0].activity;
+    expect(line([])).toBe("Working");
+    expect(line([edit("t2", "src/main.tsx")])).toContain("main.tsx");
+  });
+
   it("puts sessions waiting on approval first", () => {
     const working = chat("/tmp/a", {
       busy: true,

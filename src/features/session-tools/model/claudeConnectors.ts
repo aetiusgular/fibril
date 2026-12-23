@@ -1,4 +1,5 @@
 import { probeClaudeMcpServers } from "../../../integrations/harness/providers/claude/claudeMcpStatus";
+import { installedState } from "../../gateway-connectors/model/installed";
 import {
   accountMcpServersAt,
   noteAccountMcpServers,
@@ -35,6 +36,17 @@ export function loadClaudeConnectors(input: {
     .finally(() => inFlight.delete(account));
   inFlight.set(account, run);
   return run;
+}
+
+/**
+ * What the app asks as it opens. Asking starts every server the person has,
+ * for some seconds, so it waits for the switches to open unless a connector
+ * was added here: a chat leaves out the account's copy of one of those, by name.
+ */
+export function loadClaudeConnectorsAtStart(): Promise<void> {
+  return installedState().connectors.length > 0
+    ? loadClaudeConnectors({})
+    : Promise.resolve();
 }
 
 /** True while the account is being asked. */

@@ -18,6 +18,7 @@ import {
   sessionLocalityNow,
   type LocalitySession,
 } from "../../server-locality/model/locality";
+import type { HostPreamble } from "../../connections/model/protocol";
 import type { Block, Session } from "../../sessions/model/session";
 import {
   chatContextPrefs,
@@ -88,6 +89,8 @@ export type PreambleRequest = {
   operatorBlock?: string;
   /** A slash command must stay first in the message. */
   commandFirst: boolean;
+  /** The chat runs on another machine, so nothing local-only goes with it. */
+  elsewhere?: boolean;
 };
 
 export type PreparedPreamble = {
@@ -215,6 +218,7 @@ export async function gatherPreambleParts(
   // Asking the harness about its home is needed only when local-only entries
   // are at stake.
   const local =
+    !request.elsewhere &&
     !!memory?.text &&
     localOnlyCount(memory.text) > 0 &&
     isLocal(await sessionLocalityNow(session));
@@ -337,6 +341,37 @@ export async function prepareSessionPreamble(
       notifyChatContext();
     },
   };
+}
+
+/**
+ * What a chat on another machine is told at its start. That machine keeps it
+ * and hands it to the agent, so it holds when this computer is off.
+ */
+export async function machinePreamble(
+  session: PreambleSession,
+  project: string,
+): Promise<HostPreamble | undefined> {
+  const parts = (
+    await gatherPreambleParts({
+      session,
+      project,
+      commandFirst: false,
+      elsewhere: true,
+    })
+  ).filter((part) => INSTRUCTION_IDS.has(part.id));
+  const budget = preambleBudget(
+    preambleWindow(session.harness, modelBudgetWindow(session.model)),
+  );
+  const channel = harnessCapabilities(session.harness).instructions;
+  if (channel !== "system" && channel !== "session") {
+    const { block } = messageNote(parts, budget, "current");
+    return block ? { message: block } : undefined;
+  }
+  const { text } = buildPreamble(parts, budget);
+  if (!text) return undefined;
+  return channel === "system"
+    ? { file: nativeLaunchText(text, newNoteMark()) }
+    : { developer: nativePreambleText(text) };
 }
 
 /**

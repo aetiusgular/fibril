@@ -25,9 +25,11 @@ import {
   type ClipboardEvent,
   type KeyboardEvent,
   type ReactNode,
+  type RefObject,
 } from "react";
 import {
   attachmentsFromFiles,
+  attachmentsFromPaths,
   filesFromClipboard,
   mergeAttachments,
   pickAttachments,
@@ -189,6 +191,7 @@ import { ModelControlPills, ModelPicker } from "./ModelPicker";
 import { QuestionForm } from "./QuestionForm";
 import { MessageQueue } from "./MessageQueue";
 import { SkillPicker } from "../../skills/ui/SkillPicker";
+import type { RemoteFeatures } from "../../connections/model/protocol";
 import { pathKey, projectKey } from "../../../shared/lib/paths";
 import { consumeQuoteRequest, type QuoteRequest } from "../model/quoteDraft";
 import { useTabGroupLogos } from "../../projects/hooks/useTabGroupLogos";
@@ -259,7 +262,7 @@ import {
   taggedMcpServers,
   type McpTag,
 } from "../model/mcpPicker";
-import { getComposerMcpTags, setComposerMcpTags } from "../model/draftCache";
+import { getComposerFiles, getComposerMcpTags, getComposerPaths, setComposerFiles, setComposerMcpTags } from "../model/draftCache";
 import { type McpConnection } from "../../settings/model/mcp";
 import {
   getCachedMcpSettings,
@@ -299,6 +302,27 @@ import {
   subscribeInsetLayout,
 } from "../../settings/model/appearance";
 
+/**
+ * Where the lists of files, skills and folders go: over the chat box, or under
+ * it where there is no room above, as on a project's page.
+ */
+function useListSide(box: RefObject<HTMLElement | null>, open: boolean): string {
+  const [below, setBelow] = useState(false);
+  useLayoutEffect(() => {
+    const element = box.current;
+    if (!open || !element) return;
+    let frame = element.parentElement;
+    while (frame && getComputedStyle(frame).overflowY === "visible")
+      frame = frame.parentElement;
+    const view = frame?.getBoundingClientRect();
+    const { top, bottom } = element.getBoundingClientRect();
+    const above = top - Math.max(0, view?.top ?? 0);
+    const under = Math.min(window.innerHeight, view?.bottom ?? Infinity) - bottom;
+    setBelow(above < 300 && under > above);
+  }, [box, open]);
+  return below ? "top-full mt-1" : "bottom-full mb-1";
+}
+
 type Props = {
   /** Shown on top of the chat box until the next message is sent. */
   notice?: ReactNode;
@@ -324,9 +348,9 @@ type Props = {
   hideProjectPicker?: boolean;
   hideBranchPicker?: boolean;
   hideTopBar?: boolean;
-  /** Keeps local file mentions, skills, and app modes off for host sessions. */
+  /** The chat runs on another machine, so what only this app can do is left out. */
   remoteSession?: boolean;
-  remoteFeatures?: { attachments: boolean; plan: boolean; draft: boolean };
+  remoteFeatures?: RemoteFeatures;
   context?: ContextUsage;
   compactSupported?: boolean;
   quoteRequest?: QuoteRequest;
@@ -638,14 +662,17 @@ export function Composer({
     workspaceMode,
     worktreeBase,
   ]);
+  // A box that opens again has what was attached to its message, like its text.
+  const [mountFiles] = useState(() => (sessionId ? getComposerFiles(sessionId) : []));
   const [hasValue, setHasValue] = useState(
     () =>
       (initialDraft ?? "").trim().length > 0 ||
+      mountFiles.length > 0 ||
       !!inboxCard ||
       !!noteCard ||
       !!handoffCard,
   );
-  const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [attachments, setAttachments] = useState<Attachment[]>(mountFiles);
   const [pasteError, setPasteError] = useState<string | null>(null);
   const [plusOpen, setPlusOpen] = useState(false);
   const [connectorsOpen, setConnectorsOpen] = useState(false);
@@ -694,11 +721,14 @@ export function Composer({
   const [createError, setCreateError] = useState<string | null>(null);
   const [createBusy, setCreateBusy] = useState(false);
   const remote = remoteSession;
-  // Local indexes (files, skills) must never read a remote session's path.
-  const localCwd = remote ? "" : executionCwd;
+  const [mention, setMention] = useState<MentionToken | null>(null);
   // Inactive tabs stay mounted. Their composers let go of the project listing
-  // and pick it up again when shown.
-  const fileCwd = enabled ? localCwd : "";
+  // and pick it up again when shown. Another machine has to send its listing,
+  // so it is asked for one only when a message names a file.
+  const fileCwd =
+    enabled && (!remote || mention !== null || draft.includes("@"))
+      ? executionCwd
+      : "";
   const [files, setFiles] = useState<ProjectFile[]>(
     () => peekProjectFiles(fileCwd) ?? [],
   );
@@ -707,11 +737,10 @@ export function Composer({
     loadInsetLayout,
     () => INSET_LAYOUT_DEFAULT,
   );
-  const notesEnabled = useSyncExternalStore(
-    subscribeNotesEnabled,
-    loadNotesEnabled,
-    () => true,
-  );
+  // Notes are kept in this app, where an agent on another machine finds none.
+  const notesEnabled =
+    useSyncExternalStore(subscribeNotesEnabled, loadNotesEnabled, () => true) &&
+    !remote;
   const modelControls = useSyncExternalStore(
     subscribeModelControls,
     loadModelControls,
@@ -719,7 +748,6 @@ export function Composer({
   );
   const controlsBeside = modelControls === "beside";
   const [notes, setNotes] = useState<Note[]>(() => peekNotes() ?? []);
-  const [mention, setMention] = useState<MentionToken | null>(null);
   const [mentionActive, setMentionActive] = useState(0);
   const [resendEdited, setResendEdited] = useState(false);
   const [runnerEnabled, setRunnerEnabled] = useState(loadComposerRunner);
@@ -736,7 +764,11 @@ export function Composer({
   attachmentsRef.current = attachments;
 
   const mentionOpen =
-    !remote && mention !== null && (looksLikeProject(cwd) || notesEnabled);
+    mention !== null && (looksLikeProject(cwd) || notesEnabled);
+  const listSide = useListSide(
+    boxRef,
+    mentionOpen || slash !== null || creatingSkill || sessionFolderOpen || mcpPickerOpen,
+  );
   const navigationEmpty =
     draft.length === 0 &&
     attachments.length === 0 &&
@@ -747,10 +779,10 @@ export function Composer({
   const pickerOpen = skillPickerOpen || sessionFolderOpen || mcpPickerOpen;
   const skillCatalog = useComposerSkills({
     harness,
-    executionCwd: localCwd,
+    executionCwd,
     sessionId,
     // The per-chat skill switches list the same catalog, read afresh.
-    pickerOpen: (pickerOpen || chatList === "skills") && !remote,
+    pickerOpen: pickerOpen || chatList === "skills",
   });
   const skills = skillCatalog.skills;
   // Skills this chat has switched off, where the switches apply.
@@ -761,7 +793,15 @@ export function Composer({
   const slashItems = useMemo(
     () =>
       remote
-        ? [...(remoteFeatures?.plan ? [PLAN_COMMAND] : []), COMPACT_COMMAND]
+        ? [
+            ...(remoteFeatures?.plan ? [PLAN_COMMAND] : []),
+            COMPACT_COMMAND,
+            ...skills.filter(
+              ({ kind, name }) =>
+                kind === "native" ||
+                (name !== PLAN_COMMAND.name && name !== COMPACT_COMMAND.name),
+            ),
+          ]
         : [
             SESSION_FOLDER_COMMAND,
             MCP_COMMAND,
@@ -829,7 +869,7 @@ export function Composer({
         ).length
       : 0);
   const toolAccessSupported =
-    !remote && !!onToolAccessChange && harnessSupportsToolAccess(harness);
+    !!onToolAccessChange && harnessSupportsToolAccess(harness);
   const allowed = toolAccessSupported ? allowedTools(harness, toolAccess) : [];
   const skillSwitchesSupported =
     !remote &&
@@ -960,13 +1000,16 @@ export function Composer({
   useEffect(() => {
     if (sessionId) setComposerMcpTags(sessionId, selectedMcp);
   }, [sessionId, selectedMcp]);
+  useEffect(() => {
+    if (sessionId && attachments !== mountFiles) setComposerFiles(sessionId, attachments);
+  }, [sessionId, attachments, mountFiles]);
 
   useEffect(() => {
     syncHasValue(ref.current?.value ?? "", attachmentsRef.current);
   }, [inboxCard, noteCard, handoffCard, syncHasValue]);
 
   const addAttachments = useCallback(
-    (incoming: Attachment[]) => {
+    (incoming: Attachment[], focus = true) => {
       if (!harnessSupportsAttachments(harness) || incoming.length === 0) return;
       const next = mergeAttachments(attachmentsRef.current, incoming);
       attachmentsRef.current = next;
@@ -974,7 +1017,7 @@ export function Composer({
       setPasteError(null);
       draftRevisionRef.current += 1;
       syncHasValue(ref.current?.value ?? "", next);
-      ref.current?.focus();
+      if (focus) ref.current?.focus();
     },
     [harness, syncHasValue],
   );
@@ -1025,6 +1068,20 @@ export function Composer({
       if (pasteFlightRef.current === joined) pasteFlightRef.current = null;
     });
   }, []);
+
+  // Files attached before the app was closed are read again from their paths.
+  useEffect(() => {
+    const paths = sessionId ? getComposerPaths(sessionId) : [];
+    if (!sessionId || !paths.length) return;
+    const generation = pasteGenerationRef.current;
+    rememberAttachmentRead(
+      attachmentsFromPaths(paths).then((files) => {
+        if (pasteGenerationRef.current !== generation) return;
+        if (files.length) addAttachmentsRef.current(files, false);
+        else setComposerFiles(sessionId, []);
+      }),
+    );
+  }, [sessionId, rememberAttachmentRead]);
 
   const readDroppedAttachments = useCallback(
     (read: () => Promise<Attachment[]>) => {
@@ -1518,10 +1575,11 @@ export function Composer({
       );
       attachmentsRef.current = nextAttachments;
       setAttachments(nextAttachments);
+      if (sessionId) setComposerFiles(sessionId, nextAttachments);
       syncHasValue(text, nextAttachments);
       ref.current?.focus();
     },
-    [onDraftChange, syncHasValue],
+    [onDraftChange, sessionId, syncHasValue],
   );
 
   const exitEditMode = useCallback(() => {
@@ -1746,6 +1804,7 @@ export function Composer({
     );
     const resendSelectedMcp = selectedMcp;
     onDraftChange?.("");
+    if (sessionId) setComposerFiles(sessionId, []);
     const accepted = onSubmit(
       mcpContextText(
         taggedMcpServers(submittedText, selectedMcp),
@@ -2112,7 +2171,7 @@ export function Composer({
     : shell
       ? "py-4"
       : "py-3";
-  const workspaceBar = hideTopBar ? null : chatBox && !remote && !worktreeRemoved ? (
+  const workspaceBar = hideTopBar ? null : chatBox && !worktreeRemoved ? (
     <PlaceBar
       sessionId={sessionId ?? ""}
       cwd={cwd ?? ""}
@@ -2259,7 +2318,7 @@ export function Composer({
       />
       <div className="relative overflow-visible">
         {mcpPickerOpen ? (
-          <div className="absolute inset-x-0 bottom-full z-30 mb-1">
+          <div className={`absolute inset-x-0 z-30 ${listSide}`}>
             <McpServerPicker
               connections={mcpConnections}
               harness={harness}
@@ -2317,7 +2376,7 @@ export function Composer({
             />
           </div>
         ) : sessionFolderOpen ? (
-          <div className="absolute inset-x-0 bottom-full z-30 mb-1">
+          <div className={`absolute inset-x-0 z-30 ${listSide}`}>
             <SessionFolderPicker
               folders={sessionFolders}
               onPick={(target) => {
@@ -2345,13 +2404,14 @@ export function Composer({
             />
           </div>
         ) : skillPickerOpen ? (
-          <div className="absolute inset-x-0 bottom-full z-30 mb-1">
+          <div className={`absolute inset-x-0 z-30 ${listSide}`}>
             <SkillPicker
               skills={rankedSkills}
               query={slash?.query ?? ""}
               active={skillActive}
               creating={creatingSkill}
               cwd={executionCwd}
+              showCreate={!remote}
               error={createError}
               busy={createBusy}
               onActive={setSkillActive}
@@ -2403,7 +2463,7 @@ export function Composer({
           </div>
         ) : null}
         {mentionOpen && !pickerOpen ? (
-          <div className="absolute inset-x-0 bottom-full z-30 mb-1">
+          <div className={`absolute inset-x-0 z-30 ${listSide}`}>
             <FileMentionPicker
               files={rankedFiles}
               query={mention?.query ?? ""}
@@ -3186,6 +3246,7 @@ export function Composer({
                   values={modelSettings}
                   project={cwd}
                   allowed={allowedModelHarnesses}
+                  hotkeys={hotkeys && enabled}
                   onChange={onModelChange}
                   onSettings={(settings) => onModelSettingsChange?.(settings)}
                   onClose={() => ref.current?.focus()}

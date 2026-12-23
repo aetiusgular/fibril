@@ -51,13 +51,16 @@ export const WorkTrail = memo(function WorkTrail({ blocks, told, asks, asksAbove
   return (
     <div data-work-trail className="flex min-w-0 flex-col gap-3 px-4 py-1.5 font-sans">
       {parts.map((part, index) => {
-        // A step that has ended is not under way while the chat waits.
-        const live = !shared.done && index === parts.length - 1 &&
-          !(asks && part.type === "group" && part.steps.every((step) => toolCallState(step) !== "pending"));
-        if (part.type === "group") return told && parts.length === 1 ? <Steps key={part.id} steps={part.steps} live={live} shared={shared} /> : <WorkGroup key={part.id} steps={part.steps} live={live} shared={shared} />;
-        if (part.type === "waiting") return <WaitingSteps key={part.id} cards={part.cards} shared={shared} />;
         // Pi asks about every step of a message first and only then runs them.
-        const held = asksAbove || (shared.harness === "pi" ? asks || asking >= 0 : asking >= 0 && index > asking);
+        const held = asksAbove || (shared.harness === "pi" ? !!asks || asking >= 0 : asking >= 0 && index > asking);
+        if (part.type === "group") {
+          const pending = part.steps.some((step) => toolCallState(step) === "pending");
+          const waits = !shared.done && held && pending;
+          // A step that has ended is not under way while the chat waits.
+          const live = !shared.done && index === parts.length - 1 && !waits && (!asks || pending);
+          return told && parts.length === 1 ? <Steps key={part.id} steps={part.steps} live={live} shared={shared} /> : <WorkGroup key={part.id} steps={part.steps} live={live} waits={waits} shared={shared} />;
+        }
+        if (part.type === "waiting") return <WaitingSteps key={part.id} cards={part.cards} shared={shared} />;
         if (part.type === "command") return <CommandCard key={part.id} block={part.block} held={held} {...shared} />;
         if (part.type === "edit") return <EditCard key={part.id} block={part.block} held={held} {...shared} />;
         if (part.type === "ask") return <AskCard key={part.id} block={part.block} {...shared} />;
@@ -70,8 +73,8 @@ export const WorkTrail = memo(function WorkTrail({ blocks, told, asks, asksAbove
 const KIND_ICON: Record<string, ShellIconName> = { edit: "pencil", research: "search", run: "terminal", agent: "agents", other: "plug", note: "list", think: "spark" };
 
 /** One folded line: what it was, how long, a way in, and the pictures it took. */
-export function FoldLine({ steps, title, time, live = false, open, onToggle, thumbs = true }: {
-  steps: Block[]; title: ReactNode; time?: number | null; live?: boolean; open: boolean; onToggle?: () => void; thumbs?: boolean;
+export function FoldLine({ steps, title, time, note, live = false, open, onToggle, thumbs = true }: {
+  steps: Block[]; title: ReactNode; time?: number | null; note?: string; live?: boolean; open: boolean; onToggle?: () => void; thumbs?: boolean;
 }) {
   const images = useMemo(() => (thumbs ? steps.flatMap((step) => step.toolImages ?? []) : []), [steps, thumbs]);
   const screen = steps.some((step) => isToolBlock(step) && isScreenTool(step));
@@ -85,6 +88,7 @@ export function FoldLine({ steps, title, time, live = false, open, onToggle, thu
         <ShellIcon name={screen ? "globe" : KIND_ICON[workKind(steps)] ?? "list"} size={14} className={live && screen ? "text-cs-local" : "opacity-80"} />
         {live ? <Shimmer className="min-w-0 truncate text-sm" duration={1.6}>{String(title)}</Shimmer> : text}
         {time != null && time >= 100 ? <span className="shrink-0 text-xs tabular-nums text-cs-faint">{shortTime(time)}</span> : null}
+        {note ? <span className="shrink-0 text-xs text-cs-faint">{note}</span> : null}
         {onToggle ? <ShellIcon name="right" size={12} className={`text-cs-faint transition-transform ${open ? "rotate-90" : ""}`} /> : null}
       </button>
       {images.length > 0 ? <Shots images={images} live={live} /> : null}
@@ -92,14 +96,15 @@ export function FoldLine({ steps, title, time, live = false, open, onToggle, thu
   );
 }
 
-function WorkGroup({ steps, live, shared }: { steps: Block[]; live: boolean; shared: Shared }) {
+/** `waits`: a step before these asks first, so they have not begun. */
+function WorkGroup({ steps, live, waits, shared }: { steps: Block[]; live: boolean; waits: boolean; shared: Shared }) {
   const [open, setOpen] = useState(false);
   const running = steps.find((step) => isToolBlock(step) && toolCallState(step) === "pending");
   const since = useElapsed(live ? running?.tool?.startedAt : undefined);
   const time = live && running ? since : workTime(steps);
   return (
     <div className="min-w-0">
-      <FoldLine steps={steps} title={groupTitle(steps, live)} time={time} live={live} open={open} onToggle={() => setOpen(!open)} />
+      <FoldLine steps={steps} title={groupTitle(steps, live || waits)} time={waits ? null : time} note={waits ? "waiting" : undefined} live={live} open={open} onToggle={() => setOpen(!open)} />
       {open ? <div className="mt-1"><Steps steps={steps} live={live} shared={shared} /></div> : null}
     </div>
   );
@@ -245,7 +250,7 @@ export function DiffLines({ preview, cwd }: { preview: ToolPreview; cwd?: string
           ) : (
             <div
               key={index}
-              className={`flex whitespace-pre px-3 ${line.kind === "add" ? "bg-cs-ok/15 text-[color-mix(in_srgb,var(--color-cs-ok)_70%,var(--color-cs-text))]" : line.kind === "del" ? "bg-cs-bad/20 text-[color-mix(in_srgb,var(--color-cs-bad)_70%,var(--color-cs-text))]" : "text-cs-muted"}`}
+              className={`flex whitespace-pre px-3 ${line.kind === "add" ? "bg-(--cs-add-wash) text-(--cs-add-ink)" : line.kind === "del" ? "bg-(--cs-del-wash) text-(--cs-del-ink)" : "text-cs-muted"}`}
             >
               <span aria-hidden className="w-5 shrink-0 select-none">{line.kind === "add" ? "+" : line.kind === "del" ? "-" : ""}</span>
               <span>{highlight(line.text || " ", line.kind === "context")}</span>
@@ -269,8 +274,8 @@ export function DiffCount({ preview }: { preview?: ToolPreview }) {
   const removed = preview?.deletions ?? count("del");
   return (
     <>
-      {added ? <span className="text-cs-ok">+{added}</span> : null}
-      {removed ? <span className="text-cs-bad">-{removed}</span> : null}
+      {added ? <span className="text-cs-add">+{added}</span> : null}
+      {removed ? <span className="text-cs-del">-{removed}</span> : null}
       {!added && !removed && preview?.contentOnly && preview.lines ? <span>{preview.lines.length === 1 ? "1 line" : `${preview.lines.length} lines`}</span> : null}
     </>
   );
@@ -331,18 +336,19 @@ function AskCard({ block, cwd, harness, onApproval, renderQuestion }: Shared & {
   // Host text comes from the harness: plain text only, never a link.
   const network = networkApprovalView(approval);
   return (
-    <section data-ask-card role="group" aria-label={ask.title} className={`${ASK_CARD_CLASS} @container min-w-0 overflow-hidden rounded-[10px] border border-cs-wait/45 bg-[color-mix(in_srgb,var(--color-cs-wait)_9%,var(--color-cs-canvas))]`}>
-      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 py-2.5 pl-3.5 pr-2.5">
-        <p className="min-w-[180px] flex-1 text-sm font-medium leading-5">{ask.title}</p>
+    <section data-ask-card role="group" aria-label={ask.title} className={`${ASK_CARD_CLASS} @container min-w-0 overflow-hidden rounded-[10px] border border-cs-wait/45 bg-[color-mix(in_srgb,var(--color-cs-wait)_9%,var(--cs-under,var(--color-cs-canvas)))]`}>
+      {/* A grid, not a line that wraps: answers that do not fit beside the title would end up above the command. */}
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-center gap-x-3 gap-y-1.5 py-2.5 pl-3.5 pr-2.5 @min-[540px]:grid-cols-[minmax(180px,1fr)_auto]">
+        <p className="min-w-0 text-sm font-medium leading-5">{ask.title}</p>
         {/* Its own full line, so a long command is not squeezed beside the buttons. A narrow card has it above them. */}
-        <div className="w-full pr-1 @min-[540px]:order-last">
+        <div className="min-w-0 pr-1 @min-[540px]:order-last @min-[540px]:col-span-2">
           <AskedText text={ask.detail} />
           {approval.reason ? <p className="cs-scroll max-h-20 overflow-auto whitespace-pre-wrap break-words pt-1 text-[13px] leading-[18px]">{harness ? HARNESS_TITLE[harness] : "It"} says: “{approval.reason}”</p> : null}
           {network ? <p className="break-all pt-0.5 text-xs text-cs-muted">Network access to <span className="font-mono">{network.host}</span> ({network.protocol})</p> : null}
         </div>
         {own || !onApproval ? null : (
           // Where they do not fit in one line, the plain yes and no come first.
-          <div className="flex min-w-0 max-w-full flex-wrap-reverse items-center justify-end gap-1 ml-auto text-sm [&_button]:whitespace-nowrap [&_[data-allow-for-chat]]:h-[30px] [&_[data-allow-for-chat]]:max-w-72 [&_[data-allow-for-chat]]:truncate [&_[data-allow-for-chat]]:bg-transparent [&_[data-allow-for-chat]]:px-2 [&_[data-allow-for-chat]]:text-[13px] [&_[data-allow-for-chat]]:text-cs-muted [&_[data-allow-for-chat]:hover]:text-cs-text [&_[data-approval-rule-menu]]:h-[30px] [&_[data-approval-rule-menu]]:w-7 [&_[data-approval-rule-menu]]:shrink-0 [&_[data-approval-rule-menu]]:bg-transparent">
+          <div className="flex min-w-0 max-w-full flex-wrap-reverse items-center justify-end gap-1 justify-self-end text-sm [&_button]:whitespace-nowrap [&_[data-allow-for-chat]]:h-[30px] [&_[data-allow-for-chat]]:max-w-72 [&_[data-allow-for-chat]]:truncate [&_[data-allow-for-chat]]:bg-transparent [&_[data-allow-for-chat]]:px-2 [&_[data-allow-for-chat]]:text-[13px] [&_[data-allow-for-chat]]:text-cs-muted [&_[data-allow-for-chat]:hover]:text-cs-text [&_[data-approval-rule-menu]]:h-[30px] [&_[data-approval-rule-menu]]:w-7 [&_[data-approval-rule-menu]]:shrink-0 [&_[data-approval-rule-menu]]:bg-transparent">
             <div className="flex min-w-0 max-w-full items-center">
               <ApprovalRuleMenu approval={approval} onApproval={onApproval} />
               <AllowForChatButton approval={approval} onApproval={onApproval} />
@@ -358,7 +364,7 @@ function AskCard({ block, cwd, harness, onApproval, renderQuestion }: Shared & {
         )}
       </div>
       {own ? <div className="px-3.5 pb-3">{renderQuestion(block)}</div> : null}
-      {preview?.kind === "write" && preview.lines?.length ? <div className="border-t border-cs-wait/25 bg-cs-canvas"><DiffLines preview={preview} cwd={cwd} /></div> : null}
+      {preview?.kind === "write" && preview.lines?.length ? <div className="cs-well border-t border-cs-wait/25"><DiffLines preview={preview} cwd={cwd} /></div> : null}
     </section>
   );
 }

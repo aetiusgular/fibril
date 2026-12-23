@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { fileProblem } from "../model/fileProblem";
 import {
   AlertCircle,
   Check,
@@ -125,13 +126,14 @@ export function BinaryFileView({ path, cwd, visible = true }: Props) {
   }
 
   if (state.status === "error") {
+    const problem = fileProblem(path, state.message);
     return (
       <FileCard
         path={path}
         cwd={cwd}
-        title={`Couldn’t open ${basename(path)}`}
-        detail={state.message}
-        icon={<AlertCircle className="mx-auto mb-3 size-5 text-red-400" />}
+        title={problem.title}
+        detail={problem.text}
+        icon={<AlertCircle className={`mx-auto mb-3 size-5 ${problem.gone ? "text-content/40" : "text-red-400"}`} />}
         onRetry={reload}
         offerOpen={videoMimeForPath(path) !== null}
       />

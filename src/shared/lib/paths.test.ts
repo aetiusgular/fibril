@@ -226,6 +226,8 @@ describe("path relations", () => {
       true,
     );
     expect(isEqualOrInside("C:/Users/me", "C:/")).toBe(true);
+    expect(isEqualOrInside("/etc/ssh", "/")).toBe(true);
+    expect(isEqualOrInside("/", "/etc")).toBe(false);
     expect(
       rebasePath("C:\\Users\\me\\app\\src\\a.ts", "C:/Users/me/app", "D:/x"),
     ).toBe("D:/x/src/a.ts");

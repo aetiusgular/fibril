@@ -25,6 +25,7 @@ import {
   saveDefaultModel,
   saveLastModelChoice,
   saveLastModelSettings,
+  savePickedModel,
   savePickerProviderVisible,
   saveRecentModelChoice,
   setHarnessModels,
@@ -261,6 +262,42 @@ describe("provider defaults", () => {
     expect(defaultSessionChoice()).toEqual({
       harness: "pi",
       model: defaultModelId("pi"),
+    });
+  });
+
+  describe("a model picked in a chat", () => {
+    const pi = (...ids: string[]): AgentModel[] =>
+      ids.map((id, i) => ({ id: `pi:${id}`, harness: "pi", name: id, isDefault: i === 0 }));
+
+    it("is what new chats with that harness start with", () => {
+      setHarnessModels("pi", pi("gpt-6.2-sol", "gpt-6-luna"));
+      savePickedModel("pi", "pi:gpt-6-luna");
+      expect(defaultSessionChoice()).toEqual({ harness: "pi", model: "pi:gpt-6-luna" });
+      expect(newSession("pi", "/repo").model).toBe("pi:gpt-6-luna");
+    });
+
+    it("counts for its own harness only", () => {
+      savePickedModel("claude", "claude:haiku-4.5");
+      expect(defaultSessionChoice()).toEqual({ harness: "pi", model: defaultModelId("pi") });
+      expect(preferredModelId("claude")).toBe("claude:haiku-4.5");
+    });
+
+    it("does not outweigh the model set in Settings", () => {
+      saveDefaultModel("claude", "claude:opus-5");
+      savePickedModel("claude", "claude:haiku-4.5");
+      expect(preferredModelId("claude")).toBe("claude:opus-5");
+    });
+
+    it("is passed over once the harness no longer offers it", () => {
+      savePickedModel("pi", "pi:gpt-5.5");
+      setHarnessModels("pi", pi("gpt-6.2-sol", "gpt-6-luna"));
+      expect(preferredModelId("pi")).toBe("pi:gpt-6.2-sol");
+    });
+
+    it("changes nothing in the older layouts", () => {
+      localStorage.setItem("fibril.chatLayout", "0");
+      savePickedModel("claude", "claude:haiku-4.5");
+      expect(preferredModelId("claude")).toBe(defaultModelId("claude"));
     });
   });
 

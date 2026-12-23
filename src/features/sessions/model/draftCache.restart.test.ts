@@ -48,6 +48,24 @@ it("forgets drafts nobody came back to, and skips what it cannot read", async ()
   expect(Object.keys(localStorage).filter((key) => key.startsWith("fibril.draft."))).toEqual(["fibril.draft.new"]);
 });
 
+it("remembers which files were attached, until they are taken off or sent", async () => {
+  const file = (name: string, path?: string) => ({ id: name, name, mimeType: "text/plain", kind: "file" as const, size: 1, ...(path ? { path } : {}) });
+  const app = await restarted();
+  app.setComposerFiles("a", [file("notes.md", "/kit/notes.md"), { ...file("pasted.png"), data: "YWJj", previewUrl: "blob:1" }]);
+  app.setComposerFiles("b", [file("b.md", "/kit/b.md")]);
+  // While the app runs all of them are there, without the picture's dead URL.
+  expect(app.getComposerFiles("a").map((one) => [one.name, one.data, one.previewUrl])).toEqual([["notes.md", undefined, undefined], ["pasted.png", "YWJj", undefined]]);
+  const next = await restarted();
+  // Typing before they are read again does not lose them.
+  next.setComposerDraft("a", "look at this");
+  const later = await restarted();
+  expect([later.getComposerDraft("a"), later.getComposerPaths("a"), later.getComposerPaths("b")]).toEqual(["look at this", ["/kit/notes.md"], ["/kit/b.md"]]);
+  later.setComposerFiles("a", []);
+  later.clearComposerDraft("b");
+  const last = await restarted();
+  expect([last.getComposerDraft("a"), last.getComposerPaths("a"), last.getComposerPaths("b")]).toEqual(["look at this", [], []]);
+});
+
 it("goes on in memory when a draft cannot be kept", async () => {
   const app = await restarted();
   vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {

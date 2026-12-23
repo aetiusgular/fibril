@@ -11,10 +11,11 @@ type Page = { id: string; label: string; icon: ShellIconName; sections: Settings
 /** Opens the full page for a section, from one of the window's own pages. */
 const OpenFull = createContext<(section: SettingsSectionId) => void>(() => undefined);
 export const useOpenFullSettings = () => useContext(OpenFull);
-/** Eight pages. Everything else is under Advanced, and search finds all of it. */
+/** Nine pages. Everything else is under Advanced, and search finds all of it. */
 export const SETTINGS_PAGES: Page[] = [
   { id: "general", label: "General", icon: "gear", sections: ["general"] },
   { id: "harnesses", label: "Harnesses", icon: "chip", sections: ["providers", "models"], bare: true },
+  { id: "machines", label: "Machines", icon: "machine", sections: ["connections"], bare: true },
   { id: "usage", label: "Usage", icon: "gauge", sections: ["telemetry"] },
   { id: "plugins", label: "Plugins", icon: "plug", sections: ["connectors", "skills", "plugins", "mcp"], bare: true },
   { id: "capabilities", label: "Capabilities", icon: "spark", sections: ["chat", "memory", "instructions", "voice"] },
@@ -23,7 +24,7 @@ export const SETTINGS_PAGES: Page[] = [
   {
     id: "advanced", label: "Advanced", icon: "more",
     // Monos live on the older layouts' project rail, so their page stays out.
-    sections: ["keybindings", "environment", "worktrees", "archive", "connections", "activity"],
+    sections: ["keybindings", "environment", "worktrees", "archive", "activity"],
   },
 ];
 export const settingsPageOf = (section: SettingsSectionId) =>

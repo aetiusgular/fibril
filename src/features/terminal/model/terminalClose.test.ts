@@ -13,7 +13,7 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({
   ask: (...args: unknown[]) => ask(...args),
 }));
 
-const dialogOptions = { title: "Fibril", kind: "warning" } as const;
+const dialogOptions = { title: "Fibril", kind: "warning", okLabel: "Close", cancelLabel: "Keep open" } as const;
 
 describe("confirmCloseTerminal", () => {
   afterEach(() => {

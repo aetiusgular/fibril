@@ -323,7 +323,7 @@ function DragGhost({ drag, color }: { drag: Drag; color?: string }) {
   return (
     <div
       data-drag-ghost
-      className="pointer-events-none fixed z-50 flex h-10 max-w-60 items-center gap-2 rounded-lg bg-cs-selected px-3.5 text-[13px] font-medium text-cs-text shadow-[0_12px_32px_#0000008c]"
+      className="pointer-events-none fixed z-50 flex h-10 max-w-60 items-center gap-2 rounded-lg bg-(--cs-solid-raised) px-3.5 text-[13px] font-medium text-cs-text shadow-[0_12px_32px_#0000008c]"
       style={{ left: drag.x - 24, top: drag.y - 20, borderBottom: `2px solid ${color ?? "transparent"}` }}
     >
       {drag.tab.icon ? <ShellIcon name={drag.tab.icon} size={14} /> : <StateDot state={drag.tab.state} />}

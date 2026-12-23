@@ -3,6 +3,8 @@ import ReactDOM from "react-dom/client";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { IS_MAC } from "../../platform/tauri/platform";
 import { installNativeContextMenuGuard } from "../../shared/lib/nativeContextMenu";
+import { installPlainFields } from "../../shared/lib/plainFields";
+import { installWindowDefaults } from "../../platform/tauri/windowDefaults";
 import {
   applyAccentColor,
   applyThemeDarkLightness,
@@ -38,6 +40,8 @@ function applyAppearance() {
 
 applyAppearance();
 installNativeContextMenuGuard();
+installPlainFields();
+installWindowDefaults();
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>

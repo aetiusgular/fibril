@@ -1,5 +1,8 @@
 import { requestAddToChat } from "../../sessions/model/quoteDraft";
 import { formatPathContext } from "../model/filePathContext";
+import { trashPaths } from "../../files-window/model/listing";
+import { BIN } from "../../files-window/model/looks";
+import { browseFiles } from "../../files-window/model/request";
 import {
   ChevronDown,
   ChevronRight,
@@ -243,7 +246,7 @@ function explorerItems(
     {
       kind: "item",
       id: "delete",
-      label: "Delete",
+      label: target.path.startsWith(REMOTE_PATH_PREFIX) ? "Delete" : `Move to ${BIN.replace(/^the /, "")}`,
       shortcut: "⌫",
       disabled: target.isRoot,
       danger: true,
@@ -572,13 +575,22 @@ export const FileTree = memo(function FileTree({
     if (path === cwd) return;
     const isDir = isDirAt(cwd, path);
     const label = basename(path);
-    const ok = window.confirm(
-      isDir
-        ? `Delete folder “${label}” and everything inside it?`
-        : `Delete “${label}”?`,
-    );
-    if (!ok) return;
-    await deletePath(path);
+    const forGood = (why = "") =>
+      window.confirm(
+        `${why}Delete ${isDir ? `folder “${label}” and everything inside it` : `“${label}”`}${why ? " for good" : ""}?`,
+      );
+    if (path.startsWith(REMOTE_PATH_PREFIX)) {
+      if (!forGood()) return;
+      await deletePath(path);
+    } else {
+      try {
+        await trashPaths([path]);
+      } catch {
+        // Some disks have none, and a file there could never be removed.
+        if (!forGood(`“${label}” could not go to ${BIN}. `)) return;
+        await deletePath(path);
+      }
+    }
     await refreshTouched([parentPath(path)], isDir ? [path] : []);
     setSelectedPath((prev) => {
       if (!prev || prev === path || prev.startsWith(`${path}/`)) {
@@ -1052,6 +1064,7 @@ export const FileTree = memo(function FileTree({
             onCollapse={collapseAll}
             onRefresh={() => notifyDirsChanged()}
             onMenu={(x, y) => openMenu({ path: cwd, isDir: true, isRoot: true }, x, y)}
+            onBrowse={cwd.startsWith(REMOTE_PATH_PREFIX) ? undefined : () => browseFiles(cwd)}
           />
         ) : (
           <>

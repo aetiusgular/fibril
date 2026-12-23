@@ -1,5 +1,5 @@
 import { invoke as invokeLocal } from "@tauri-apps/api/core";
-import { open } from "@tauri-apps/plugin-dialog";
+import { open, type ChooserHints } from "./dialogs";
 import { joinPath, slash } from "../../shared/lib/paths";
 import { REMOTE_PATH_PREFIX } from "../../shared/lib/remotePaths";
 import type { InterjectionMeta } from "../../features/sessions/model/session";
@@ -536,8 +536,9 @@ export function homeDir(): Promise<string> {
  * projects can be opened in one pass; the dialog still returns a bare string
  * when only one was taken.
  */
-export async function pickFolders(title = "Open projects"): Promise<string[]> {
+export async function pickFolders(title = "Open projects", hints: ChooserHints = {}): Promise<string[]> {
   const selected = await open({
+    ...hints,
     directory: true,
     multiple: true,
     title,
@@ -548,8 +549,9 @@ export async function pickFolders(title = "Open projects"): Promise<string[]> {
   return typeof selected === "string" && selected ? [slash(selected)] : [];
 }
 
-export async function pickFiles(title = "Attach files"): Promise<string[] | null> {
+export async function pickFiles(title = "Attach files", hints: ChooserHints = {}): Promise<string[] | null> {
   const selected = await open({
+    ...hints,
     multiple: true,
     directory: false,
     title,
@@ -563,6 +565,10 @@ export async function pickFiles(title = "Attach files"): Promise<string[] | null
   if (typeof selected === "string" && selected) return [slash(selected)];
   return null;
 }
+
+/** Where a repository came from, without any sign-in in the address. */
+export const gitOrigin = (cwd: string) =>
+  invoke<string | null>("git_origin", { cwd });
 
 export function cloneRepo(url: string, parent: string): Promise<string> {
   return invoke<string>("clone_repo", { url, parent }).then(slash);

@@ -1,5 +1,5 @@
 import { fuzzyMatch } from "../../../shared/lib/fuzzy";
-import { projectName } from "../../../shared/lib/paths";
+import { projectLabel } from "../../workspace/model/tabGroups";
 import { sameProjectPath, type RecentProject } from "../../projects/model/recents";
 import {
   HARNESSES,
@@ -235,7 +235,7 @@ export function searchRecentProjects(
   if (!needle) return [];
   const hits: ProjectHit[] = [];
   for (const recent of recents) {
-    const name = projectName(recent.path);
+    const name = projectLabel(recent.path);
     const nameHit = fuzzyMatch(needle, name);
     const pathHit = nameHit ? null : fuzzyMatch(needle, recent.path);
     const match = nameHit ?? pathHit;

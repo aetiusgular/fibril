@@ -7,7 +7,7 @@ import {
 } from "../../../integrations/harness/providers/acp/acpAgents";
 import { getAllRateLimits, subscribeRateLimits } from "../../providers/model/rateLimitsCache";
 import type { RateLimitProvider } from "../../providers/model/rateLimits";
-import { defaultSessionChoice, getModelSnapshot, modelsFor, preferredModelId, saveLastModelChoice, subscribeModels } from "../../sessions/model/models";
+import { defaultSessionChoice, getModelSnapshot, modelsFor, preferredModelId, saveDefaultHarness, saveLastModelChoice, subscribeModels } from "../../sessions/model/models";
 import { HARNESSES, HARNESS_TITLE, type HarnessId } from "../../sessions/model/session";
 import { isYours, modelPlace } from "../model/modelPlace";
 import { ShellIcon } from "./ShellIcon";
@@ -78,7 +78,9 @@ export function HarnessSettings() {
   );
   const found = useVersions(installed);
   const defaultName = chosen.harness === "acp" ? agents.find((agent) => `acp:${agent.id}` === chosen.model)?.name : HARNESS_TITLE[chosen.harness];
-  const makeDefault = (harness: HarnessId, model: string) => { saveLastModelChoice(harness, model); setChosen({ harness, model }); };
+  // An added agent is known by its model id. For the others only the harness is
+  // chosen here, and new chats go on with the model picked last.
+  const makeDefault = (harness: HarnessId, model: string) => { (harness === "acp" ? saveLastModelChoice : saveDefaultHarness)(harness, model); setChosen({ harness, model }); };
   const end = (on: boolean, name: string, pick: () => void, other: { label: string; run: () => void }) => (
     <span className="flex items-center justify-end gap-3">
       {on ? <span className="text-[13px] font-medium">Default</span> : (

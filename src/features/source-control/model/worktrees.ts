@@ -8,6 +8,7 @@ import {
 import { isFilesystemTab, type FilePaneTab } from "../../workspace/model/layout";
 import { isEqualOrInside, parentPath, pathKey } from "../../../shared/lib/paths";
 import { isBlankSession } from "../../projects/model/projectReturn";
+import { isRemoteProjectPath } from "../../projects/model/recents";
 import { newSession, sessionWorkCwd, type Session } from "../../sessions/model/session";
 import { loadWorktreeSettings } from "./worktreeSettings";
 
@@ -32,12 +33,36 @@ export type Worktrees = { worktrees: Worktree[]; defaultRoot: string };
 export const listWorktrees = (cwd: string) =>
   invokeWorkspace<Worktrees>("git_worktrees", { cwd });
 
+type WorktreeMaker = (
+  cwd: string,
+  branch: string,
+  base: string,
+  existing: boolean,
+) => Promise<Pick<Worktree, "path" | "branch" | "head" | "isMain" | "missing">>;
+let makeOnMachine: WorktreeMaker | undefined;
+/** Projects on another machine get their working folders made there. */
+export function setMachineWorktrees(make: WorktreeMaker) {
+  makeOnMachine = make;
+}
+
 export async function createWorktree(
   cwd: string,
   branch: string,
   base: string,
   existing: boolean,
-) {
+): Promise<Worktree> {
+  if (makeOnMachine && isRemoteProjectPath(cwd)) {
+    const tree = await makeOnMachine(cwd, branch, base, existing);
+    notifyGitChanged();
+    return {
+      ...tree,
+      locked: false,
+      prunable: false,
+      dirty: null,
+      unpushed: null,
+      sessionIds: [],
+    };
+  }
   // #30: the folder you set under Settings, Worktrees. Empty keeps the
   // default folder beside the repository.
   const { folder } = loadWorktreeSettings();
@@ -78,19 +103,15 @@ export async function renameWorktreeBranch(
   return tree;
 }
 
-/**
- * What a new worktree's branch is called until its chat has a name. The
- * program on a remote machine takes only its own `mc/`.
- */
+/** What a new worktree's branch is called until its chat has a name. */
 export function temporaryWorktreeBranchName(
   id: string = crypto.randomUUID(),
-  prefix: "fibril" | "mc" = "fibril",
 ): string {
   const token = id
     .replace(/[^a-zA-Z0-9]/g, "")
     .slice(0, 8)
     .toLowerCase();
-  return `${prefix}/${token || Date.now().toString(36)}`;
+  return `fibril/${token || Date.now().toString(36)}`;
 }
 
 export function orchestrationWorktreeBranchName(id: string): string {

@@ -4,7 +4,7 @@ import {
   EXPLORER_FILE_POINTER_DRAG_EVENT,
   type ExplorerFilePointerDragDetail,
 } from "../../../shared/lib/drag";
-import { dragPointToClient } from "../../../shared/lib/dragPoint";
+import { dragPointToClient, dropLandsIn } from "../../../shared/lib/dragPoint";
 import type { Attachment } from "../model/session";
 import {
   attachmentsFromFiles,
@@ -48,11 +48,7 @@ export function useFileDrop({
 
     const overTarget = (x: number, y: number) => {
       const root = dropRoot();
-      if (!root) return false;
-      const rect = root.getBoundingClientRect();
-      return (
-        x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom
-      );
+      return !!root && dropLandsIn(root, x, y);
     };
 
     const onDragOver = (event: DragEvent) => {

@@ -344,10 +344,18 @@ export async function runHelperPrompt(
     prompt: string;
     baseTimeoutMs: number;
     signal?: AbortSignal;
+    /** A name of a few words, which a model writes without thinking first. */
+    short?: boolean;
   },
 ): Promise<string> {
   if (!canRunHelper(route)) throw new HelperUnavailableError(route.harness);
   const choice = pickHelperModel(route);
+  // Pi and omp turn thinking off when no level is given.
+  const { thinking: _level, ...plain } = route.modelSettings ?? {};
+  const modelSettings =
+    input.short && (route.harness === "pi" || route.harness === "omp")
+      ? plain
+      : route.modelSettings;
   return runHarnessTextPrompt({
     harness: route.harness,
     cwd: input.cwd,
@@ -355,8 +363,8 @@ export async function runHelperPrompt(
       ? { providerAccountId: route.providerAccountId }
       : {}),
     ...(choice.model ? { model: choice.model } : {}),
-    ...(choice.source === "session" && route.modelSettings
-      ? { modelSettings: route.modelSettings }
+    ...(choice.source === "session" && modelSettings
+      ? { modelSettings }
       : {}),
     ephemeral: true,
     prompt: input.prompt,
@@ -443,6 +451,7 @@ export async function helperBranchName(
       cwd,
       prompt: buildBranchNamePrompt(message),
       baseTimeoutMs: GIT_TIMEOUT_MS,
+      short: true,
     });
     return parseBranchName(output);
   } catch (error) {
@@ -462,6 +471,7 @@ export async function helperTitle(
       cwd: input.cwd,
       prompt: buildThreadTitlePrompt(input.message),
       baseTimeoutMs: TITLE_TIMEOUT_MS,
+      short: true,
     });
     return parseGeneratedSessionTitle(output, input.message);
   } catch (error) {

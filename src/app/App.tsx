@@ -28,6 +28,7 @@ import {
 import { acceptQuickLaunch } from "./model/quickLaunchSession";
 import { useWorkspaceNavigation } from "./hooks/useWorkspaceNavigation";
 import { useIdleSessionDetach } from "./hooks/useIdleSessionDetach";
+import { useProjectDraft } from "./hooks/useProjectDraft";
 import { HarnessEventQueue } from "./model/harnessFlush";
 import { noteStreamApplied } from "../features/sessions/model/streamingPerformance";
 import { updateSessionState } from "./model/sessionState";
@@ -260,6 +261,7 @@ import {
   newEditorWorkspaceTab,
   newEmulatorTab,
   newPageTab,
+  newChangesTab,
   newFileTab,
   newPlanTab,
   newTab,
@@ -450,6 +452,7 @@ import {
   preferredModelSettings,
   resolveModel,
   saveLastModelSettings,
+  savePickedModel,
   saveRecentModelChoice,
 } from "../features/sessions/model/models";
 
@@ -464,6 +467,7 @@ import { researchTurnPrompt } from "../features/research-mode/model/researchProm
 import {
   displayPath,
   isEqualOrInside,
+  parentPath,
   pathKey,
   projectName,
   rebasePath,
@@ -541,6 +545,15 @@ import { DeckView } from "../features/chat-shell/ui/DeckView";
 import { NewTabMenu, type NewTabKind } from "../features/chat-shell/ui/NewTabMenu";
 import type { StripTab } from "../features/chat-shell/ui/PaneStrip";
 import { SettingsWindow } from "../features/chat-shell/ui/SettingsWindow";
+import { MachinesSettings } from "../features/connections/ui/MachinesSettings";
+import { editedBy } from "../features/files-window/model/editedBy";
+import {
+  browseFiles,
+  filesTook,
+  type FilesActions,
+} from "../features/files-window/model/request";
+import { FilesWindowHost } from "../features/files-window/ui/FilesWindowHost";
+import { formatPathsContext } from "../features/files/model/filePathContext";
 import type { RateLimitProvider } from "../features/providers/model/rateLimits";
 import { GeneralSettings } from "../features/chat-shell/ui/GeneralSettings";
 import { ShellUsage } from "../features/chat-shell/ui/ShellUsage";
@@ -656,6 +669,8 @@ import {
   loadNotificationsEnabled,
   NOTIFICATION_CLICK_EVENT,
   announceSessionFinished,
+  announceSessionInput,
+  pendingInputNotifications,
   probeNotificationPermission,
   setWindowFocused,
 } from "../features/notifications/model/notifications";
@@ -803,7 +818,10 @@ import { conversationToMarkdown } from "../features/conversation-export/model/ex
 import { requestTranscriptJump } from "../features/sessions/model/transcriptJump";
 import { ProjectInstructions } from "../features/chat-shell/ui/ProjectInstructions";
 import { ProjectSchedule, SchedulePage } from "../features/chat-shell/ui/ProjectSchedule";
-import { NewProjectDialog } from "../features/chat-shell/ui/NewProjectDialog";
+import {
+  NewProjectDialog,
+  type NewProjectStart,
+} from "../features/chat-shell/ui/NewProjectDialog";
 import { lastLine, useLastLineTick, useRememberLastLines } from "../features/chat-shell/model/lastLines";
 import { announceApp } from "../features/chat-shell/model/phone";
 import { StartScreenBare } from "../features/chat-shell/ui/StartScreen";
@@ -845,6 +863,7 @@ import {
   OPEN_REMOTE_PROJECT_EVENT,
   REMOTE_HISTORY_UPDATED,
   cachedRemoteSessionSummary,
+  knownRemoteMachine,
   rememberRemotePendingWorktree,
   rememberRemoteSession,
   remotePendingWorktree,
@@ -858,6 +877,22 @@ import {
 import { remoteSessionState } from "../features/connections/model/remoteSessionState";
 import { findRemoteSessionTab } from "../features/connections/model/remoteSessionTabs";
 import {
+  answerMachineChat,
+  changeMachineChat,
+  deleteMachineChat,
+  machineChat,
+  onMachineNews,
+  showMachineChats,
+  useMachineChats,
+} from "../features/connections/model/machineChats";
+import {
+  loadRunsOn,
+  machineName,
+  newMachineChatHome,
+} from "../features/connections/model/runsOn";
+import { preloadRemoteSession } from "../features/connections/ui/RemoteSession";
+import {
+  parseRemotePath,
   remotePath,
   remoteProjectFor,
   remoteSessionGitCwd,
@@ -890,7 +925,7 @@ import {
   type SessionToolsPatch,
 } from "../features/session-tools/model/harnessInput";
 import { sessionImagePaths } from "../features/tool-images/model/toolImages";
-import { loadClaudeConnectors } from "../features/session-tools/model/claudeConnectors";
+import { loadClaudeConnectorsAtStart } from "../features/session-tools/model/claudeConnectors";
 import {
   refreshInstalled,
   testStale,
@@ -1306,6 +1341,14 @@ type AppProps = {
 function currentWorkspace(project: string): string {
   return worktreeFocus(project)?.path ?? project;
 }
+
+/** Commands that make sense while Settings or New project is open. */
+const OVER_POPOUT = new Set([
+  "new_window",
+  "open_settings",
+  "reload",
+  "sidebar_opacity",
+]);
 
 export default function App(props: AppProps) {
   return (
@@ -2109,6 +2152,7 @@ function Workspace({
       keep: harnessEvents.isForeground,
     });
   }, [harnessEvents]);
+  /** Chats that are in use without a tab, like the one on a project's page. */
   const skipForgetSessionIds = useRef(new Set<string>());
   const importedSessionsApplied = useRef(false);
   const projectLocationSyncs = useRef(
@@ -2652,6 +2696,38 @@ function Workspace({
   );
   useInputNotifications(promptableSessions, shownChats);
 
+  // Chats on other machines. They go on without this computer.
+  const machineChats = useMachineChats(chatLayout);
+  useEffect(() => showMachineChats(shownChats), [shownChats]);
+  const openHere = sessions.map((session) => session.id).join("\n");
+  // The ones with news that are not open here, for cards.
+  const machineSessions = useMemo(() => {
+    const open = new Set(openHere.split("\n"));
+    return [...machineChats.byId.values()].flatMap(({ row, state, session }) =>
+      state === "idle" || row.archived || open.has(row.id) ? [] : [session],
+    );
+  }, [machineChats, openHere]);
+  useEffect(
+    () =>
+      onMachineNews(({ kind, chat }) => {
+        const { id } = chat.row;
+        const onScreen = shownChatsRef.current.has(id);
+        if (kind === "finished") {
+          void announceSessionFinished(chat.session, onScreen);
+          return;
+        }
+        // One that is open here asks through its own pane.
+        if (sessionsRef.current.some((session) => session.id === id)) return;
+        for (const { event } of pendingInputNotifications([
+          chat.session,
+        ]).values()) {
+          void announceSessionInput(chat.session, event, onScreen);
+          return;
+        }
+      }),
+    [],
+  );
+
   // Cache the OS decision so a turn ending later can skip a denied banner.
   useEffect(() => {
     if (loadNotificationsEnabled()) void probeNotificationPermission();
@@ -2708,7 +2784,7 @@ function Workspace({
       onAgentsPage ? [] : hiddenApprovalNotices(
         monoViewId
           ? promptableSessions.filter((session) => session.id !== monoViewId)
-          : promptableSessions,
+          : [...promptableSessions, ...machineSessions],
         monoCovers ? "" : activeTabId,
         tabs,
         composerFocused,
@@ -2716,6 +2792,7 @@ function Workspace({
       ),
     [
       promptableSessions,
+      machineSessions,
       activeTabId,
       tabs,
       composerFocused,
@@ -2728,6 +2805,7 @@ function Workspace({
     ],
   );
   const [reminderNoticesHeight, setReminderNoticesHeight] = useState(0);
+  const [sidebarNews, setSidebarNews] = useState<HTMLDivElement | null>(null);
   const [harnessUpdateHeight, setHarnessUpdateHeight] = useState(0);
   const [newLayoutNoticeHeight, setNewLayoutNoticeHeight] = useState(0);
   // Under the tab bar in the chat layout: its buttons and the window's stay free.
@@ -3398,10 +3476,12 @@ function Workspace({
   const onSelectRemoteSession = useCallback(
     (project: string, remoteSessionId: string) => {
       setSearchViewOpen(false);
+      setSettingsOpen(false);
       setInboxViewOpen(false);
       setNotesViewOpen(false);
       setAutomationsViewOpen(false);
       setArtifactsViewOpen(false);
+      setShellPage(null);
       const existing = findRemoteSessionTab(
         tabsRef.current,
         sessionsRef.current,
@@ -3415,6 +3495,9 @@ function Workspace({
       // Reserve a dedicated tab immediately. An apparently blank remote tab
       // may hold composer text or a create/upload that the host has not accepted.
       const session = newDefaultSession(project, sessionDefaults?.runtimeMode);
+      // The same chat has the same ID here and there.
+      if (!sessionsRef.current.some((entry) => entry.id === remoteSessionId))
+        session.id = remoteSessionId;
       const tab = newTab(session.id);
       rememberRemoteSession(session.id, remoteSessionId);
       setSessions((prev) => [...prev, session]);
@@ -3612,7 +3695,7 @@ function Workspace({
     (cwd: string) => {
       const workdir = cwd || projectCwdRef.current;
       const projectPath = projectCwdRef.current;
-      if (!isLocalProject(projectPath)) return false;
+      if (!looksLikeProject(projectPath)) return false;
       setProjectTerminals((prev) => {
         const existing = findProjectTerminal(prev, projectPath);
         const file = newTerminalFile(
@@ -3643,7 +3726,7 @@ function Workspace({
   const onOpenTerminal = useCallback(
     (cwd: string, asWorkspaceTab = false, occupySessionId?: string) => {
       const workdir = cwd || terminalCwd;
-      if (!isLocalProject(projectCwdRef.current) || !isLocalProject(workdir))
+      if (!looksLikeProject(projectCwdRef.current) || !looksLikeProject(workdir))
         return;
       if (openProjectTerminal(workdir)) return;
 
@@ -3706,7 +3789,7 @@ function Workspace({
   );
 
   const onToggleProjectTerminal = useCallback(() => {
-    if (!isLocalProject(projectCwd)) return;
+    if (!looksLikeProject(projectCwd)) return;
     leaveCoveringMono();
     const dock = findProjectTerminal(projectTerminalsRef.current, projectCwd);
     if (!dock) {
@@ -5401,6 +5484,13 @@ function Workspace({
 
   const onPrefetchHistorySession = useCallback(
     (sessionId: string) => {
+      const there = machineChat(sessionId);
+      if (there) {
+        const machine = knownRemoteMachine(there.environmentId);
+        if (machine)
+          void preloadRemoteSession(machine.id, sessionId).catch(() => undefined);
+        return;
+      }
       if (
         removingSessionIds.current.has(sessionId) ||
         sessionsRef.current.some((session) => session.id === sessionId) ||
@@ -5794,6 +5884,11 @@ function Workspace({
   const onSelectHistorySession = useCallback(
     async (sessionId: string) => {
       workspaceNavigation.cancel();
+      const there = machineChat(sessionId);
+      if (there) {
+        onSelectRemoteSession(there.row.cwd, sessionId);
+        return;
+      }
       let session = await ensureOpenSession(sessionId);
       if (!session || session.inboxAsk) return;
       const mono = monoForSession(session.id);
@@ -6045,6 +6140,15 @@ function Workspace({
     async (sessionId: string, displayTitle: string) => {
       const trimmed = displayTitle.trim();
       if (!trimmed) return;
+      const there = machineChat(sessionId);
+      if (there) {
+        await onItsMachine(
+          changeMachineChat(sessionId, {
+            title: formatSessionTitle(there.row.harness, trimmed),
+          }),
+        );
+        return;
+      }
       invalidateLoadedSession(sessionId);
 
       const open = sessionsRef.current.find(
@@ -6461,6 +6565,13 @@ function Workspace({
 
   const onArchiveHistorySession = useCallback(
     async (sessionId: string, archived: boolean) => {
+      if (machineChat(sessionId)) {
+        const done = await onItsMachine(
+          changeMachineChat(sessionId, { archived }),
+        );
+        if (done && archived) onRemoteSessionDeleted(sessionId);
+        return done;
+      }
       if (archived) return onRemoveHistorySession(sessionId, "archive");
       if (removingSessionIds.current.has(sessionId)) return false;
       try {
@@ -6515,6 +6626,10 @@ function Workspace({
 
   const onPinHistorySession = useCallback(
     async (sessionId: string, pinned: boolean) => {
+      if (machineChat(sessionId)) {
+        await onItsMachine(changeMachineChat(sessionId, { pinned }));
+        return;
+      }
       const open = sessionsRef.current.find(
         (session) => session.id === sessionId,
       );
@@ -6644,15 +6759,27 @@ function Workspace({
   );
 
   const onDeleteHistorySession = useCallback(
-    (sessionId: string) =>
-      onRemoveHistorySession(sessionId, "delete").then((removed) => {
+    async (sessionId: string) => {
+      const there = machineChat(sessionId);
+      if (there) {
+        const sure = await ask(
+          `Delete this chat from ${machineName(there.environmentId)}? This can’t be undone.`,
+          { title: "Fibril", kind: "warning", okLabel: "Delete", cancelLabel: "Keep" },
+        );
+        if (!sure) return false;
+        const done = await onItsMachine(deleteMachineChat(sessionId));
+        if (done) onRemoteSessionDeleted(sessionId);
+        return done;
+      }
+      return onRemoveHistorySession(sessionId, "delete").then((removed) => {
         if (removed) {
           forgetSessionContext(sessionId);
           forgetSiteRules("chat", sessionId);
         }
         return removed;
-      }),
-    [onRemoveHistorySession],
+      });
+    },
+    [onRemoteSessionDeleted, onRemoveHistorySession],
   );
 
   /** Deletes the Mono's conversation, then the Mono. Its files stay on disk. */
@@ -6663,7 +6790,7 @@ function Workspace({
       const { name } = monoLook(mono);
       const confirmed = await ask(
         `Delete ${name}? Its conversation will be deleted and its habits stop. This can’t be undone.`,
-        { title: "Fibril", kind: "warning" },
+        { title: "Fibril", kind: "warning", okLabel: "Delete", cancelLabel: "Keep" },
       );
       if (!confirmed) return;
       if (mono.sessionId) {
@@ -7150,7 +7277,7 @@ function Workspace({
   const pickProject = useCallback(async () => {
     // Several folders can be taken at once; each opens as its own project, and
     // the last one selected ends up focused.
-    openProjects(await pickFolders());
+    openProjects(await pickFolders(undefined, { forProject: true }));
   }, [openProjects]);
 
   const onPlaceSessionInFolder = useCallback(
@@ -7590,6 +7717,7 @@ function Workspace({
       if (isPreparingHandoff(current)) return;
       const resolved = resolveModel(harness, model);
       saveRecentModelChoice(resolved.harness, resolved.id);
+      savePickedModel(resolved.harness, resolved.id);
       if (current.modelSettings) {
         saveLastModelSettings(current.modelSettings, "fill");
       }
@@ -11576,6 +11704,10 @@ function Workspace({
       options?: ApprovalOptions,
     ) => {
       const session = sessionsRef.current.find((s) => s.id === sessionId);
+      if (!session && machineChat(sessionId)) {
+        void onItsMachine(answerMachineChat(sessionId, requestId, decision));
+        return;
+      }
       if (!session || session.worktreeRemoved) return;
       // An approval a habit's hidden run asked for, put to the user in the
       // Mono's chat: answer the run, and settle the question in the chat.
@@ -13331,9 +13463,9 @@ function Workspace({
   }, [openSettings]);
 
   // Claude Code's claude.ai connectors and plugin servers, for the connector
-  // switches. Asked once soon after the app opens, then when they open.
+  // switches: asked when they open, and here where a chat needs the names first.
   useEffect(() => {
-    const timer = setTimeout(() => void loadClaudeConnectors({}), 5_000);
+    const timer = setTimeout(() => void loadClaudeConnectorsAtStart(), 5_000);
     return () => clearTimeout(timer);
   }, []);
 
@@ -13877,6 +14009,22 @@ function Workspace({
     if (name === debounce.current.name && now - debounce.current.at < 80)
       return;
     debounce.current = { name, at: now };
+    if (filesTook(name)) return;
+    // Settings and New project lie over the workspace, so nothing acts behind
+    // them, and Close closes them.
+    const over =
+      !OVER_POPOUT.has(name) &&
+      loadChatLayout() &&
+      document.querySelector("[data-settings-window], [data-new-project]");
+    if (over) {
+      if (name === "close")
+        over
+          .querySelector<HTMLButtonElement>(
+            'button[aria-label="Close settings"], button[aria-label="Close"]',
+          )
+          ?.click();
+      return;
+    }
     fn();
   }, []);
 
@@ -14090,6 +14238,8 @@ function Workspace({
           run("new_window", () => void invoke("open_new_window"));
         else if (shortcut === "App: Open Project")
           run("open_project", () => void a.pickProject());
+        else if (shortcut === "App: Browse Files")
+          run("browse_files", () => browseFiles());
         else if (shortcut === "App: Toggle Sidebar")
           run("toggle_sidebar", a.onToggleSidebar);
         else if (shortcut === "App: Toggle Session Sidebar")
@@ -14116,7 +14266,7 @@ function Workspace({
   useEffect(() => {
     const unlisten: Array<Promise<() => void>> = [
       listenMenu("new_tab", () => run("new", actions.current.onNewFocused)),
-      listen("close_other_tabs", () =>
+      listenMenu("close_other_tabs", () =>
         run("close-others", actions.current.onCloseOtherTabs),
       ),
       listenMenu("close_all_tabs", () =>
@@ -14131,37 +14281,37 @@ function Workspace({
           void invoke("autosave_set_enabled", { enabled: saved });
         }
       }),
-      listen("next_tab", () => run("next", actions.current.onNext)),
-      listen("prev_tab", () => run("prev", actions.current.onPrev)),
-      listen("back_tab", () => run("back", actions.current.onVisitBack)),
-      listen("forward_tab", () =>
+      listenMenu("next_tab", () => run("next", actions.current.onNext)),
+      listenMenu("prev_tab", () => run("prev", actions.current.onPrev)),
+      listenMenu("back_tab", () => run("back", actions.current.onVisitBack)),
+      listenMenu("forward_tab", () =>
         run("forward", actions.current.onVisitForward),
       ),
-      listen("split_right", () =>
+      listenMenu("split_right", () =>
         run("split-right", () => actions.current.onSplit("right")),
       ),
-      listen("split_down", () =>
+      listenMenu("split_down", () =>
         run("split-down", () => actions.current.onSplit("down")),
       ),
-      listen("new_terminal", () =>
+      listenMenu("new_terminal", () =>
         run("new-terminal", actions.current.onNewTerminal),
       ),
-      listen("new_terminal_tab", () =>
+      listenMenu("new_terminal_tab", () =>
         run("new-terminal-tab", actions.current.onNewTerminalTab),
       ),
-      listen("toggle_terminal", () =>
+      listenMenu("toggle_terminal", () =>
         run("toggle-terminal", actions.current.onToggleProjectTerminal),
       ),
-      listen("focus_left", () =>
+      listenMenu("focus_left", () =>
         run("focus-left", () => actions.current.onFocusDir("left")),
       ),
-      listen("focus_right", () =>
+      listenMenu("focus_right", () =>
         run("focus-right", () => actions.current.onFocusDir("right")),
       ),
-      listen("focus_up", () =>
+      listenMenu("focus_up", () =>
         run("focus-up", () => actions.current.onFocusDir("up")),
       ),
-      listen("focus_down", () =>
+      listenMenu("focus_down", () =>
         run("focus-down", () => actions.current.onFocusDir("down")),
       ),
       listenMenu("toggle_sidebar", () =>
@@ -14170,31 +14320,48 @@ function Workspace({
       listenMenu("toggle_session_sidebar", () =>
         run("toggle_session_sidebar", actions.current.onToggleSessionSidebar),
       ),
-      listen("open_project", () => {
-        void actions.current.pickProject();
-      }),
-      listen("go_to_file", () => run("go_to_file", actions.current.onGoToFile)),
+      listenMenu("open_project", () =>
+        run("open_project", () => void actions.current.pickProject()),
+      ),
+      listenMenu("browse_files", () =>
+        run("browse_files", () => browseFiles()),
+      ),
+      // "New Window" on the Mac while the files window is open.
+      listenMenu("new_folder", () => run("new_folder", () => undefined)),
+      listenMenu("go_to_file", () => run("go_to_file", actions.current.onGoToFile)),
       listenMenu("open_command_palette", () =>
         run("open_command_palette", actions.current.onOpenCommandPalette),
       ),
       listenMenu("reload", () => run("reload", actions.current.onReload)),
-      listen("open_search", () => actions.current.onOpenSearch()),
-      listen("open_inbox", () => actions.current.onOpenInbox()),
-      listen("open_notes", () => actions.current.onOpenNotes()),
-      listen("open_settings", () => actions.current.openSettings()),
-      listen("check_for_updates", () => {
+      listenMenu("open_search", () =>
+        run("open_search", () => actions.current.onOpenSearch()),
+      ),
+      listenMenu("open_inbox", () =>
+        run("open_inbox", () => actions.current.onOpenInbox()),
+      ),
+      listenMenu("open_notes", () =>
+        run("open_notes", () => actions.current.onOpenNotes()),
+      ),
+      listenMenu("open_settings", () =>
+        run("open_settings", () => actions.current.openSettings()),
+      ),
+      listenMenu("check_for_updates", () => {
         void runUpdateFlow(true);
       }),
-      listen("sidebar_opacity", () => {
-        actions.current.openSettings("appearance");
-      }),
-      listen("find_in_project", () => actions.current.onFindInProject()),
-      listen("find", () => {
-        openFindInActiveEditor();
-      }),
-      listen("open_model_picker", () => {
-        window.dispatchEvent(new Event("open_model_picker"));
-      }),
+      listenMenu("sidebar_opacity", () =>
+        run("sidebar_opacity", () =>
+          actions.current.openSettings("appearance"),
+        ),
+      ),
+      listenMenu("find_in_project", () =>
+        run("find_in_project", () => actions.current.onFindInProject()),
+      ),
+      listenMenu("find", () => run("find", () => void openFindInActiveEditor())),
+      listenMenu("open_model_picker", () =>
+        run("open_model_picker", () =>
+          window.dispatchEvent(new Event("open_model_picker")),
+        ),
+      ),
       // Every window hears the click; only the one holding the session acts.
       listen<string>(NOTIFICATION_CLICK_EVENT, ({ payload: sessionId }) => {
         if (!sessionsRef.current.some((s) => s.id === sessionId)) return;
@@ -15481,10 +15648,12 @@ function Workspace({
         terminalOpen={!monoCovers && runningTerminalOpen}
         onToggleTerminal={onToggleRunningTerminal}
         onNewTerminal={
-          !monoCovers && isLocalProject(projectCwd) ? onNewTerminal : undefined
+          !monoCovers && looksLikeProject(projectCwd)
+            ? onNewTerminal
+            : undefined
         }
         onToggleProjectTerminal={
-          !monoCovers && isLocalProject(projectCwd)
+          !monoCovers && looksLikeProject(projectCwd)
             ? onToggleProjectTerminal
             : undefined
         }
@@ -15502,9 +15671,21 @@ function Workspace({
   const allChatRows = useMemo(
     () =>
       chatLayout
-        ? chatsAcrossProjects(history, promptableSessions, orchestrationRuns)
+        ? chatsAcrossProjects(
+            machineChats.rows.length
+              ? [...history, ...machineChats.rows]
+              : history,
+            promptableSessions,
+            orchestrationRuns,
+          )
         : [],
-    [chatLayout, history, promptableSessions, orchestrationRuns],
+    [
+      chatLayout,
+      history,
+      machineChats,
+      promptableSessions,
+      orchestrationRuns,
+    ],
   );
   const allChats = useStableValue(allChatRows, sameSessionSummaries);
   const busyElsewhere = useSyncExternalStore(subscribeElsewhere, chatsElsewhere);
@@ -15512,14 +15693,25 @@ function Workspace({
     (id: string) => {
       const asks = busyElsewhere.get(id);
       if (asks !== undefined) return asks ? "needs" : "working";
-      return chatState(id, {
+      const here = chatState(id, {
         needs: approvalSessionIds,
         working: busySessionIds,
         done: unseenFinishedIds,
         failed: failedTurnErrors,
       });
+      // A chat on a machine that is not open here has only that machine's word.
+      return here === "idle"
+        ? (machineChats.byId.get(id)?.state ?? here)
+        : here;
     },
-    [approvalSessionIds, busySessionIds, busyElsewhere, unseenFinishedIds, failedTurnErrors],
+    [
+      approvalSessionIds,
+      busySessionIds,
+      busyElsewhere,
+      machineChats,
+      unseenFinishedIds,
+      failedTurnErrors,
+    ],
   );
   const { projects: shellProjects, projectOf: shellProjectOf } =
     useShellProjects(recents);
@@ -15630,6 +15822,19 @@ function Workspace({
       }),
     );
   };
+  /** The folder for a chat without a project: where new chats run, or the place named. */
+  const chatPlace = useCallback(async (on = loadRunsOn()) => {
+    if (!on) return newChatHome();
+    try {
+      return await newMachineChatHome(on);
+    } catch (reason) {
+      const here = await ask(
+        `${machineName(on)} can’t be reached: ${reason instanceof Error ? reason.message : String(reason)}\n\nStart this chat on this computer instead? It then stops when this computer is off.`,
+        { title: "Fibril", okLabel: "Start it here", cancelLabel: "Not now" },
+      );
+      return here ? newChatHome() : null;
+    }
+  }, []);
   const startChat = useCallback(
     async (path: string | null, branch?: string) => {
       leavePages();
@@ -15644,7 +15849,9 @@ function Workspace({
               isBlankSession(session) &&
               session.workspaceMode !== "worktree" &&
               (path === null
-                ? isChatHome(session.cwd)
+                ? isChatHome(session.cwd) &&
+                  (parseRemotePath(session.cwd)?.environmentId ?? "") ===
+                    loadRunsOn()
                 : sameProjectPath(session.cwd, path))
             );
           });
@@ -15654,7 +15861,8 @@ function Workspace({
         setComposerFocusToken((token) => token + 1);
         return blank.focusedId;
       }
-      const cwd = path ?? (await newChatHome());
+      const cwd = path ?? (await chatPlace());
+      if (!cwd) return undefined;
       const session = {
         ...newWorkspaceSession(
           cwd,
@@ -15677,7 +15885,14 @@ function Workspace({
       setComposerFocusToken((token) => token + 1);
       return session.id;
     },
-    [activateTab, appendTab, chatLayout, leavePages, sessionDefaults?.runtimeMode],
+    [
+      activateTab,
+      appendTab,
+      chatLayout,
+      chatPlace,
+      leavePages,
+      sessionDefaults?.runtimeMode,
+    ],
   );
   /** Finds the folder a branch is checked out in, or makes one. */
   const branchFolder = useCallback(
@@ -15697,7 +15912,9 @@ function Workspace({
     },
     [],
   );
-  const [newProjectOpen, setNewProjectOpen] = useState(false);
+  const [newProjectOpen, setNewProjectOpen] = useState<NewProjectStart | null>(
+    null,
+  );
   useRememberLastLines(sessions);
   useKeepVersions(sessions, chatLayout);
   usePages();
@@ -15797,49 +16014,38 @@ function Workspace({
   const pinnedProjectKeys = new Set(
     chatLayout ? loadPinnedProjects().map(projectKey) : [],
   );
-  // The project page's chat box is a real chat that has no tab yet. Sending
-  // from it gives it one.
-  const [projectDraftId, setProjectDraftId] = useState<string | null>(null);
   const projectPagePath =
     shellPage?.kind === "project" ? shellPage.path : undefined;
-  const projectDraft = projectPagePath
-    ? sessions.find(
-        (session) =>
-          session.id === projectDraftId &&
-          isBlankSession(session) &&
-          sameProjectPath(session.cwd, projectPagePath),
-      )
-    : undefined;
-  const needsProjectDraft = !!projectPagePath && !projectDraft;
-  useEffect(() => {
-    if (!needsProjectDraft || !projectPagePath) return;
-    const session = newWorkspaceSession(
-      projectPagePath,
-      loadShellSettings().access,
-    );
-    setSessions((prev) => [
-      ...prev.filter(
-        (entry) => entry.id !== projectDraftId || !isBlankSession(entry),
-      ),
-      session,
-    ]);
-    setProjectDraftId(session.id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [needsProjectDraft, projectPagePath]);
+  const { draft: projectDraft, onSent: onProjectDraftSent } = useProjectDraft({
+    path: projectPagePath,
+    sessions,
+    setSessions,
+    held: skipForgetSessionIds,
+    create: (path) => newWorkspaceSession(path, loadShellSettings().access),
+  });
+  /** The project page's chat has begun, so it moves to a tab of its own. */
+  const showProjectDraft = useCallback(
+    (sessionId: string) => {
+      const session = sessionsRef.current.find((entry) => entry.id === sessionId);
+      if (!session) return;
+      const tab = newTab(session.id);
+      appendTab(tab, session.cwd);
+      setActiveTabId(tab.id);
+      onProjectDraftSent(session.id);
+      leavePages();
+    },
+    [appendTab, leavePages, onProjectDraftSent],
+  );
   const submitProjectDraft: typeof onSubmit = useCallback(
     (...args) => {
       const session = sessionsRef.current.find((entry) => entry.id === args[0]);
       if (!session) return false;
       const sent = onSubmit(...args);
       if (!sent) return false;
-      const tab = newTab(session.id);
-      appendTab(tab, session.cwd);
-      setActiveTabId(tab.id);
-      setProjectDraftId(null);
-      leavePages();
+      showProjectDraft(session.id);
       return true;
     },
-    [appendTab, leavePages, onSubmit],
+    [onSubmit, showProjectDraft],
   );
   const shellActions = useMemo(
     () => ({
@@ -15849,11 +16055,18 @@ function Workspace({
         // A chat keeps its folder once it has started; this opens another.
         if (!isBlankSession(session)) void startChat(path);
         else if (path) onCwdChange(sessionId, path);
-        else void newChatHome().then((home) => onCwdChange(sessionId, home));
+        else
+          void chatPlace(
+            parseRemotePath(session.cwd)?.environmentId ?? "",
+          ).then((home) => home && onCwdChange(sessionId, home));
+      },
+      runChatOn: async (sessionId: string, environmentId: string) => {
+        const home = await chatPlace(environmentId);
+        if (home) onCwdChange(sessionId, home);
       },
       showCommand,
       splitTerminal,
-      addProject: () => setNewProjectOpen(true),
+      addProject: (start?: NewProjectStart) => setNewProjectOpen(start ?? {}),
       chatOnBranch: async (
         sessionId: string,
         branch: string,
@@ -15862,7 +16075,9 @@ function Workspace({
         const session = sessionsRef.current.find((s) => s.id === sessionId);
         if (!session) return;
         const tree = await branchFolder(session.cwd, branch, create);
-        await onWorktreeChange(sessionId, tree, true);
+        if (isRemoteProjectPath(session.cwd))
+          await remoteSessionActions(sessionId)?.workIn(tree);
+        else await onWorktreeChange(sessionId, tree, true);
       },
       newChatOnBranch: async (
         sessionId: string,
@@ -15895,6 +16110,11 @@ function Workspace({
               }
             : {}),
         };
+        if (isRemoteProjectPath(from.cwd) && !tree.isMain)
+          rememberRemotePendingWorktree(
+            next.id,
+            parseRemotePath(tree.path)?.hostPath,
+          );
         const tab = newTab(next.id);
         setSessions((prev) => [...prev, next]);
         appendTab(tab, from.cwd);
@@ -15906,6 +16126,7 @@ function Workspace({
       handToChat: async (drop: ChatDrop) => {
         const open = lastChatRef.current;
         const id = open ?? (await startChat(shellProjectOf(sidebarCwdRef.current)?.path ?? null));
+        if (!id) return;
         sendToChatBox(id, drop);
         if (open) void onSelectHistorySession(open);
       },
@@ -15982,6 +16203,14 @@ function Workspace({
     },
     [appendTab, leavePages, newMarkdownFile, openToolTab, terminalCwd],
   );
+  const startFromRef = useRef(startFrom);
+  startFromRef.current = startFrom;
+  useEffect(() => {
+    const heard = listenMenu("new_browser_tab", () =>
+      startFromRef.current("browser", null),
+    );
+    return () => void heard.then((stop) => stop());
+  }, []);
   const foldProject = useCallback(
     (key: string, folded: boolean) => {
       // Folding the project on screen first moves to another one's tab.
@@ -16011,7 +16240,11 @@ function Workspace({
         ? "scheduled"
         : shellPage?.kind === "agents"
           ? "agents"
-          : active && isBlankSession(active) && !shellPage
+          : active &&
+              isBlankSession(active) &&
+              !shellPage &&
+              !inboxViewOpen &&
+              !notesViewOpen
             ? "new"
             : "chat";
   const shellCurrentProject = shellProjectOf(sidebarCwd);
@@ -16019,6 +16252,7 @@ function Workspace({
   const chatSidebar =
     chatLayout && sessionSidebarOpen ? (
       <ChatSidebar
+        newsRef={setSidebarNews}
         page={shellPageName}
         chats={allChats}
         stateOf={chatStateOf}
@@ -16029,10 +16263,24 @@ function Workspace({
             ? shellProjectOf(shellPage.path)?.key
             : undefined
         }
-        activeChatId={shellPage ? undefined : activeSessionId}
-        needsCount={approvalSessionIds.size + [...busyElsewhere.values()].filter(Boolean).length}
+        activeChatId={
+          shellPage || inboxViewOpen || notesViewOpen
+            ? undefined
+            : activeSessionId
+        }
+        needsCount={
+          approvalSessionIds.size +
+          [...busyElsewhere.values()].filter(Boolean).length +
+          machineSessions.filter(sessionNeedsInput).length
+        }
         trafficLights={trafficLightsVisible}
-        canGoBack={tabVisitNav.canBack || laterPageOpen || searchViewOpen}
+        canGoBack={
+          tabVisitNav.canBack ||
+          laterPageOpen ||
+          searchViewOpen ||
+          inboxViewOpen ||
+          notesViewOpen
+        }
         canGoForward={tabVisitNav.canForward}
         usage={
           <ShellUsage
@@ -16059,7 +16307,7 @@ function Workspace({
           setShellPage({ kind: "project", path });
         }}
         onNewChatIn={(path) => void startChat(path)}
-        onAddProject={() => setNewProjectOpen(true)}
+        onAddProject={() => setNewProjectOpen({})}
         onRemoveProject={(path) => onRemoveProject(path, { purgeData: false })}
         onOpenChat={(id) => void onSelectHistorySession(id)}
         onPrefetchChat={onPrefetchHistorySession}
@@ -16157,7 +16405,7 @@ function Workspace({
     );
   /** The top of a page: the way back to the sidebar, and the window's buttons where the system draws none. */
   const pageBar = (
-    <div data-page-bar data-tauri-drag-region="deep" className="flex h-[43px] shrink-0 items-stretch bg-cs-canvas">
+    <div data-page-bar data-tauri-drag-region="deep" className="cs-canvas flex h-[43px] shrink-0 items-stretch">
       {sidebarOpener ? <div className="flex items-center">{sidebarOpener}</div> : null}
       <div className="flex-1" data-tauri-drag-region="deep" />
       {IS_MAC ? null : <WindowControls />}
@@ -16183,7 +16431,7 @@ sidebarOpener
               icon="split"
               label="Toggle terminal panel"
               active={!!currentProjectDock?.open}
-              disabled={!isLocalProject(projectCwd)}
+              disabled={!looksLikeProject(projectCwd)}
               onClick={onToggleProjectTerminal}
             />
 {rightPanelOpen ? null : (
@@ -16288,11 +16536,102 @@ sidebarOpener
       />
     </SidePanel>
   ) : null;
+  // The files window may show a folder of any project, whatever is in front.
+  const openFileOf = (path: string, root?: string, changes = false) => {
+    const own = [...shellProjects]
+      .sort((a, b) => b.path.length - a.path.length)
+      .find((project) => isEqualOrInside(path, project.path));
+    const cwd = root ?? own?.path ?? parentPath(path);
+    const file = changes
+      ? newChangesTab(cwd, path, undefined, own?.path)
+      : newFileTab(path, cwd);
+    rememberOpenedFile(cwd, path);
+    leavePages();
+    const created = newEditorWorkspaceTab(file);
+    let target = { tabId: created.id, paneId: undefined as string | undefined };
+    // The updater runs now, so the tab it chose is known below.
+    flushSync(() => {
+      setTabs((prev) => {
+        const { tabs: next, tabId, paneId } = openWorkspaceFile(
+          prev,
+          file,
+          created,
+          (tabs, tab) => insertBesideActive(tabs, tab, cwd),
+          true,
+        );
+        target = { tabId, paneId };
+        // The review of a folder that is open already goes to the file.
+        return changes && paneId
+          ? next.map((tab) =>
+              tab.id === tabId
+                ? openChangesTab(tab, cwd, path, undefined, own?.path)
+                : tab,
+            )
+          : next;
+      });
+    });
+    if (target.paneId) activateTab(target.tabId, target.paneId);
+    else setActiveTabId(target.tabId);
+    setComposerFocused(false);
+  };
+  const filesActionsRef = useRef<FilesActions>(null!);
+  filesActionsRef.current = {
+    startFolder: () => {
+      const path = projectPagePath ?? sidebarCwdRef.current;
+      return shellProjectOf(path) && !isRemoteProjectPath(path) ? path : undefined;
+    },
+    openFile: (path) => openFileOf(path),
+    openChange: (path, root) => openFileOf(path, root, true),
+    addToChat: (entries) => {
+      const chat = sessionsRef.current.find((session) => session.id === lastChatRef.current);
+      void shellActions.handToChat({
+        files: [],
+        // The space ends the last path, so no list of files opens over it.
+        text: `${formatPathsContext(entries, chat && sessionWorkCwd(chat))} `,
+      });
+    },
+    openProject: (path) => {
+      if (!chatLayout) return openProjects([path]);
+      setRecents(rememberProject(path));
+      leavePages();
+      setProjectTab("chats");
+      setShellPage({ kind: "project", path });
+    },
+    editedBy: (root) =>
+      editedBy(root, allChats, {
+        open: (id) => {
+          const session = sessionsRef.current.find((entry) => entry.id === id);
+          return session?.blocks.length
+            ? { harness: session.harness, cwd: sessionWorkCwd(session), blocks: session.blocks }
+            : undefined;
+        },
+        read: async (id) => {
+          const session = await readSession(id);
+          return session && { harness: session.harness, cwd: sessionWorkCwd(session), blocks: session.blocks };
+        },
+      }),
+  };
+  const filesActions = useMemo<FilesActions>(
+    () => ({
+      startFolder: () => filesActionsRef.current.startFolder(),
+      openFile: (path) => filesActionsRef.current.openFile(path),
+      openChange: (path, root) => filesActionsRef.current.openChange(path, root),
+      addToChat: (entries) => filesActionsRef.current.addToChat(entries),
+      openProject: (path) => filesActionsRef.current.openProject(path),
+      editedBy: (root) => filesActionsRef.current.editedBy(root),
+    }),
+    [],
+  );
   const newProjectDialog = newProjectOpen ? (
     <NewProjectDialog
-      onClose={() => setNewProjectOpen(false)}
+      given={newProjectOpen}
+      onAddMachine={() => {
+        setNewProjectOpen(null);
+        openSettings("connections");
+      }}
+      onClose={() => setNewProjectOpen(null)}
       onCreate={(path) => {
-        setNewProjectOpen(false);
+        setNewProjectOpen(null);
         setRecents(rememberProject(path));
         leavePages();
         setProjectTab("chats");
@@ -16317,7 +16656,7 @@ sidebarOpener
       onOpenChat={(id) => void onSelectHistorySession(id)}
       onOpenFile={(path) => onOpenFile(path)}
       onOpenUrl={openPageTab}
-      onAddProject={() => setNewProjectOpen(true)}
+      onAddProject={() => setNewProjectOpen({})}
       onClose={(reason) => {
         setPlusAt(null);
         if (reason !== "escape" || !active) return;
@@ -16371,13 +16710,16 @@ sidebarOpener
   };
   const shellPageView =
     shellPage?.kind === "scheduled" ? (
-      <SchedulePage {...scheduleProps} start={shellCurrentProject?.path} onAddProject={() => setNewProjectOpen(true)} onExamples={onOpenAutomations} />
+      <SchedulePage {...scheduleProps} start={shellCurrentProject?.path} onAddProject={() => setNewProjectOpen({})} onExamples={onOpenAutomations} />
     ) : shellPage?.kind === "agents" ? (
       <AgentsPage
         sessions={sessions}
         stateOf={chatStateOf}
         projectOf={shellProjectOf}
         projects={shellProjects}
+        lineOf={lastLine}
+        full={!sessionSidebarOpen}
+        onFill={onToggleSidebar}
         onOpen={onSelectLiveAgent}
         onApproval={onApproval}
       />
@@ -16406,6 +16748,7 @@ sidebarOpener
                 composerFocused={composerFocused && !settingsOpen}
                 composerFocusToken={composerFocusToken}
                 onSubmit={submitProjectDraft}
+                onRemoteStarted={showProjectDraft}
               />
             </StartScreenBare.Provider>
           ) : null
@@ -16419,7 +16762,7 @@ sidebarOpener
           <ProjectInstructions
             path={shellPage.path}
             name={shellProjectOf(shellPage.path)?.name ?? "this project"}
-            onOpenFile={(path) => { leavePages(); onOpenFile(path); }}
+            onOpenFile={(path) => openFileOf(path, shellPage.path)}
           />
         }
         scheduled={
@@ -16431,7 +16774,7 @@ sidebarOpener
               key={shellPage.path}
               cwd={shellPage.path}
               rootLabel={shellProjectOf(shellPage.path)?.name}
-              onOpenFile={(path) => { leavePages(); onOpenFile(path); }}
+              onOpenFile={(path) => openFileOf(path, shellPage.path)}
               onOpenTerminal={(cwd) => { leavePages(); onOpenTerminal(cwd, true); }}
               onFileMoved={onFileMoved}
               onFileDeleted={onFileDeleted}
@@ -16983,6 +17326,7 @@ sidebarOpener
                 chat: <CapabilitySettings />,
                 inbox: <NotificationSettings />,
                 providers: <HarnessSettings />,
+                connections: <MachinesSettings />,
                 ...Object.fromEntries((["connectors", "skills", "plugins"] as const).map((tab) => [tab, <PluginSettings key={tab} tab={tab} cwd={sidebarCwd} onSelect={onSelectSettingsSection} />])),
                 telemetry: (
                   <UsageSettings
@@ -16999,6 +17343,7 @@ sidebarOpener
           ) : null}
           {plusMenu}
           {newProjectDialog}
+          <FilesWindowHost projects={shellProjects} actions={filesActions} />
           {shellPage?.kind === "project" ? shellProjectMenu.element : null}
           {filePickerOpen ? (
             <FilePicker
@@ -17016,6 +17361,10 @@ sidebarOpener
                 else if (id === "split-right") actions.current.onSplit("right");
                 else if (id === "split-down") actions.current.onSplit("down");
                 else if (id === "terminal") actions.current.onToggleProjectTerminal();
+                else if (id === "files") browseFiles();
+                else if (id === "changed-files") browseFiles(undefined, true);
+                else if (id.startsWith("new-"))
+                  startFrom(id.slice(4) as NewTabKind, null);
               }}
               moreActions={chatLayout ? SHELL_ACTIONS : undefined}
               onClose={() => setFilePickerOpen(false)}
@@ -17033,6 +17382,7 @@ sidebarOpener
             />
           )}
           <HarnessUpdateNotice
+            slot={chatLayout ? sidebarNews : undefined}
             topOffset={
               noticeTop + (reminderNoticesHeight ? reminderNoticesHeight + 8 : 0)
             }
@@ -17113,6 +17463,19 @@ sidebarOpener
     </SessionStateContext.Provider>
     </ShellContext.Provider>
   );
+}
+/** Work on a chat that lives on another machine; says so when it failed. */
+async function onItsMachine(work: Promise<unknown>): Promise<boolean> {
+  try {
+    await work;
+    return true;
+  } catch (reason) {
+    void message(reason instanceof Error ? reason.message : String(reason), {
+      title: "Fibril",
+      kind: "error",
+    });
+    return false;
+  }
 }
 function conversationTitle(session: Session): string {
   const hostId = isRemoteProjectPath(session.cwd)

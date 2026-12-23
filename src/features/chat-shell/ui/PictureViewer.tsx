@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
-import { save } from "@tauri-apps/plugin-dialog";
+import { save } from "../../../platform/tauri/dialogs";
 import { LAYER } from "../../../shared/lib/layers";
 import type { SessionToolImage } from "../../tool-images/model/sessionToolImages";
 import { useToolImage, useToolImageThumbnail } from "../../tool-images/ui/useToolImage";
@@ -39,7 +39,7 @@ export function PictureViewer({ sessionId, images, index, onSelect, onClose }: {
   }, [marking, onClose, step]);
   const download = async () => {
     try {
-      const to = await save({ title: "Save picture", defaultPath: `${about.name.replace(/[^\w.-]+/g, "-").slice(0, 60) || "picture"}.png`, filters: [{ name: "PNG", extensions: ["png"] }] });
+      const to = await save({ title: "Save picture", defaultPath: `${about.name.replace(/[^\w.-]+/g, "-").slice(0, 60) || "picture"}.png`, filters: [{ name: "PNG", extensions: ["png"] }], picture: image.ref.path });
       if (!to) return;
       await invoke("chat_picture_save", { from: image.ref.path, to });
       setNote("Saved");

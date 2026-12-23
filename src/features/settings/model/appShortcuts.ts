@@ -13,6 +13,7 @@ type AppShortcutEvent = ShortcutEvent & {
 const APP_SHORTCUTS: [string, string, boolean][] = [
   ["App: New Window", "n", true],
   ["App: Open Project", "o", false],
+  ["App: Browse Files", "e", true],
   ["App: Toggle Sidebar", "b", false],
   ["App: Toggle Session Sidebar", "b", true],
   ["App: Toggle Mono", "i", false],

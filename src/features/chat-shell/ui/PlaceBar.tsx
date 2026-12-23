@@ -5,7 +5,12 @@ import { LAYER } from "../../../shared/lib/layers";
 import { Popover } from "../../../shared/ui/Popover";
 import { useProjectBranchesState } from "../../source-control/hooks/useProjectBranches";
 import { listWorktrees, type Worktree } from "../../source-control/model/worktrees";
+import { useMachineAway, useRemoteMachines } from "../../connections/model/connections";
+import type { RemoteMachine } from "../../connections/model/protocol";
+import { parseRemotePath } from "../../connections/model/remoteProjects";
+import { machineName } from "../../connections/model/runsOn";
 import { shortAge } from "../model/chatGroups";
+import type { ShellProject } from "./ChatSidebar";
 import { ProjectIcon } from "./ProjectIcon";
 import { ShellIcon } from "./ShellIcon";
 import { useShell } from "./ShellContext";
@@ -21,7 +26,11 @@ export function PlaceBar({ sessionId, cwd, workCwd, branch, started, enabled, tr
 }) {
   const shell = useShell()!;
   const project = shell.projectOf(cwd);
-  const [open, setOpen] = useState<"project" | "branch" | null>(null);
+  const [open, setOpen] = useState<"project" | "branch" | "machine" | null>(null);
+  const { machines } = useRemoteMachines();
+  const on = parseRemotePath(cwd)?.environmentId ?? "";
+  const away = useMachineAway(on);
+  const where = useRef<HTMLButtonElement>(null);
   const place = useRef<HTMLButtonElement>(null);
   const line = useRef<HTMLButtonElement>(null);
   const state = useProjectBranchesState(workCwd || cwd, !!project?.repo);
@@ -34,7 +43,7 @@ export function PlaceBar({ sessionId, cwd, workCwd, branch, started, enabled, tr
     <div data-place-bar className="flex min-w-0 items-center gap-1 px-2 pt-2">
       <button
         ref={place} type="button" className={PILL} disabled={!enabled} aria-haspopup="listbox" aria-expanded={open === "project"}
-        title={project ? project.path : "This chat has no project"} data-place-project
+        title={project ? prettyCwd(project.path) : "This chat has no project"} data-place-project
         onMouseDown={(event) => event.preventDefault()}
         onClick={() => setOpen(open === "project" ? null : "project")}
       >
@@ -42,7 +51,7 @@ export function PlaceBar({ sessionId, cwd, workCwd, branch, started, enabled, tr
         <span className="max-w-52 truncate">{project?.name ?? "No project"}</span>
         <ShellIcon name="down" size={12} className="text-cs-faint" />
       </button>
-      {project?.repo ? (
+      {project?.repo && (current || !away) ? (
         <button
           ref={line} type="button" className={`${PILL} font-mono text-xs`} disabled={!enabled} aria-haspopup="listbox" aria-expanded={open === "branch"}
           title={workCwd && workCwd !== cwd ? `Works in ${prettyCwd(workCwd)}` : "Branch"} data-place-branch
@@ -54,9 +63,22 @@ export function PlaceBar({ sessionId, cwd, workCwd, branch, started, enabled, tr
           <ShellIcon name="down" size={12} className="text-cs-faint" />
         </button>
       ) : null}
+      {on || (machines.length && !started) ? (
+        <button
+          ref={where} type="button" className={`${PILL} ${started ? "disabled:opacity-100" : ""}`} disabled={!enabled || started} aria-haspopup="listbox" aria-expanded={open === "machine"} data-place-machine
+          title={away ? `${machineName(on)} can’t be reached right now` : on ? `Runs on ${machineName(on)}. It goes on when this computer is off.` : "Runs on this computer, and stops when it is off"}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => setOpen(open === "machine" ? null : "machine")}
+        >
+          <ShellIcon name={on ? "machine" : "screen"} size={14} className={away ? "text-cs-wait" : ""} />
+          <span className="max-w-40 truncate">{on ? machineName(on) : "This computer"}</span>
+          {started ? null : <ShellIcon name="down" size={12} className="text-cs-faint" />}
+        </button>
+      ) : null}
       <span className="flex-1" />
       {trailing}
       {open === "project" ? <ProjectMenu anchor={place.current!} sessionId={sessionId} current={project?.key} started={started} onClose={close} /> : null}
+      {open === "machine" ? <MachineMenu anchor={where.current!} sessionId={sessionId} project={project} on={on} machines={machines} onClose={close} /> : null}
       {open === "branch" && project ? (
         <BranchMenu anchor={line.current!} sessionId={sessionId} cwd={cwd} current={current} started={started} onClose={close} />
       ) : null}
@@ -110,6 +132,7 @@ function ProjectMenu({ anchor, sessionId, current, started, onClose }: {
             >
               {project ? <ProjectIcon project={project} /> : <ShellIcon name="chat" className="text-cs-muted" />}
               <span className="min-w-0 flex-1 truncate">{project?.name ?? "No project"}</span>
+              {project?.machine ? <span className="flex shrink-0 items-center gap-1 text-xs text-cs-faint"><ShellIcon name="machine" size={12} />{machineName(project.machine)}</span> : null}
               {(project?.key ?? undefined) === current ? <ShellIcon name="check" size={15} /> : null}
             </button>
           ))}
@@ -121,6 +144,65 @@ function ProjectMenu({ anchor, sessionId, current, started, onClose }: {
           <ShellIcon name="plus" />
           Open a folder as a project
         </button>
+      </div>
+    </Popover>
+  );
+}
+
+/** Where a chat that has not started runs. With a project it goes to the project's copy there. */
+function MachineMenu({ anchor, sessionId, project, on, machines, onClose }: {
+  anchor: HTMLElement; sessionId: string; project: ShellProject | null; on: string; machines: readonly RemoteMachine[]; onClose: () => void;
+}) {
+  const shell = useShell()!;
+  const [bring, setBring] = useState<string | null>(null);
+  const rows = ["", ...machines.map((machine) => machine.environmentId)];
+  const nameOf = (place: string) => (place ? machineName(place) : "this computer");
+  const pick = (index: number) => {
+    const to = rows[index];
+    if (to === on) return onClose();
+    const there = project && shell.projects.find((entry) => (entry.machine ?? "") === to && entry.name === project.name);
+    if (project && !there) return setBring(to);
+    onClose();
+    if (there) shell.moveChat(sessionId, there.path);
+    else shell.runChatOn(sessionId, to);
+  };
+  const { at, setActive, onKeyDown } = useList(rows.length, pick);
+  return (
+    <Popover anchor={anchor} side="bottom" align="start" gap={6} width={300} layer={LAYER.popover} rounded="rounded-xl" onDismiss={onClose} onKeyDown={bring === null ? onKeyDown : undefined} role="dialog" aria-label="Runs on">
+      <div className="flex flex-col bg-cs-raised p-1.5">
+        {bring !== null && project ? (
+          <div className="flex flex-col gap-3 p-3">
+            <div>
+              <h3 className="text-sm font-medium leading-[22px] text-cs-text">{project.name} is on {nameOf(on)}</h3>
+              <p className="text-[13px] leading-[18px] text-cs-muted">A chat works where its files are. Bring the project to {nameOf(bring)} first.</p>
+            </div>
+            <div className="flex gap-2">
+              <button
+                autoFocus type="button" onClick={() => { onClose(); shell.addProject({ on: bring, from: project }); }}
+                className="h-[30px] cursor-default rounded-lg bg-cs-text px-3 text-[13px] font-medium text-cs-canvas outline-none focus-visible:ring-2 focus-visible:ring-cs-local"
+              >
+                Bring it there
+              </button>
+              <button type="button" onClick={onClose} className="h-[30px] cursor-default rounded-lg px-3 text-[13px] text-cs-muted outline-none hover:text-cs-text focus-visible:ring-2 focus-visible:ring-cs-local">Not now</button>
+            </div>
+          </div>
+        ) : (
+          <div role="listbox" aria-label="Runs on" tabIndex={-1} ref={(element) => element?.focus()} className="outline-none">
+            {rows.map((place, i) => (
+              <button
+                key={place} type="button" role="option" aria-selected={i === at} onPointerMove={() => setActive(i)} onClick={() => pick(i)}
+                className={`${ROW} h-11 ${i === at ? "bg-cs-selected" : ""}`}
+              >
+                <ShellIcon name={place ? "machine" : "screen"} className="text-cs-muted" />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate leading-[18px]">{place ? machineName(place) : "This computer"}</span>
+                  <span className="block truncate text-xs leading-4 text-cs-faint">{place ? "Goes on when this computer is off" : "Stops when this computer is off"}</span>
+                </span>
+                {place === on ? <ShellIcon name="check" size={15} /> : null}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
     </Popover>
   );

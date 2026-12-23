@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { newSession } from "../../sessions/model/session";
 import type { SessionSummary } from "../../sessions/data/sessionStore";
 import {
@@ -112,6 +112,15 @@ describe("searchRecentProjects", () => {
       "agent term",
     );
     expect(hits.map((hit) => hit.name)).toEqual(["agent-terminal"]);
+  });
+
+  it("finds a project by the name it was given, and still by its folder", () => {
+    const kept = new Map([["fibril:tab-group:labels", JSON.stringify({ "/Users/me/code/demo": "Unit kit" })]]);
+    vi.stubGlobal("localStorage", { getItem: (key: string) => kept.get(key) ?? null });
+    const recents = [{ path: "/Users/me/code/demo", openedAt: 2 }];
+    expect(searchRecentProjects(recents, "unit").map((hit) => hit.name)).toEqual(["Unit kit"]);
+    expect(searchRecentProjects(recents, "demo").map((hit) => hit.name)).toEqual(["Unit kit"]);
+    vi.unstubAllGlobals();
   });
 });
 

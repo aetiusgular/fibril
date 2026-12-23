@@ -393,6 +393,8 @@ export type Block = {
   approval?: {
     requestId: number;
     decided?: "allow" | "deny" | "cancelled";
+    /** A card elsewhere has only a part of what is asked, so it is answered in the chat. */
+    partial?: true;
     /** Why the harness asks, in its own words. Untrusted: plain text only. */
     reason?: string;
     /** What the request is for, where the harness names it; see `ToolAccess`. */

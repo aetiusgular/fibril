@@ -95,6 +95,8 @@ function compareLiveAgents(a: LiveAgent, b: LiveAgent): number {
 function lastActivityBlock(blocks: Block[]): Block | undefined {
   for (let i = blocks.length - 1; i >= 0; i--) {
     const block = blocks[i];
+    // Steps before the last message belong to work that is over.
+    if (block.role === "user") return undefined;
     if (block.role === "tool" || block.role === "approval") return block;
     if (block.role === "handoff" && block.handoff?.status === "preparing") {
       return block;

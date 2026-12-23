@@ -29,6 +29,9 @@ const PORTRAIT_PIXELS: usize = 56;
 /// and the 16-unit sprite fills a little over half the circle.
 const SPRITE_SCALE: f64 = 2.0;
 
+/// Stands above the Monos, when there are any.
+pub(super) const HEADER: &str = "Monos";
+
 pub(super) struct Action {
     pub id: &'static str,
     pub title: &'static str,
@@ -247,7 +250,10 @@ fn row(
 fn style_menu(menu: &NSMenu, mtm: MainThreadMarker) {
     menu.setMinimumWidth(WIDTH);
     unsafe { menu.setFont(Some(&NSFont::systemFontOfSize(14.0))) };
-    let Some(header) = menu.itemAtIndex(0) else {
+    let Some(header) = menu
+        .itemAtIndex(0)
+        .filter(|item| item.title().to_string() == HEADER)
+    else {
         return;
     };
     // A static header view gives the menu the hierarchy of macOS's status
@@ -256,7 +262,7 @@ fn style_menu(menu: &NSMenu, mtm: MainThreadMarker) {
         NSView::alloc(mtm),
         NSRect::new(NSPoint::ZERO, NSSize::new(WIDTH, 30.0)),
     );
-    let title = NSTextField::labelWithString(&NSString::from_str("Monos"), mtm);
+    let title = NSTextField::labelWithString(&NSString::from_str(HEADER), mtm);
     title.setFont(Some(&NSFont::systemFontOfSize_weight(13.0, unsafe {
         NSFontWeightSemibold
     })));

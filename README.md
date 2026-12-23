@@ -9,7 +9,7 @@
 Fibril runs the coding agents you already have, with your own sign-ins or your own local models. Every chat from every project is in one list. You can switch the agent in the middle of a chat, put chats from different projects next to each other, and read the whole command or the whole change before you allow it.
 
 > [!NOTE]
-> Fibril is early, and there are no downloads yet. It runs from source on Linux, where it was built and tested. The Mac build has not been tested yet, and with it computer use, voice input and the iOS simulator tab, which need a Mac. The Android tab has only been tried with a stand-in for a phone. Nobody has tried Windows.
+> Fibril is early, and there are no downloads yet. It runs from source on Linux, where it was built and tested, and on macOS, where the main parts have been tried by hand. Computer use, voice input and the iOS simulator tab, which need a Mac, have not been tried yet. The Android tab has only been tried with a stand-in for a phone. Nobody has tried Windows.
 
 ## What it does
 
@@ -18,6 +18,7 @@ Fibril runs the coding agents you already have, with your own sign-ins or your o
 - **Approvals you can read.** The full command or the full change, with every line. Allow it once or for the whole chat, or set the chat to Never ask and let the agent work. Pi has no approvals of its own, so Fibril adds them.
 - **Tabs next to the chat.** Terminal, browser, Markdown, files, and an Android phone or iOS simulator. Drag a tab to split. Two projects can share a split.
 - **Projects.** Each has its chats, instructions, scheduled tasks and files.
+- **Your other machines.** Let a chat run on a desktop or a server that stays on, over SSH, with the models and sign-ins that are there. It goes on when you close Fibril ([how it works](docs/remote-access.md)).
 - **Artifacts.** The documents, pages and pictures your agents made, with their versions.
 - **Agents page.** What each agent is doing right now, in every project.
 - **Your look.** Background color by hex code, opacity, or a picture. Text stays readable.
@@ -49,7 +50,7 @@ This opens Fibril Dev, which keeps its data apart from an installed Fibril.
 
 Fibril has no account, no server and no telemetry. Your agents talk to their own services, as they do without Fibril.
 
-Fibril itself looks up a few things: titles of links you send, your plan's usage, new versions of your agents, and your GitHub repositories through `gh`. Each has a switch in Settings, under General, More general settings, Outbound calls. It also reads the public list of agents when you open that list, and downloads a speech model if you turn on voice input.
+Fibril itself looks up a few things: titles of links you send, your plan's usage, new versions of your agents, and your GitHub repositories through `gh`. Each has a switch in Settings, under General, More general settings, Outbound calls. It also reads the public list of agents when you open that list, downloads a speech model if you turn on voice input, and downloads Node from nodejs.org to a machine you add. Words you type into the address field of a browser tab go to the search engine you chose, Google at first.
 
 An agent can edit files and run commands on your computer. The approvals are there to be read. If you turn them off, you trust the agent as much as you would in a terminal.
 

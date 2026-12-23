@@ -59,6 +59,7 @@ import { OrchestrationPreview } from "../../orchestration/ui/OrchestrationPrevie
 import { TaskListPreview } from "./TaskListPreview";
 import { ToolCallDetailView } from "./ToolCallDetailView";
 import { HandoffCard } from "../../chat-shell/ui/Handoff";
+import { FailureNote, RetryTurn } from "../../chat-shell/ui/FailureNote";
 import { FoldLine, WorkTrail } from "../../chat-shell/ui/WorkTrail";
 import { pinToEnd } from "../model/transcriptEnd";
 import { groupTitle, workTime } from "../../chat-shell/model/work";
@@ -1392,7 +1393,8 @@ function AgentTranscriptComponent({
           const workStillRunning = activityStillRunning(turn);
           // New turns carry immutable model provenance. Legacy turns do not,
           // so omit their model instead of rewriting history from the picker.
-          const turnModel = userBlock?.turnModel;
+          // A message that joined a running turn went on with that turn's model.
+          const turnModel = userBlock?.turnModel ?? joined?.turnModel;
           const turnHarness = harness
             ? (turnModel?.harness ?? harnessForTurn(blocks, turn, harness))
             : undefined;
@@ -1790,6 +1792,7 @@ function AgentTranscriptComponent({
               }`}
             >
               {stampAt != null ? <DaySeparator at={stampAt} /> : null}
+              <RetryTurn.Provider value={(isLastTurn && !busy && onRetryLastTurn) || null}>
               {items
                 .flatMap((item, itemIndex) => {
                   // The header carries the process; only approvals need a row
@@ -1886,6 +1889,7 @@ function AgentTranscriptComponent({
                   return [foldLineRow, row, ...cards];
                 })
                 .concat(foldLineAt >= items.length ? [foldLineRow] : [])}
+              </RetryTurn.Provider>
               {quiet ? (
                 <div
                   role="status"
@@ -2799,6 +2803,7 @@ const TranscriptBlock = memo(function TranscriptBlock({
     if (block.interjection) {
       return <InterjectionDivider block={block} />;
     }
+    if (block.notice === "error") return <FailureNote text={block.text} embedded={embedded} />;
     return (
       <div className={`${embedded ? "" : "px-4"} py-2 text-content/50`}>
         <pre className="min-w-0 whitespace-pre-wrap break-words">

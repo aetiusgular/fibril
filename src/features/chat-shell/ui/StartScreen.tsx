@@ -12,19 +12,20 @@ export function StartScreen({ cwd, sessionId, composer }: { cwd: string; session
   const bare = useContext(StartScreenBare);
   const openPlace = () => document.querySelector<HTMLElement>(`[data-start-screen="${CSS.escape(sessionId)}"] [data-place-project]`)?.click();
   if (bare !== null) return <div data-start-screen={sessionId} className="@container">{composer}</div>;
+  // In a low pane the title goes, so that the whole chat box is in view.
   return (
-    <div data-start-screen={sessionId} className="@container cs-scroll relative flex h-full min-h-0 overflow-y-auto">
-      <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col px-1.5 pb-1.5 pt-6">
+    <div data-start-screen={sessionId} className="@container-size cs-scroll relative flex h-full min-h-0 overflow-y-auto">
+      <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col px-1.5 pb-1.5 pt-6 [@container(max-height:250px)]:pt-1.5">
         <div aria-hidden className="flex-[4_1_0px]" />
-        <h1 className="mb-6 shrink-0 truncate px-1 text-[26px] font-medium leading-8 tracking-[-0.015em] text-cs-text" title={project?.path}>
+        <h1 className="mb-6 shrink-0 truncate [@container(max-height:250px)]:hidden px-1 text-[26px] font-medium leading-8 tracking-[-0.015em] text-cs-text" title={project?.path}>
           {project ? `New chat in ${project.name}` : "What are we working on?"}
         </h1>
         <div className="w-full shrink-0">{composer}</div>
-        <div className="flex-[5_1_0px] pt-6">
+        <div className="flex-[5_1_0px] pt-6 [@container(max-height:250px)]:pt-0">
           {project ? null : (
             <div className="grid grid-cols-3 gap-7 @max-xl:grid-cols-1 @max-xl:gap-3">
               <Choice icon="chat" title="Just chat" text="No folder, no repo. Files it makes are kept with the chat." on />
-              <Choice icon="folder" title="Work in a folder" text="Any folder on this computer. No git needed." onClick={shell.addProject} />
+              <Choice icon="folder" title="Work in a folder" text="Any folder. No git needed." onClick={shell.addProject} />
               <Choice icon="repo" title="Work in a project" text="Brings its instructions, files and branch." onClick={openPlace} />
             </div>
           )}

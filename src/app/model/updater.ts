@@ -140,7 +140,7 @@ export async function runUpdateFlow(
     const detail = notes ? `\n\n${notes}` : "";
     const yes = await ask(
       `Fibril ${update.version} is available (you have ${currentVersion}).${detail}\n\nInstall now?`,
-      { title: "Update available", kind: "info" },
+      { title: "Update available", kind: "info", okLabel: "Install", cancelLabel: "Not now" },
     );
     if (!yes) return available;
 

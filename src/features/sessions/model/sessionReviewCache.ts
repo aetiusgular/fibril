@@ -1,4 +1,5 @@
 import { subscribeGitChanged } from "../../../platform/tauri/fs";
+import { machineTrouble } from "../../connections/model/machineTrouble";
 import {
   sessionCheckpointStatus,
   subscribeReviewChanged,
@@ -70,11 +71,19 @@ function load(entry: Entry): Promise<void> {
       if (revision === entry.revision) publish(entry, { files, error: null });
     })
     .catch((caught: unknown) => {
-      if (revision === entry.revision)
-        publish(entry, {
-          files: [],
-          error: caught instanceof Error ? caught.message : String(caught),
-        });
+      if (revision !== entry.revision) return;
+      // The chat says that its machine is away. What was recorded still holds.
+      if (
+        entry.cwd.startsWith("remote://") &&
+        machineTrouble(caught).kind !== "other"
+      ) {
+        entry.dirty = true;
+        return;
+      }
+      publish(entry, {
+        files: [],
+        error: caught instanceof Error ? caught.message : String(caught),
+      });
     })
     .finally(() => {
       if (entry.inFlight?.revision === revision) entry.inFlight = undefined;

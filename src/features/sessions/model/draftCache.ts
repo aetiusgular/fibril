@@ -14,32 +14,45 @@
  *
  * The text is also kept in the page's storage, one entry per session so two
  * windows do not write over each other. It comes back after a reload or a
- * restart, without its attachments and MCP tags.
+ * restart with the files attached to it, which are read again from their
+ * paths; pasted pictures and MCP tags last as long as the app runs.
  */
 import type { McpTag } from "./mcpPicker";
+import type { Attachment } from "./session";
 
 const KEPT = "fibril.draft.";
 /** A draft nobody came back to in this time is dropped. */
 const KEPT_MS = 30 * 24 * 60 * 60_000;
 const drafts = new Map<string, string>();
 const mcpTags = new Map<string, McpTag[]>();
+const attached = new Map<string, Attachment[]>();
+/** Files attached before the app was closed, until the box has read them again. */
+const toRead = new Map<string, string[]>();
 /** Sessions whose kept text was read, or replaced, in this run. */
 const known = new Set<string>();
 let pruned = false;
 
-function readKept(key: string): { text: string; at: number } | null {
+type Kept = { text: string; files: string[]; at: number };
+function readKept(key: string): Kept | null {
   try {
-    const { text, at } = JSON.parse(localStorage.getItem(key) ?? "null") as { text?: unknown; at?: unknown };
-    return typeof text === "string" && text && typeof at === "number" && Date.now() - at < KEPT_MS ? { text, at } : null;
+    const { text, files, at } = JSON.parse(localStorage.getItem(key) ?? "null") as Record<keyof Kept, unknown>;
+    const kept = {
+      text: typeof text === "string" ? text : "",
+      files: Array.isArray(files) ? files.filter((path): path is string => typeof path === "string") : [],
+      at: typeof at === "number" ? at : 0,
+    };
+    return (kept.text || kept.files.length) && Date.now() - kept.at < KEPT_MS ? kept : null;
   } catch {
     return null;
   }
 }
 
-function keep(sessionId: string, text: string | null) {
+function keep(sessionId: string) {
   known.add(sessionId);
+  const text = drafts.get(sessionId) ?? "";
+  const files = attached.get(sessionId)?.flatMap((file) => (file.path ? [file.path] : [])) ?? toRead.get(sessionId) ?? [];
   try {
-    if (text) localStorage.setItem(KEPT + sessionId, JSON.stringify({ text, at: Date.now() }));
+    if (text || files.length) localStorage.setItem(KEPT + sessionId, JSON.stringify({ text, ...(files.length ? { files } : {}), at: Date.now() }));
     else localStorage.removeItem(KEPT + sessionId);
     if (pruned) return;
     pruned = true;
@@ -49,23 +62,49 @@ function keep(sessionId: string, text: string | null) {
   }
 }
 
+/** Looks once, the first time a chat is opened in this run. */
+function recall(sessionId: string) {
+  if (known.has(sessionId)) return;
+  known.add(sessionId);
+  const kept = readKept(KEPT + sessionId);
+  if (kept?.text) drafts.set(sessionId, kept.text);
+  if (kept?.files.length) toRead.set(sessionId, kept.files);
+}
+
 export function getComposerDraft(sessionId: string): string | undefined {
-  if (!known.has(sessionId)) {
-    known.add(sessionId);
-    const kept = readKept(KEPT + sessionId);
-    if (kept) drafts.set(sessionId, kept.text);
-  }
+  recall(sessionId);
   return drafts.get(sessionId);
 }
 
 export function setComposerDraft(sessionId: string, text: string): void {
+  recall(sessionId);
   if (text) {
     drafts.set(sessionId, text);
   } else {
     drafts.delete(sessionId);
     mcpTags.delete(sessionId);
   }
-  keep(sessionId, text || null);
+  keep(sessionId);
+}
+
+/** What is attached to the message being written. */
+export function getComposerFiles(sessionId: string): Attachment[] {
+  return attached.get(sessionId) ?? [];
+}
+
+/** Files attached before a restart, for the box to read again and hand to `setComposerFiles`. */
+export function getComposerPaths(sessionId: string): string[] {
+  recall(sessionId);
+  return toRead.get(sessionId) ?? [];
+}
+
+export function setComposerFiles(sessionId: string, files: readonly Attachment[]): void {
+  recall(sessionId);
+  toRead.delete(sessionId);
+  // An object URL dies with the box that made it.
+  if (files.length) attached.set(sessionId, files.map(({ previewUrl: _url, ...file }) => file));
+  else attached.delete(sessionId);
+  keep(sessionId);
 }
 
 export function getComposerMcpTags(sessionId: string): McpTag[] {
@@ -83,5 +122,7 @@ export function setComposerMcpTags(sessionId: string, tags: McpTag[]): void {
 export function clearComposerDraft(sessionId: string): void {
   drafts.delete(sessionId);
   mcpTags.delete(sessionId);
-  keep(sessionId, null);
+  attached.delete(sessionId);
+  toRead.delete(sessionId);
+  keep(sessionId);
 }

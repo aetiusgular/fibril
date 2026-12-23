@@ -8,7 +8,7 @@ import {
   type PreambleReport,
 } from "../model/chatContext";
 import { CHARS_PER_TOKEN } from "../model/preamble";
-import { projectName } from "../../../shared/lib/paths";
+import { projectLabel } from "../../workspace/model/tabGroups";
 import {
   StaleInstructionsView,
   useInstructionsStale,
@@ -52,7 +52,7 @@ export function preambleSummary(report: PreambleReport | undefined): string {
  * chat keeps what it started with.
  */
 export function acceptedNote(project: string): string {
-  return `Remembered. New chats in ${projectName(project)} get it.`;
+  return `Remembered. New chats in ${projectLabel(project)} get it.`;
 }
 
 export function omittedLines(report: PreambleReport | undefined): string[] {

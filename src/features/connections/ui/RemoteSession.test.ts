@@ -11,7 +11,8 @@ import type { Block, Session } from "../../sessions/model/session";
 import type { AgentModel } from "../../sessions/model/models";
 import { rememberRemoteProject } from "../model/remoteProjects";
 import { preloadRemoteSession } from "./RemoteSession";
-import { rememberRemoteSession, remoteSessionFor } from "../model/connections";
+import { rememberRemoteSession, remoteSessionFor, reportRemoteMachineStatus } from "../model/connections";
+import { setKeptStore, type KeptChat } from "../model/keptChats";
 import "../model/remoteCommands";
 import type {
   HostCommand,
@@ -19,9 +20,12 @@ import type {
   HostModelCatalog,
   HostSession,
   RemoteMachine,
+  SshSetup,
 } from "../model/protocol";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+const opened = vi.hoisted(() => vi.fn(async (_address: string) => undefined));
+vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: opened }));
 vi.mock("@tauri-apps/api/webview", () => ({
   getCurrentWebview: () => ({ onDragDropEvent: async () => () => {} }),
 }));
@@ -81,6 +85,7 @@ const machine: RemoteMachine = {
   name: "Home server",
   endpoint: "ssh://me@home",
   environmentId: "env",
+  ssh: { target: "me@home", port: null, remotePort: 17374 },
 };
 const effort = (id: string, value: string) => ({
   id,
@@ -118,6 +123,9 @@ let syncDelay: Promise<void> | undefined;
 let dispatchDelay: Promise<void> | undefined;
 let branchFailure: string | undefined;
 let branchActionFailure: string | undefined;
+let createFailure: string | undefined;
+let away: string | Promise<unknown> | undefined;
+let setup: SshSetup | undefined;
 let currentBranch: string;
 let createdBranch: string | undefined;
 let createdWorktree: string | undefined;
@@ -133,6 +141,10 @@ beforeEach(() => {
   dispatchDelay = undefined;
   branchFailure = undefined;
   branchActionFailure = undefined;
+  createFailure = undefined;
+  away = undefined;
+  setup = undefined;
+  reportRemoteMachineStatus("machine", true);
   currentBranch = "main";
   createdBranch = undefined;
   createdWorktree = undefined;
@@ -147,11 +159,15 @@ beforeEach(() => {
   vi.mocked(invoke).mockReset();
   vi.mocked(invoke).mockImplementation(async (command, input) => {
     if (command === "remote_machines") return [machine];
+    if (command === "remote_ssh_reconnect") return "job";
+    if (command === "remote_ssh_poll") return setup;
     if (command !== "remote_request") return undefined;
     const { method, params } = input as {
       method: string;
       params: HostCommand & { sessionId?: string };
     };
+    if (typeof away === "string") throw away;
+    if (away && method !== "commands.dispatch") await away;
     const workspace = method === "workspace.run"
       ? params as unknown as { command: string; args: Record<string, unknown> }
       : undefined;
@@ -243,6 +259,7 @@ beforeEach(() => {
       return { offset: (params as { size: number }).size };
     if (method === "commands.dispatch") {
       if (dispatchDelay) await dispatchDelay;
+      if (createFailure && params.type === "create") throw createFailure;
       return dispatch(params);
     }
     if (method === "sessions.delete") {
@@ -446,7 +463,7 @@ it("opens transcript files and diffs through the shared remote tabs", async () =
   await act(async () => byLabel("Open transcript file")!.click());
   await act(async () => byLabel("Open transcript diff")!.click());
   expect(onOpenFile).toHaveBeenCalledWith("remote://env/home/me/repo/src/app.ts");
-  expect(onOpenDiff).toHaveBeenCalledWith("remote://env/home/me/repo/src/app.ts");
+  expect(onOpenDiff).toHaveBeenCalledWith("remote://env/home/me/repo/src/app.ts", undefined);
 });
 
 it("opens a host conversation in an already mounted empty tab", async () => {
@@ -807,6 +824,145 @@ it("starts a remote session in the worktree chosen before its first message", as
   expect(byLabel("Workspace Worktree")).toBeNull();
 });
 
+it("starts in the folder a chat was moved to, not in the one it was opened in", async () => {
+  await render();
+  const other = rememberRemoteProject("env", { id: "alone", name: "c1", cwd: "/home/me/.fibril-host/chats/c1", chat: true }).key;
+  await render({ ...shell(), cwd: other });
+  await send("Just a question");
+  expect(commands[0]).toMatchObject({ type: "create", projectId: "alone" });
+  expect(commands[0]).not.toHaveProperty("worktreeCwd");
+});
+
+it("keeps a first message the machine refused in view, with the machine's reason", async () => {
+  createFailure = "Host rejected request: This folder is gone.";
+  await render();
+  await send("Build the kit");
+  const note = container.querySelector("[role=alert]")!;
+  expect(note.textContent).toContain("Couldn’t send the message on Home server.");
+  expect(note.textContent).toContain("This folder is gone.");
+  expect(note.textContent).not.toContain("Host rejected");
+  expect(container.querySelector('[aria-label="Transcript"]')?.textContent).toContain("Build the kit");
+  expect(container.querySelector('[aria-label="Transcript"]')?.getAttribute("data-busy")).toBe("false");
+
+  createFailure = undefined;
+  await act(async () => [...note.querySelectorAll("button")].find((button) => button.textContent === "Try again")!.click());
+  await settle();
+  expect(commands.map((command) => command.type)).toEqual(["create", "send"]);
+  expect(container.querySelector("[role=alert]")).toBeNull();
+  expect(container.querySelector('[aria-label="Transcript"]')!.textContent!.match(/Build the kit/g)).toHaveLength(1);
+});
+
+const line = () => container.querySelector<HTMLElement>("[data-machine-line]");
+async function until(check: () => boolean) {
+  for (let i = 0; i < 200 && !check(); i++)
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+  expect(check()).toBe(true);
+}
+const pressIn = async (within: HTMLElement, name: string) => {
+  await act(async () => [...within.querySelectorAll("button")].find((button) => button.textContent === name)!.click());
+  await settle();
+};
+
+it("says above the box that the machine is away, keeps the message and reconnects in place", async () => {
+  await render();
+  await send("Build the kit");
+  expect(line()).toBeNull();
+
+  away = "SSH connection failed: ssh: connect to host home port 22: Connection refused. Open Settings, Machines and press Reconnect.";
+  await act(async () => reportRemoteMachineStatus("machine", false, away));
+  // One lost answer is no news yet.
+  expect(line()).toBeNull();
+  await until(() => !!line());
+  expect(line()!.closest("[data-composer]")).not.toBeNull();
+  expect(line()!.textContent).toContain("Home server can’t be reached right now. This chat catches up when it is back.");
+  expect(line()!.textContent).toContain("ssh: connect to host home port 22: Connection refused");
+
+  commands = [];
+  await send("And test it");
+  expect(commands).toEqual([]);
+  expect(container.querySelector("textarea")!.value).toBe("And test it");
+  expect(line()!.textContent).toContain("Your message is still in the box.");
+
+  setup = { id: "job", message: "Starting the program on the machine…", done: false };
+  await pressIn(line()!, "Reconnect");
+  expect(vi.mocked(invoke)).toHaveBeenCalledWith("remote_ssh_reconnect", { machineId: "machine" });
+  expect(line()!.textContent).toContain("Starting the program on the machine…");
+
+  away = undefined;
+  setup = { id: "job", message: "Connected", done: true, machine };
+  await until(() => !line());
+  await act(async () => byLabel("Send")!.click());
+  await until(() => commands.length > 0);
+  expect(commands.map(({ type }) => type)).toEqual(["send"]);
+});
+
+it("shows a chat as it was last while its machine is away", async () => {
+  const kept = new Map<string, KeptChat>();
+  setKeptStore({
+    get: async (key) => kept.get(key),
+    put: async (entry) => void kept.set(entry.key, entry),
+    remove: async (keys) => keys.forEach((key) => kept.delete(key)),
+    keys: async () => [...kept.keys()],
+  });
+  // A machine of its own, so nothing in memory helps.
+  const other = { ...machine, id: "other", environmentId: "far", name: "Far away" };
+  const cwd = rememberRemoteProject("far", { id: "project", name: "repo", cwd: "/home/me/repo" }).key;
+  kept.set("far/kept-session", { key: "far/kept-session", at: 1, text: JSON.stringify({
+    projectId: "project", revision: 7, status: "idle", updatedAt: 0,
+    session: {
+      id: "kept-session", cwd: "/home/me/repo", harness: "codex", model: "codex:gpt-test", modelSettings: {}, runtimeMode: "full-access", title: "Kept",
+      blocks: [{ id: "one", role: "user", text: "What did we decide?" }, { id: "two", role: "assistant", text: "The small one." }],
+    },
+  }) });
+  const before = vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation(async (command, input) => command === "remote_machines" ? [other] : before(command, input));
+  away = "SSH connection failed: ssh: connect to host far port 22: Operation timed out. Open Settings, Machines and press Reconnect.";
+  rememberRemoteSession("shell", "kept-session");
+  await render({ ...shell(), cwd });
+  await until(() => !!container.querySelector('[aria-label="Transcript"]')?.textContent?.includes("The small one."));
+  expect(container.textContent).not.toContain("Loading");
+  await until(() => !!line());
+  expect(line()!.textContent).toContain("Far away can’t be reached right now.");
+  setKeptStore(undefined);
+});
+
+it("shows the page SSH waits for and opens it only when asked to", async () => {
+  await render();
+  await send("Build the kit");
+  away = "SSH waits until you open a page. Open Settings, Machines and press Reconnect.";
+  await act(async () => reportRemoteMachineStatus("machine", false, away));
+  await until(() => !!line());
+  expect(line()!.textContent).toContain("SSH on Home server lets this computer in once you have opened a page.");
+
+  setup = {
+    id: "job", message: "Checking the remote machine…", done: false,
+    page: "Tailscale SSH requires an additional check.\nTo authenticate, visit: https://login.tailscale.com/a/1234567",
+  };
+  await pressIn(line()!, "Reconnect");
+  expect(line()!.textContent).toContain("https://login.tailscale.com/a/1234567");
+  expect(opened).not.toHaveBeenCalled();
+  await pressIn(line()!, "Open the page");
+  expect(opened).toHaveBeenCalledWith("https://login.tailscale.com/a/1234567");
+});
+
+it("sends a message typed while the machine is still being connected", async () => {
+  await render();
+  await send("Build the kit");
+  const block = host!;
+  let answer!: () => void;
+  away = new Promise<void>((resolve) => { answer = resolve; });
+  await act(async () => root.unmount());
+  root = createRoot(container);
+  host = { ...block, busy: false };
+  commands = [];
+  await render();
+  await send("And test it");
+  expect(commands.map(({ type }) => type)).toEqual(["send"]);
+  expect(container.querySelector('[aria-label="Transcript"]')!.textContent).toContain("And test it");
+  away = undefined;
+  await act(async () => answer());
+});
+
 it("creates a host worktree through the composer and selects it", async () => {
   await render();
   await act(async () => byLabel("Workspace Current checkout")!.click());
@@ -846,7 +1002,7 @@ it("creates a host worktree through the composer and selects it", async () => {
       params: expect.objectContaining({
         projectId: "project",
         cwd: "/home/me/repo",
-        branch: expect.stringMatching(/^mc\/[a-z0-9]+$/),
+        branch: expect.stringMatching(/^fibril\/[a-z0-9]+$/),
         base: "dev",
         existing: false,
       }),
@@ -1051,7 +1207,7 @@ it.each([false, true])("retries a lost create response without duplicating the f
     root = createRoot(container);
     await render();
   }
-  const retry = [...container.querySelectorAll("button")].find((button) => button.textContent === "Retry")!;
+  const retry = [...container.querySelectorAll("button")].find((button) => button.textContent === "Try again")!;
   expect(retry).toBeTruthy();
   await act(async () => retry.click());
   await settle();

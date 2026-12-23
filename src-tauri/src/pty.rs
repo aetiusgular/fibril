@@ -48,6 +48,8 @@ struct LivePty {
     /// A process Fibril started for a session (a preview server), not a
     /// terminal's login shell.
     owned: bool,
+    /// The machine this shell is on, when it is not this computer.
+    machine: Option<String>,
 }
 
 pub struct PtyHost {
@@ -142,6 +144,8 @@ pub(crate) struct PtyCommand {
     program: String,
     args: Vec<String>,
     env: Vec<(String, String)>,
+    /// Set for the person's own shell on another machine, with its name.
+    machine: Option<String>,
 }
 
 /// Names a caller may not set: the terminal identity and search path the PTY
@@ -220,6 +224,7 @@ pub(crate) fn pty_command(
         program,
         args,
         env: pairs,
+        machine: None,
     }))
 }
 
@@ -236,8 +241,23 @@ pub fn pty_spawn(
     args: Option<Vec<String>>,
     env: Option<HashMap<String, String>>,
 ) -> Result<(), String> {
-    let command = pty_command(program, args, env)?;
+    let command = match pty_command(program, args, env)? {
+        // A project on another machine gets a shell there, over SSH.
+        None if cwd.starts_with(crate::remote::FOLDER_PREFIX) => {
+            let (machine, args) = crate::remote::shell_there(&app, &cwd)?;
+            Some(PtyCommand {
+                program: "ssh".into(),
+                args,
+                env: Vec::new(),
+                machine: Some(machine),
+            })
+        }
+        command => command,
+    };
     let workdir = match &command {
+        Some(PtyCommand {
+            machine: Some(_), ..
+        }) => working_dir("~"),
         // A command runs where it was asked to, or not at all: falling back to
         // the home folder would run project code somewhere else.
         Some(_) => {
@@ -341,15 +361,14 @@ pub fn pty_status(host: State<'_, PtyHost>, id: String) -> Result<PtyStatus, Str
         let foreground = foreground_label(live.master_fd, live.pid);
         Ok(PtyStatus {
             foreground,
-            shell: shell_name(),
+            shell: live.machine.clone().unwrap_or_else(shell_name),
         })
     }
     #[cfg(not(unix))]
     {
-        let _ = live;
         Ok(PtyStatus {
             foreground: None,
-            shell: shell_name(),
+            shell: live.machine.clone().unwrap_or_else(shell_name),
         })
     }
 }
@@ -391,7 +410,8 @@ fn spawn_unix(
     // preview server (#37). It gets the environment editor's plain values
     // (#28), never its secrets: it runs the project's code, which an agent
     // edits, with full rights and network. A terminal's login shell gets none.
-    let owned = command.is_some();
+    let machine = command.as_ref().and_then(|command| command.machine.clone());
+    let owned = command.is_some() && machine.is_none();
     let (shell, args, extra_env) = match command {
         Some(command) => (command.program, command.args, command.env),
         None => {
@@ -458,6 +478,7 @@ fn spawn_unix(
         master_fd: master,
         pid,
         owned,
+        machine,
     });
     host.insert(id.clone(), live);
 
@@ -533,7 +554,8 @@ fn spawn_windows(
 ) -> Result<(), String> {
     use portable_pty::{native_pty_system, CommandBuilder, PtySize};
 
-    let owned = command.is_some();
+    let machine = command.as_ref().and_then(|command| command.machine.clone());
+    let owned = command.is_some() && machine.is_none();
     let (shell, args, extra_env) = match command {
         Some(command) => (command.program, command.args, command.env),
         None => {
@@ -586,6 +608,7 @@ fn spawn_windows(
         master: Mutex::new(pair.master),
         pid,
         owned,
+        machine,
     });
     host.insert(id.clone(), live);
 
@@ -1012,6 +1035,7 @@ mod tests {
                 master_fd: -1,
                 pid: 42,
                 owned: false,
+                machine: None,
             }),
         );
         assert!(host.remove_if_pid("term", 7).is_none());
@@ -1031,6 +1055,7 @@ mod tests {
                 master_fd: -1,
                 pid,
                 owned,
+                machine: None,
             })
         };
         host.insert("owned-1".into(), live(42, true));

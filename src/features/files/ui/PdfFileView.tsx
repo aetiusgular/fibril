@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { fileProblem } from "../model/fileProblem";
 import { AlertCircle } from "../../../shared/ui/icons";
 import {
   basename,
@@ -101,9 +102,9 @@ export function PdfFileView({ path }: { path: string }) {
       <div className="grid h-full place-items-center p-6 text-center">
         <div className="max-w-sm text-[13px] text-content/70">
           <AlertCircle className="mx-auto mb-3 size-5 text-content/40" />
-          <p className="font-medium text-content">{basename(path)}</p>
+          <p className="font-medium text-content">{state.status === "error" ? fileProblem(path, state.message).title : basename(path)}</p>
           <p className="mt-1 text-content/55">
-            {state.status === "error" ? state.message : state.reason}
+            {state.status === "error" ? fileProblem(path, state.message).text : state.reason}
           </p>
           <button
             type="button"

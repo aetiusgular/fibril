@@ -163,7 +163,7 @@ export function EmulatorTab({ visible, onName }: { visible: boolean; onName: (na
         {small("home", "Home", () => act("home"))}
         {small("power", "Turn off", () => { act("off"); setLive(null); setShot(""); window.setTimeout(() => void look(), 2_500); })}
       </header>
-      <div className="relative min-h-0 flex-1 bg-cs-canvas p-5">
+      <div className="cs-canvas relative min-h-0 flex-1 p-5">
         {live && source ? (
           <div className="flex h-full items-center justify-center">
             <div className="flex max-h-full max-w-full overflow-hidden rounded-[46px] border border-cs-faint/60 bg-cs-side p-2.5" style={{ aspectRatio: undefined }}>
@@ -184,7 +184,7 @@ export function EmulatorTab({ visible, onName }: { visible: boolean; onName: (na
             ) : <p>No phone was found. Apple's simulators come with Xcode, Android's emulators with Android Studio.</p>}
           </Middle>
         )}
-        {error ? <p role="alert" className="cs-selectable absolute inset-x-5 bottom-4 mx-auto w-fit max-w-xl rounded-lg border border-cs-line bg-cs-raised px-3.5 py-2 text-[13px] leading-[19px] text-cs-wait">{error} <button type="button" onClick={() => { setError(""); void look(); }} className="ml-2 text-cs-text underline">Look again</button></p> : null}
+        {error ? <p role="alert" className="cs-selectable absolute inset-x-5 bottom-4 mx-auto w-fit max-w-xl rounded-lg border border-cs-line bg-(--cs-solid-raised) px-3.5 py-2 text-[13px] leading-[19px] text-cs-wait">{error} <button type="button" onClick={() => { setError(""); void look(); }} className="ml-2 text-cs-text underline">Look again</button></p> : null}
       </div>
       {menu ? (
         <ExplorerMenu

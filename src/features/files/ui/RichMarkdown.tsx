@@ -145,7 +145,7 @@ export function RichMarkdown({ text, path, cwd, active, onText, onSave, onRefuse
 
   if (!editor) return null;
   return (
-    <div className="flex h-full min-h-0 flex-col bg-cs-canvas font-sans text-cs-text">
+    <div className="flex h-full min-h-0 flex-col font-sans text-cs-text">
       <RichToolbar editor={editor} path={path} />
       <div ref={host} data-rich-scroll className="cs-scroll min-h-0 flex-1 overflow-auto" onMouseDown={(event) => { if (event.target === event.currentTarget) { event.preventDefault(); editor.commands.focus("end"); } }}>
         <EditorContent editor={editor} className="mx-auto w-full max-w-[704px] px-8 pb-40 pt-11" />

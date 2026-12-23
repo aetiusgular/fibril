@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import {
   applySessionSync,
   type HostCommand,
@@ -10,6 +10,10 @@ import {
   type SessionSyncChunk,
   type SessionSyncResponse,
 } from "./protocol";
+import { notifyGitChanged } from "../../../platform/tauri/fs";
+import { machineTrouble, type MachineTrouble } from "./machineTrouble";
+import { setMachineNames } from "../../../shared/lib/paths";
+import { setMachineChatIsNew } from "../../projects/model/projectReturn";
 import { remoteProjectFor } from "./remoteProjects";
 import { withRemoteAttachmentPreviews } from "./remoteAttachmentPreviews";
 
@@ -213,6 +217,16 @@ export function knownRemoteMachine(
   return cachedMachines.find((entry) => entry.environmentId === environmentId);
 }
 
+setMachineNames((environmentId) => knownRemoteMachine(environmentId)?.name);
+setMachineChatIsNew(({ id, cwd }) => {
+  if (remoteSessionFor(id)) return false;
+  const project = remoteProjectFor(cwd);
+  return (
+    !project ||
+    !pendingRemoteCommand(project.key, project.environmentId, null, id)
+  );
+});
+
 /** The connected machine for an environment, reading the list when needed. */
 export async function remoteMachineFor(
   environmentId: string,
@@ -244,11 +258,30 @@ export async function connectMachine(
   return machine;
 }
 
+export async function renameMachine(
+  machineId: string,
+  name: string,
+): Promise<void> {
+  const machine = await invoke<RemoteMachine>("remote_rename", {
+    machineId,
+    name,
+  });
+  cachedMachines = cachedMachines.map((entry) =>
+    entry.id === machineId ? machine : entry,
+  );
+  window.dispatchEvent(new Event(CHANGE));
+}
+
 export async function disconnectMachine(machineId: string): Promise<void> {
   await invoke("remote_disconnect", { machineId });
   cachedMachines = cachedMachines.filter((entry) => entry.id !== machineId);
   window.dispatchEvent(new Event(CHANGE));
 }
+
+/** Whether a machine was removed from this computer. Unknown until the list has been read. */
+export const machineIsGone = (environmentId: string): boolean =>
+  machinesLoaded &&
+  !cachedMachines.some((entry) => entry.environmentId === environmentId);
 
 export function useRemoteMachines(enabled = true): {
   machines: RemoteMachine[];
@@ -291,18 +324,54 @@ export function useRemoteMachines(enabled = true): {
 
 const STATUS = "fibril:remote-machine-status";
 const machineOnline = new Map<string, boolean>();
+const troubles = new Map<string, MachineTrouble>();
 const statusWatchers = new Map<
   string,
   { count: number; timer?: ReturnType<typeof setTimeout> }
 >();
 
-/** Records whether a machine answered its latest request, for every view
- * that shows its connection state. */
-export function reportRemoteMachineStatus(machineId: string, online: boolean) {
-  if (machineOnline.get(machineId) === online) return;
+/** Records whether a machine answered its latest request, and why not, for
+ * every view that shows its connection state. */
+export function reportRemoteMachineStatus(
+  machineId: string,
+  online: boolean,
+  reason?: unknown,
+) {
+  const trouble = online ? undefined : machineTrouble(reason ?? "");
+  const before = troubles.get(machineId);
+  if (
+    machineOnline.get(machineId) === online &&
+    before?.kind === trouble?.kind &&
+    before?.said === trouble?.said
+  )
+    return;
   machineOnline.set(machineId, online);
+  if (trouble) troubles.set(machineId, trouble);
+  else troubles.delete(machineId);
   window.dispatchEvent(new Event(STATUS));
+  // What was asked meanwhile got no answer: branches, changed files.
+  if (online && before) notifyGitChanged();
 }
+
+/** For marks that only show the state: whoever uses the machine asks it. */
+export function useMachineAway(environmentId: string | undefined): boolean {
+  return useSyncExternalStore(
+    (listener) => {
+      window.addEventListener(STATUS, listener);
+      return () => window.removeEventListener(STATUS, listener);
+    },
+    () =>
+      cachedMachines.some(
+        (machine) =>
+          machine.environmentId === environmentId &&
+          machineOnline.get(machine.id) === false,
+      ),
+  );
+}
+
+/** Why a machine gives no answer, or nothing while it does. */
+export const remoteMachineTrouble = (machineId: string) =>
+  troubles.get(machineId);
 
 function watchMachineStatus(machineId: string): () => void {
   const existing = statusWatchers.get(machineId);
@@ -318,9 +387,9 @@ function watchMachineStatus(machineId: string): () => void {
         await remoteRequest(machineId, "environment.describe");
         failures = 0;
         reportRemoteMachineStatus(machineId, true);
-      } catch {
+      } catch (reason) {
         failures = Math.min(4, failures + 1);
-        reportRemoteMachineStatus(machineId, false);
+        reportRemoteMachineStatus(machineId, false, reason);
       }
       if (statusWatchers.get(machineId) === watcher)
         watcher.timer = setTimeout(
@@ -358,6 +427,24 @@ export function useRemoteMachineOnline(machineId?: string): boolean | undefined 
     };
   }, [machineId]);
   return online;
+}
+
+/** The same with the reason, for a place that has room for it. */
+export function useRemoteMachineTrouble(
+  machineId?: string,
+): MachineTrouble | undefined {
+  const [trouble, setTrouble] = useState(() =>
+    machineId ? troubles.get(machineId) : undefined,
+  );
+  useRemoteMachineOnline(machineId);
+  useEffect(() => {
+    const update = () =>
+      setTrouble(machineId ? troubles.get(machineId) : undefined);
+    update();
+    window.addEventListener(STATUS, update);
+    return () => window.removeEventListener(STATUS, update);
+  }, [machineId]);
+  return trouble;
 }
 
 const historyKey = (project: string) => `fibril.remote-history.v2:${project}`;

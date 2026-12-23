@@ -54,7 +54,8 @@ fn project_dir(root: &Path, project: &str) -> Result<PathBuf, String> {
     if project.is_empty() || project.len() > 4096 || project.contains('\0') {
         return Err("Invalid project path".into());
     }
-    if !Path::new(project).is_absolute() {
+    // A project on another machine goes by `remote://<machine>/<folder>`.
+    if !Path::new(project).is_absolute() && !project.starts_with("remote://") {
         return Err("The project path must be absolute".into());
     }
     let key: String = content_hash(project).chars().take(32).collect();
@@ -383,6 +384,10 @@ mod tests {
         assert!(read(&root, "project", None, "notes.md").is_err());
         let dir = project_dir(&root, "/code/../../etc").unwrap();
         assert!(dir.starts_with(root.join(PROJECTS_DIR)));
+        // One on another machine has notes of its own.
+        let there = project_dir(&root, "remote://machine/code/app").unwrap();
+        assert!(there.starts_with(root.join(PROJECTS_DIR)));
+        assert_ne!(there, project_dir(&root, "/code/app").unwrap());
         std::fs::remove_dir_all(root).unwrap();
     }
 

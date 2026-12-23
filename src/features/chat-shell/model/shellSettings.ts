@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import type { RuntimeMode } from "../../sessions/model/session";
+import { SEARCHES, type SearchEngine } from "./address";
 
 /** Settings the chat layout adds: chat width, text size, capabilities, alert rules. */
 const KEY = "fibril.settings";
@@ -21,6 +22,8 @@ export type ShellSettings = {
   code: "jetbrains" | "system";
   /** Connections that start in no chat, by the name chats see. */
   connectionsOff: string[];
+  /** Where words typed into a browser tab go. */
+  search: SearchEngine;
 };
 export const SHELL_DEFAULTS: ShellSettings = {
   access: "supervised",
@@ -32,6 +35,7 @@ export const SHELL_DEFAULTS: ShellSettings = {
   text: "default",
   code: "jetbrains",
   connectionsOff: [],
+  search: "google",
 };
 const CAPABILITIES: Capability[] = ["artifacts", "visuals", "webSearch", "browser", "computerUse", "memory", "pastChats"];
 const LEVELS: AlertLevel[] = ["alert", "badge", "off"];
@@ -62,6 +66,7 @@ export function parseShellSettings(raw: string | null): ShellSettings {
     text: saved.text === "small" || saved.text === "large" ? saved.text : "default",
     code: saved.code === "system" ? "system" : "jetbrains",
     connectionsOff: Array.isArray(saved.connectionsOff) ? saved.connectionsOff.filter((name): name is string => typeof name === "string").slice(0, 200) : [],
+    search: Object.keys(SEARCHES).includes(String(saved.search)) ? (saved.search as SearchEngine) : "google",
   };
 }
 

@@ -7,6 +7,7 @@ import { Popover } from "../../../shared/ui/Popover";
 import { loadProjectFiles, rankProjectFiles, recentOpenedFiles } from "../../files/model/fileIndex";
 import type { SessionSummary } from "../../sessions/data/sessionStore";
 import { sessionDisplayTitle } from "../../sessions/model/session";
+import { surelyAddress } from "../model/address";
 import { shortAge, type ChatState } from "../model/chatGroups";
 import type { ShellProject } from "./ChatSidebar";
 import { HeadButton } from "./ChatSidebar";
@@ -30,14 +31,6 @@ function loadHidden(): Set<string> {
   } catch {
     return new Set();
   }
-}
-
-/** What someone typed that should open as a page: a full address or a local port. */
-export function typedUrl(text: string): string | null {
-  const value = text.trim();
-  if (/^https?:\/\/\S+$/i.test(value)) return value;
-  if (/^(localhost|127\.0\.0\.1)(:\d{1,5})?(\/\S*)?$/i.test(value)) return `http://${value}`;
-  return /^[a-z0-9-]+(\.[a-z0-9-]+)*\.(com|org|net|dev|io|app|ai|co|sh|me)(\/\S*)?$/i.test(value) ? `https://${value}` : null;
 }
 
 export type NewTabMenuProps = {
@@ -127,7 +120,7 @@ export function NewTabMenu(props: NewTabMenuProps) {
         .sort((a, b) => b.score - a.score)
         .slice(0, max)
         .map((entry) => entry.item);
-    const url = typedUrl(text);
+    const url = surelyAddress(text);
     const chatTitle = (chat: SessionSummary) => sessionDisplayTitle(chat.title, chat.harness);
     return [
       ...(url

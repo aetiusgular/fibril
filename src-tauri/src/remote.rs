@@ -131,6 +131,15 @@ fn write(path: &Path, machines: &[StoredMachine]) -> Result<(), String> {
 /// (`host/sync-transfer.ts`), so it bounds memory without limiting transcripts.
 const MAX_RESPONSE_BYTES: u64 = 16 * 1024 * 1024;
 
+/// Seconds. A large repository takes minutes to clone.
+fn time_for(method: &str) -> u64 {
+    if method == "projects.clone" {
+        600
+    } else {
+        30
+    }
+}
+
 fn rpc(
     endpoint: &str,
     token: &str,
@@ -141,7 +150,7 @@ fn rpc(
     let agent = ureq::AgentBuilder::new()
         .redirects(0)
         .timeout_connect(std::time::Duration::from_secs(5))
-        .timeout(std::time::Duration::from_secs(30))
+        .timeout(std::time::Duration::from_secs(time_for(method)))
         .build();
     let payload = json!({ "version": 1, "environmentId": environment_id, "method": method, "params": params });
     let response = agent
@@ -157,9 +166,7 @@ fn rpc(
                 "Machine is unreachable. Check the host and SSH tunnel, then reconnect.".into(),
             )
         }
-        Err(_) => {
-            return Err("The host request did not complete. Retry to confirm its result.".into())
-        }
+        Err(_) => return Err(NO_ANSWER.into()),
     };
     let status = response.status();
     let mut bytes = Vec::new();
@@ -184,6 +191,8 @@ fn rpc(
         .ok_or_else(|| "Invalid host response".into())
 }
 
+const NO_ANSWER: &str = "The host request did not complete. Retry to confirm its result.";
+
 // Only a refused connection proves the local forwarding listener is gone.
 // A slow request or an interrupted response says nothing about SSH health.
 fn connection_refused(error: &ureq::Transport) -> bool {
@@ -198,6 +207,42 @@ fn connection_refused(error: &ureq::Transport) -> bool {
         source = error.source();
     }
     false
+}
+
+/// How a folder on another machine is written: this, the machine's
+/// environment, and the folder's own path.
+pub(crate) const FOLDER_PREFIX: &str = "remote://";
+
+/// The environment and the machine's own path in a `remote://` folder.
+fn folder_there(folder: &str) -> Option<(&str, String)> {
+    let (environment, rest) = folder.strip_prefix(FOLDER_PREFIX)?.split_once('/')?;
+    let drive = rest.as_bytes();
+    let on_windows = drive.len() > 1 && drive[0].is_ascii_alphabetic() && drive[1] == b':';
+    (!environment.is_empty()).then(|| {
+        let path = if on_windows {
+            rest.to_string()
+        } else {
+            format!("/{rest}")
+        };
+        (environment, path)
+    })
+}
+
+/// What `ssh` is given for a terminal in a folder on another machine, and that
+/// machine's name.
+pub(crate) fn shell_there(app: &AppHandle, folder: &str) -> Result<(String, Vec<String>), String> {
+    let (environment, path) = folder_there(folder).ok_or("Invalid project folder")?;
+    let machine = read(&store_path(app)?)?
+        .into_iter()
+        .find(|machine| machine.environment_id == environment)
+        .ok_or("This project’s machine is not connected on this computer.")?;
+    let target = machine.ssh.as_ref().ok_or_else(|| {
+        format!(
+            "{} is connected without SSH, so there is no terminal on it.",
+            machine.name
+        )
+    })?;
+    Ok((machine.name.clone(), remote_ssh::shell_args(target, &path)))
 }
 
 fn store_path(app: &AppHandle) -> Result<std::path::PathBuf, String> {
@@ -238,7 +283,7 @@ pub fn remote_connect(
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
     {
-        return Err("Enter the device token issued by monocode-host pair".into());
+        return Err("Enter the device token that `fibril-host pair` gave".into());
     }
     let descriptor = rpc(&endpoint, &token, None, "environment.describe", json!({}))?;
     if descriptor.get("protocolVersion").and_then(Value::as_u64) != Some(1) {
@@ -302,6 +347,39 @@ pub fn remote_disconnect(
 }
 
 #[tauri::command(async)]
+pub fn remote_rename(
+    app: AppHandle,
+    state: State<'_, RemoteConnections>,
+    machine_id: String,
+    name: String,
+) -> Result<Machine, String> {
+    let name: String = name.trim().chars().take(100).collect();
+    if name.is_empty() {
+        return Err("Type a name first".into());
+    }
+    let _guard = state
+        .store
+        .lock()
+        .map_err(|_| "Connection store is locked")?;
+    let path = store_path(&app)?;
+    let mut machines = read(&path)?;
+    let machine = machines
+        .iter_mut()
+        .find(|m| m.id == machine_id)
+        .ok_or("Machine is no longer connected")?;
+    machine.name = name;
+    let renamed = machine.public();
+    write(&path, &machines)?;
+    Ok(renamed)
+}
+
+/// Which build of the host program this app brings along.
+#[tauri::command]
+pub fn remote_program() -> &'static str {
+    remote_ssh::HOST_PROGRAM
+}
+
+#[tauri::command(async)]
 pub fn remote_request(
     app: AppHandle,
     state: State<'_, RemoteConnections>,
@@ -331,6 +409,7 @@ pub fn remote_request(
         .as_ref()
         .map(|lease| lease.endpoint.as_str())
         .unwrap_or(&machine.endpoint);
+    let asked = std::time::Instant::now();
     let response = rpc(
         endpoint,
         &machine.token,
@@ -338,13 +417,14 @@ pub fn remote_request(
         &method,
         params,
     );
-    if response
-        .as_ref()
-        .err()
-        .is_some_and(|error| error.starts_with("Machine is unreachable"))
-    {
-        if let Some(lease) = &tunnel_lease {
+    if let (Err(error), Some(lease)) = (&response, &tunnel_lease) {
+        if error.starts_with("Machine is unreachable") {
             state.tunnels.invalidate(&machine.id, lease);
+        } else if error == NO_ANSWER && state.tunnels.nobody_since(lease, asked) {
+            return Err(format!(
+                "The program on {} is not running. Open Settings, Machines and press Reconnect.",
+                machine.name
+            ));
         }
     }
     let result = response?;
@@ -364,6 +444,12 @@ fn supported_remote_method(method: &str) -> bool {
             | "projects.list"
             | "projects.browse"
             | "projects.open"
+            | "projects.create"
+            | "projects.clone"
+            | "projects.chat"
+            | "disk.run"
+            | "sessions.overview"
+            | "sessions.search"
             | "models.list"
             | "sessions.list"
             | "sessions.update"
@@ -417,52 +503,39 @@ fn start_ssh_job(
         jobs.retain(|_, job| !job.view().done);
         jobs.insert(id.clone(), job.clone());
     }
+    let named = existing.is_none() && !name.trim().is_empty();
     std::thread::spawn(move || {
         let prepared = (|| -> Result<(StoredMachine, Tunnel), String> {
             let askpass = job.askpass()?;
             let mut target = target;
+            // The same script sets a machine up, starts a program that stopped
+            // (after a restart without systemd) and, with no chat running there,
+            // puts this app's version in place. An update does that in any case.
+            let platform = remote_ssh::detect_platform(&target, &job, &askpass)?;
+            target.platform = Some(platform);
+            let script = if upgrade {
+                job.message("Updating the program on the machine…");
+                remote_ssh::update_script(platform, target.remote_port)?
+            } else if existing.is_some() {
+                job.message("Starting the program on the machine…");
+                remote_ssh::bootstrap_script(platform)?
+            } else {
+                job.message("Setting the machine up. The first time takes a minute…");
+                remote_ssh::bootstrap_script(platform)?
+            };
+            let output = remote_ssh::run_script(&target, platform, script, &job, &askpass)?;
+            let info: Value = serde_json::from_str(output.lines().last().unwrap_or(""))
+                .map_err(|_| "The program on the machine gave no valid answer")?;
+            target.remote_port = info
+                .get("port")
+                .and_then(Value::as_u64)
+                .and_then(|v| u16::try_from(v).ok())
+                .filter(|p| *p > 0)
+                .ok_or("The program on the machine named no valid port")?;
             let mut machine = if let Some(mut existing) = existing {
-                if upgrade {
-                    let platform = remote_ssh::detect_platform(&target, &job, &askpass)?;
-                    job.message("Updating the host program on the machine…");
-                    let output = remote_ssh::run_script(
-                        &target,
-                        platform,
-                        remote_ssh::upgrade_script(platform, target.remote_port),
-                        &job,
-                        &askpass,
-                    )?;
-                    let info: Value = serde_json::from_str(output.lines().last().unwrap_or(""))
-                        .map_err(|_| "Host update returned an invalid response")?;
-                    target.remote_port = info
-                        .get("port")
-                        .and_then(Value::as_u64)
-                        .and_then(|v| u16::try_from(v).ok())
-                        .filter(|p| *p > 0)
-                        .ok_or("Host did not report a valid port")?;
-                    existing.ssh = Some(target.clone());
-                } else {
-                    job.message("Reconnecting to the machine…");
-                }
+                existing.ssh = Some(target.clone());
                 existing
             } else {
-                let platform = remote_ssh::detect_platform(&target, &job, &askpass)?;
-                job.message("Installing or starting the host program…");
-                let output = remote_ssh::run_script(
-                    &target,
-                    platform,
-                    remote_ssh::bootstrap_script(platform),
-                    &job,
-                    &askpass,
-                )?;
-                let info: Value = serde_json::from_str(output.lines().last().unwrap_or(""))
-                    .map_err(|_| "Host setup returned an invalid response")?;
-                target.remote_port = info
-                    .get("port")
-                    .and_then(Value::as_u64)
-                    .and_then(|v| u16::try_from(v).ok())
-                    .filter(|p| *p > 0)
-                    .ok_or("Host did not report a valid port")?;
                 job.message("Pairing this desktop with the host…");
                 let pair = remote_ssh::run_script(
                     &target,
@@ -518,26 +591,15 @@ fn start_ssh_job(
                         .into(),
                 );
             }
-            if upgrade {
-                let capabilities = descriptor.get("capabilities").and_then(Value::as_array);
-                let supports = |name: &str| {
-                    capabilities.is_some_and(|entries| {
-                        entries.iter().any(|entry| entry.as_str() == Some(name))
-                    })
-                };
-                if !supports("git.index")
-                    || !supports("files.list")
-                    || !supports("files.create")
-                    || !supports("files.searchContent")
-                {
-                    return Err("The installed host package still lacks Explorer and Changes. Install a newer Fibril release with updated host packages.".into());
-                }
-            }
             if machine.name.trim().is_empty() {
-                machine.name = descriptor
-                    .get("name")
-                    .and_then(Value::as_str)
-                    .unwrap_or(&target.target)
+                machine.name = remote_ssh::name_of(&target.target)
+                    .or_else(|| {
+                        descriptor
+                            .get("name")
+                            .and_then(Value::as_str)
+                            .map(str::to_string)
+                    })
+                    .unwrap_or_else(|| target.target.clone())
                     .chars()
                     .take(100)
                     .collect();
@@ -553,14 +615,19 @@ fn start_ssh_job(
                 .map_err(|_| "Connection store is locked")?;
             let path = store_path(&app)?;
             let mut machines = read(&path)?;
+            // A machine added again keeps its place, and its name unless a new one was typed.
             if let Some(old) = machines
-                .iter()
+                .iter_mut()
                 .find(|m| m.environment_id == machine.environment_id)
             {
                 machine.id = old.id.clone();
+                if !named {
+                    machine.name = old.name.clone();
+                }
+                *old = machine.clone();
+            } else {
+                machines.push(machine.clone());
             }
-            machines.retain(|m| m.id != machine.id);
-            machines.push(machine.clone());
             write(&path, &machines)?;
             state.tunnels.insert(machine.id.clone(), tunnel);
             Ok(machine.public())
@@ -582,7 +649,8 @@ pub fn remote_ssh_begin(
         SshTarget {
             target,
             port,
-            remote_port: 3774,
+            remote_port: remote_ssh::HOST_PORT,
+            platform: None,
         },
         name.trim().chars().take(100).collect(),
         None,
@@ -651,6 +719,20 @@ pub fn remote_ssh_cancel(
 mod tests {
     use super::*;
     #[test]
+    fn a_folder_there_names_its_machine_and_its_own_path() {
+        assert_eq!(
+            folder_there("remote://env-1/home/ada/kit"),
+            Some(("env-1", "/home/ada/kit".into()))
+        );
+        assert_eq!(
+            folder_there("remote://env-1/C:/Users/T/kit"),
+            Some(("env-1", "C:/Users/T/kit".into()))
+        );
+        assert_eq!(folder_there("remote:///home"), None);
+        assert_eq!(folder_there("/home/ada"), None);
+    }
+
+    #[test]
     fn a_slow_host_does_not_look_like_a_dead_tunnel() {
         use std::{net::TcpListener, thread, time::Duration};
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -687,6 +769,12 @@ mod tests {
             "git.worktreeCreate",
             "attachments.upload",
             "attachments.read",
+            "projects.create",
+            "projects.clone",
+            "projects.chat",
+            "disk.run",
+            "sessions.overview",
+            "sessions.search",
         ] {
             assert!(supported_remote_method(method), "{method}");
         }

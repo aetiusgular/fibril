@@ -99,7 +99,11 @@ export function recapRows(recap: string): RecapRow[] {
 
 export const wordCount = (text: string) => text.trim().split(/\s+/).filter(Boolean).length;
 
-export type HandoffSides = { from: string; to: string; fromPlace: ModelPlace; toPlace: ModelPlace };
+export type HandoffSides = {
+  from: string; to: string; fromPlace: ModelPlace; toPlace: ModelPlace;
+  /** The same agent starting over from a recap: a fork, or a new working copy. */
+  same: boolean;
+};
 
 /** Who the chat came from and went to at a divider, with the models that really ran. */
 export function handoffSides(blocks: readonly Block[], at: Block): HandoffSides | null {
@@ -109,7 +113,9 @@ export function handoffSides(blocks: readonly Block[], at: Block): HandoffSides 
   const before = turnModels(blocks.slice(0, index)).filter((turn) => turn.harness === meta.from);
   // The message that caused it can sit on either side of the divider.
   const from = before[before.length - 1];
-  const to = turnModels(blocks.slice(Math.max(0, index - 1))).find((turn) => turn.harness === meta.to);
+  const same = meta.from === meta.to;
+  // A fork nobody has written to yet keeps the model it came with.
+  const to = turnModels(blocks.slice(same ? index : Math.max(0, index - 1))).find((turn) => turn.harness === meta.to) ?? (same ? from : undefined);
   const say = (harness: HarnessId, turn?: TurnModel) => (turn ? `${HARNESS_TITLE[harness]}, ${turn.name}` : HARNESS_TITLE[harness]);
-  return { from: say(meta.from, from), to: say(meta.to, to), fromPlace: placeOf(meta.from, from?.id), toPlace: placeOf(meta.to, to?.id) };
+  return { from: say(meta.from, from), to: say(meta.to, to), fromPlace: placeOf(meta.from, from?.id), toPlace: placeOf(meta.to, to?.id), same };
 }

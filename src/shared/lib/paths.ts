@@ -21,9 +21,21 @@ export function pathKey(path: string): string {
     : normalized;
 }
 
+let machineName: (environmentId: string) => string | undefined = () =>
+  undefined;
+/** What paths on other machines start with when they are shown. */
+export function setMachineNames(names: typeof machineName) {
+  machineName = names;
+}
+
 export function prettyCwd(cwd: string): string {
   const trimmed = trimSlash(cwd);
   if (trimmed === "~") return "~";
+  const remote = /^remote:\/\/([^/]+)(\/.*)?$/.exec(trimmed);
+  if (remote) {
+    const path = (remote[2] ?? "/").replace(/^\/(?=[A-Za-z]:)/, "");
+    return `${machineName(remote[1]) ?? "Another machine"}:${prettyCwd(path)}`;
+  }
 
   const parts = trimmed.split("/").filter(Boolean);
   if (parts.length >= 2 && (parts[0] === "Users" || parts[0] === "home")) {
@@ -70,7 +82,8 @@ export function isEqualOrInside(path: string, root: string): boolean {
   const base = trimSlash(root);
   const key = pathKey(normalized);
   const baseKey = pathKey(base);
-  return key === baseKey || key.startsWith(`${baseKey}/`);
+  // Everything is inside the top of the disk.
+  return key === baseKey || key.startsWith(baseKey === "/" ? "/" : `${baseKey}/`);
 }
 
 export function joinPath(parent: string, relative: string): string {

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { RecentProject } from "../../projects/model/recents";
 import { readTextFile } from "../../../platform/tauri/fs";
-import { projectName } from "../../../shared/lib/paths";
+import { projectLabel } from "../../workspace/model/tabGroups";
 import {
   readGlobalContext,
   readProjectContext,
@@ -139,7 +139,7 @@ export function InstructionsPage({
           <ContextTextCard
             key={project}
             id="instructions-project"
-            title={`Private notes for ${projectName(project)}`}
+            title={`Private notes for ${projectLabel(project)}`}
             hint="Only you and the agent see these. They stay out of the repository, unlike AGENTS.md."
             placeholder="For example: The staging database is read only."
             load={loadNotes}

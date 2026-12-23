@@ -1,16 +1,28 @@
 import { useSyncExternalStore } from "react";
+import { isNear } from "./address";
 
-/** The page each browser tab is on, by the tab's file id. Kept, so a restart opens the same page. */
+/** Why an address is not on show. `text` is the system's own account of it. */
+export type PageProblem = { url: string; cause: string; text: string };
+/** What a page asks with `alert`, `confirm` or `prompt`. It waits for the answer. */
+export type PageDialog = { kind: "alert" | "confirm" | "prompt"; host: string; text: string; preset: string };
+/** The page each browser tab is on, by the tab's file id. Its address is kept, so a restart opens the same page. */
 export type PageState = {
+  /** What the address field says: the page on show, or the one that was asked for. */
   url: string;
   title: string;
   loading: boolean;
   /** Whether the page has one to go back or forward to, in its own words. */
   back: boolean;
   forward: boolean;
+  /** The page the web view holds. It stays there while another address loads, or fails to. */
+  shown: string;
+  /** Whether an address someone gave has yet to answer. */
+  asked: boolean;
+  problem: PageProblem | null;
+  dialog: PageDialog | null;
 };
 const KEY = "fibril.pages";
-const EMPTY: PageState = { url: "", title: "", loading: false, back: false, forward: false };
+const EMPTY: PageState = { url: "", title: "", loading: false, back: false, forward: false, shown: "", asked: false, problem: null, dialog: null };
 const pages = new Map<string, PageState>();
 const listeners = new Set<() => void>();
 let version = 0;
@@ -49,15 +61,82 @@ export function forgetPage(id: string) {
   load();
   if (pages.delete(id)) save();
 }
-/** What a page says about itself: it is there, or its title or address changed. */
-export type PageWord = { kind: "loading" | "loaded" | "title"; value: string; at?: { url: string; back: boolean; forward: boolean } | null };
-export function pageSaid(id: string, { kind, value, at }: PageWord) {
-  if (kind === "loading") return setPage(id, { loading: true, title: "" });
+/** Someone gave an address: the field shows it, and the old page stays until this one answers. */
+export const askPage = (id: string, url: string) => setPage(id, { url, title: "", loading: true, asked: true, problem: null, dialog: null });
+/** Back to the page that is still there behind the notice. */
+export const leaveProblem = (id: string) => setPage(id, { url: pageOf(id).shown, loading: false, asked: false, problem: null });
+export function stopPage(id: string) {
+  const { url, shown, problem } = pageOf(id);
+  if (shown || problem) setPage(id, { url: problem ? url : shown, loading: false, asked: false });
+  else setPage(id, { loading: false, asked: false, problem: { url, cause: "stopped", text: "" } });
+}
+
+type At = { url: string; back: boolean; forward: boolean } | null;
+/** What a page says about itself: it was asked for, it answered, it is all there, or it did not come. */
+export type PageWord =
+  | { kind: "asked"; value: string }
+  | { kind: "stopped"; value: string }
+  | { kind: "loading" | "loaded" | "title"; value: string; at?: At }
+  | { kind: "dialog"; value: string; ask: Omit<PageDialog, "text"> }
+  | { kind: "failed"; value: string; why: { cause: string; text: string } };
+export function pageSaid(id: string, word: PageWord) {
+  const page = pageOf(id);
+  if (word.kind === "asked") return setPage(id, { loading: true });
+  if (word.kind === "stopped") return stopPage(id);
+  if (word.kind === "dialog") return setPage(id, { dialog: { ...word.ask, text: word.value } });
+  if (word.kind === "failed") {
+    const url = word.value || page.url;
+    return setPage(id, { url, loading: false, asked: false, problem: { url, ...word.why } });
+  }
+  const { kind, value, at } = word;
+  if (kind === "loading") {
+    if (value === "about:blank") return;
+    return setPage(id, { loading: true, asked: false, title: "", shown: value, problem: null, dialog: null, ...(at ?? {}) });
+  }
+  // The page before may still finish, or change its title.
+  if (page.asked || page.problem) return;
   const url = at?.url || (kind === "loaded" ? value : "");
   if (url === "about:blank") return;
   // Where the platform does not tell, both stay on; pressing one then may do nothing.
   const steps = at ? { back: at.back, forward: at.forward } : kind === "loaded" ? { back: true, forward: true } : {};
-  setPage(id, { ...(url ? { url } : {}), ...steps, ...(kind === "loaded" ? { loading: false } : { title: value }) });
+  setPage(id, { ...(url ? { url, shown: url } : {}), ...steps, ...(kind === "loaded" ? { loading: false } : { title: value }) });
+}
+
+/** What went wrong, and what helps. `search` is what to look up instead; `outside`, whether the system's browser can do more. */
+export function problemWords({ url, cause, text }: PageProblem): { title: string; note: string; search: string; outside: boolean } {
+  let host = "";
+  let name = "";
+  try {
+    const parsed = new URL(url);
+    if (/^https?:$/.test(parsed.protocol)) [host, name] = [parsed.host, parsed.hostname];
+  } catch {
+    /* no address at all */
+  }
+  const near = !!name && isNear(name);
+  const search = name && !near ? name.replace(/^www\./, "") : "";
+  const say = (title: string, note: string, more: { search?: string; outside?: boolean } = {}) => ({ title, note, search: "", outside: false, ...more });
+  switch (host && cause) {
+    case "unknown":
+      return near ? say(`${host} was not found.`, "Check the name, and that this computer is on the same network.") : say(`${host} was not found.`, "Check the spelling.", { search });
+    case "slow":
+      return near ? say(`${host} did not answer.`, "Check that it runs, and that this computer can reach it.") : say(`${host} did not answer.`, "Check the spelling, or try again later.", { search });
+    case "refused":
+      return near ? say(`Nothing answers at ${host}.`, "If it is your own server, start it and try again.") : say(`${host} refused the connection.`, "It may be down. Try again later.", { search });
+    case "lost":
+      return say(`${host} broke off the connection.`, near ? "Check that it runs, and whether it wants http or https." : "Try again, or check the spelling.", { search });
+    case "offline":
+      return say("You are offline.", `${host} opens once this computer is connected again.`);
+    case "unsafe":
+      return say(`The certificate of ${host} is not valid.`, "Someone could be posing as this site, so it was not opened.", { outside: true });
+    case "download":
+      return say("This address is a download.", "Your own browser can save it.", { outside: true });
+    case "stopped":
+      return say(`${host} was stopped before it answered.`, "");
+    case "crashed":
+      return say("This page stopped working.", "Try again to load it anew.");
+    default:
+      return say(`${host || "This address"} did not open.`, text);
+  }
 }
 const subscribe = (change: () => void) => { listeners.add(change); return () => void listeners.delete(change); };
 export const usePages = () => useSyncExternalStore(subscribe, () => version, () => 0);

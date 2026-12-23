@@ -76,11 +76,10 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
   {
     id: "connections",
     group: "app",
-    label: "Connections",
-    description:
-      "Run agents on your other machines, and pair your phone with this desktop.",
+    label: "Machines",
+    description: "Computers that stay on and run your chats.",
     keywords:
-      "ssh remote host machine server environment always on mobile phone iphone qr pair router",
+      "connections ssh remote host machine server vps environment always on mobile phone iphone qr pair router",
   },
   {
     id: "appearance",
@@ -1438,6 +1437,7 @@ export const KEYBINDINGS: KeybindingRow[] = [
   { command: "App: Command Palette", keys: `${MOD}${SHIFT}P`, when: "Always" },
   { command: "App: Find in Files", keys: `${MOD}${SHIFT}F`, when: "Always" },
   { command: "App: Open Project", keys: `${MOD}O`, when: "Always" },
+  { command: "App: Browse Files", keys: `${MOD}${SHIFT}E`, when: "Always" },
   { command: "App: New Window", keys: `${MOD}${SHIFT}N`, when: "Always" },
   ...(IS_MAC
     ? [

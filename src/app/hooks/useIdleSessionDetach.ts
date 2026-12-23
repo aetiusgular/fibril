@@ -92,16 +92,17 @@ export function useIdleSessionDetach({
       loadedSessionCache.current.delete(sessionId);
     }
     const keepUnseen = liveAgentsEnabled;
-    const idleDetached = sessions.filter(
-      (session) =>
-        !visibleIds.has(session.id) &&
-        !session.busy &&
-        !openingSessionIds.current.has(session.id) &&
-        !(keepUnseen && unseenFinishedRef.current.has(session.id)),
-    );
+    const stays = (session: Session) =>
+      visibleIds.has(session.id) ||
+      session.busy ||
+      openingSessionIds.current.has(session.id) ||
+      (keepUnseen && unseenFinishedRef.current.has(session.id)) ||
+      skipForgetSessionIds.current.has(session.id);
+    const idleDetached = sessions.filter((session) => !stays(session));
+    // A chat that stays must not count: writing the list for it would bring
+    // this back every time, for as long as it stays.
     if (idleDetached.length === 0) return;
     for (const session of idleDetached) {
-      if (skipForgetSessionIds.current.has(session.id)) continue;
       if (shouldPersistSession(session)) {
         rememberLoadedSession(loadedSessionCache.current, session);
       }
@@ -110,16 +111,7 @@ export function useIdleSessionDetach({
         void forgetHarnessSession(harness, session.id);
       }
     }
-    setSessions((prev) =>
-      prev.filter(
-        (session) =>
-          visibleIds.has(session.id) ||
-          session.busy ||
-          openingSessionIds.current.has(session.id) ||
-          (keepUnseen && unseenFinishedRef.current.has(session.id)) ||
-          skipForgetSessionIds.current.has(session.id),
-      ),
-    );
+    setSessions((prev) => prev.filter(stays));
   }, [
     sessionsRef,
     tabsRef,
@@ -146,7 +138,12 @@ export function useIdleSessionDetach({
 
   useEffect(
     () => () => {
-      if (detachTimer.current != null) window.clearTimeout(detachTimer.current);
+      if (detachTimer.current == null) return;
+      window.clearTimeout(detachTimer.current);
+      // React mounts everything twice in development. A timer that is still
+      // noted here would keep the second mount from ever starting its own, and
+      // chats without a tab would only be let go of in the built app.
+      detachTimer.current = null;
     },
     [],
   );

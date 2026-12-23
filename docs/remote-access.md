@@ -1,28 +1,67 @@
-# Remote machines (experimental)
+# Chats on another machine
 
-Fibril can run chats on another computer over SSH. Nobody has tried this in Fibril yet, so expect problems.
+A chat can run on another computer of yours: a desktop at home, a server or a VPS. It goes on when you close Fibril, lose the connection or turn this computer off, and it uses the agents, the sign-ins and the local models of that machine.
 
-## Connect
+This is new. It has been used by hand on Linux only, on a machine without systemd. A Mac or a Windows PC as the other machine is built, and nobody has tried it yet.
 
-In **Settings → Advanced → Connections**, add a machine by its SSH address (`user@my-server`) or by an alias from your SSH config. Fibril then
+## Add a machine
 
-1. installs a small host program there: `monocode-host` 0.16.0, made by another project, downloaded from its GitHub releases and checked against its published checksum,
-2. pairs this computer with it, and
-3. opens a private SSH tunnel to it.
+Open **Settings → Machines → Add a machine** and pick a name from your SSH config, or type an address such as `user@my-server`. If the machine is new to this computer, you are shown its key first. A password or passphrase is used for that one sign-in and is not saved.
 
-The host program keeps the chats and runs the agents, so they go on when you close Fibril or lose the connection.
+Fibril then puts its own host program on the machine, over that same SSH connection, and starts it for your account. The program comes with the app. Only Node is downloaded, from nodejs.org, and it has to match a checksum that also comes with the app. Together they take about 120 MB in `~/.fibril-host`.
 
-## What the other machine needs
+The host program keeps the chats and runs the agents. It listens on `127.0.0.1` of that machine, port 17374, and accepts only computers that were connected this way. Fibril reaches it through an SSH tunnel, which ends when Fibril does. Port forwards in your SSH config for that machine are opened too, as by any other SSH connection. One that is already taken stops nothing.
 
-- Linux, macOS or Windows 10/11, on x64 or arm64, reachable over SSH with your normal keys or a password. A password is used for that one sign-in and not saved.
-- `curl` or `wget`, `tar`, and `shasum` or `sha256sum`. On Windows: Windows PowerShell 5.1, OpenSSH Server and Task Scheduler.
+Files that chats make on the machine get your own file permissions there, as if you had made them in a terminal.
+
+When a newer Fibril brings a newer host program, connecting again replaces it, unless a chat is running there. **Update** in the same place does it at once and asks first, since that stops what runs.
+
+## Choose where chats run
+
+- **For everything new:** Settings → Machines → New projects and chats run on.
+- **For one project:** New project → Runs on. You can open a folder there, clone a repository or start an empty one.
+- **For one chat:** the chip that says "This computer" in a chat that has not started.
+
+Projects and chats on a machine carry a small sign in the list and otherwise work like the rest, with the same approvals, changed files, terminal tabs and search.
+
+## When the machine is away
+
+The sign turns to the color for waiting, and a line above the message box says why: the machine can't be reached, or it can and the host program is not running. **Reconnect** or **Start it** is right there. Your message stays in the box until the machine is back, and the chat then catches up by itself.
+
+The last state of up to 60 chats is also kept on this computer, so you can read them meanwhile. Deleting a chat or removing the machine deletes that copy too.
+
+If SSH wants you to open a page first, as Tailscale does in check mode, Reconnect shows the address and a button that opens it.
+
+## What the machine needs
+
+- Linux (glibc 2.28 or newer) or macOS, on x64 or arm64, or Windows 10 or 11.
+- SSH access. On Windows that is OpenSSH Server, and Windows PowerShell 5.1 and Task Scheduler as well.
+- For the setup on Linux and macOS: `curl` or `wget`, `tar`, `base64`, and `shasum` or `sha256sum`.
 - The agents you want to use, installed and signed in under the same account.
 
-On Linux with systemd the host program runs as a user service and stays up after you log out. On macOS and Windows that account has to stay signed in.
+## Staying up
 
-## What it leaves there
+- **Linux with systemd:** a user service, `fibril-host.service`. Fibril also turns on lingering for your account, so the service goes on after you log out and comes back after a restart. Where that is not allowed, it tells you the command an administrator has to run.
+- **Linux without systemd:** the program runs until the machine restarts. Reconnect, under the three dots of the machine in Settings, starts it again.
+- **macOS:** a LaunchAgent, `com.opone111.fibril.host`. Stay logged in and keep the Mac awake. A locked screen is fine.
+- **Windows:** a scheduled task for your account. Stay signed in and keep the PC awake.
 
-- `~/.monocode-host` (`%USERPROFILE%\.monocode-host` on Windows): the program, the chats, logs and credentials.
-- A user service: `monocode-host.service`, the LaunchAgent `com.monocode.host`, or a scheduled task.
+## What does not work there yet
 
-**Remove** in Settings only forgets the machine. To take the host program off it, run `~/.monocode-host/bin/monocode-host service uninstall` there and delete the folder.
+- Scheduled tasks. This computer starts them, so they only work in projects that are on it.
+- Connectors added in Fibril, and agents added by their command.
+- Editing your last message.
+- Phone alerts while this computer is off.
+- Standing rules for git commands and package scripts. Those always ask, unless the chat is set to Never ask.
+
+## Take it off again
+
+**Remove** in Settings → Machines signs this computer out and forgets the machine. The chats there stay, and come back when you add it again.
+
+To take the host program off, run this on the machine:
+
+```sh
+~/.fibril-host/bin/fibril-host service uninstall
+```
+
+On Windows it is `%USERPROFILE%\.fibril-host\bin\fibril-host.cmd service uninstall`. The chats are in the same folder. Delete it when you do not need them any more.

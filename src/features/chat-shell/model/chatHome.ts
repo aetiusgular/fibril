@@ -1,5 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { pathKey } from "../../../shared/lib/paths";
+import { isRemoteChatHome } from "../../connections/model/remoteProjects";
+import { isRemoteProjectPath } from "../../projects/model/recents";
 
 const ROOT_KEY = "fibril.chatsRoot";
 let root: string | null = null;
@@ -20,6 +22,7 @@ export async function newChatHome(): Promise<string> {
 }
 /** True for a chat that has no project: it works in its own folder. */
 export function isChatHome(path: string | undefined): boolean {
+  if (path && isRemoteProjectPath(path)) return isRemoteChatHome(path);
   if (root === null) {
     try {
       root = localStorage.getItem(ROOT_KEY) ?? "";

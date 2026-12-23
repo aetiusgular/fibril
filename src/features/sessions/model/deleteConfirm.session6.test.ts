@@ -21,7 +21,12 @@ describe("confirmDeleteChats", () => {
     await expect(confirmDeleteChats(1)).resolves.toBe(true);
     expect(ask).toHaveBeenCalledWith(
       "Delete this chat? This cannot be undone.",
-      { title: "Fibril", kind: "warning" },
+      {
+        title: "Fibril",
+        kind: "warning",
+        okLabel: "Delete",
+        cancelLabel: "Keep",
+      },
     );
     expect(DELETE_CHAT_QUESTION).toBe(
       "Delete this chat? This cannot be undone.",

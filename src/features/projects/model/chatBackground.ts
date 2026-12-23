@@ -1,5 +1,5 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
-import { open } from "@tauri-apps/plugin-dialog";
+import { open } from "../../../platform/tauri/dialogs";
 
 export async function pickAndSaveChatBackground(): Promise<string | null> {
   const sourcePath = await open({

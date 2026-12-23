@@ -9,7 +9,10 @@ import type {
   Session,
   WorkspaceMode,
   PlanBuildTarget,
+  QueuedMessage,
 } from "../../sessions/model/session";
+import { loadFollowUpBehavior } from "../../settings/model/settings";
+import { machinePreamble } from "../../session-preamble/model/sessionPreamble";
 import { uploadRemoteAttachments } from "../model/remoteAttachments";
 import { temporaryWorktreeBranchName } from "../../source-control/model/worktrees";
 import type { AgentModel } from "../../sessions/model/models";
@@ -21,6 +24,8 @@ import { notifyGitChanged } from "../../../platform/tauri/fs";
 import type { Worktree } from "../../source-control/model/worktrees";
 import { useProjectBranchesState } from "../../source-control/hooks/useProjectBranches";
 import { registerRemoteSessionActions } from "../model/remoteSessionActions";
+import { forgetKeptChat, keepChat, recallChat } from "../model/keptChats";
+import { LineAboveBox, MachineLine } from "./MachineLine";
 import {
   clearPendingRemoteCommand,
   loadRemoteSession,
@@ -31,10 +36,12 @@ import {
   rememberRemoteSession,
   REMOTE_HISTORY_CHANGE,
   remoteRequest,
+  remoteMachineTrouble,
   reportRemoteMachineStatus,
   remotePendingWorktree,
   remoteSessionFor,
   savePendingRemoteCommand,
+  useRemoteMachineOnline,
   useRemoteMachines,
 } from "../model/connections";
 import { parseRemotePath, remotePath, remoteProjectFor, type RemoteProject } from "../model/remoteProjects";
@@ -55,15 +62,17 @@ import {
   type HostSession,
   type HostWorktree,
   type RemoteAttachment,
+  type RemoteFeatures,
   type RemoteMachine,
   type RemoteProvider,
 } from "../model/protocol";
 
 export type RemoteSessionOverrides = Partial<SessionPaneProps> & {
   remoteSession: boolean;
-  remoteFeatures: { attachments: boolean; plan: boolean; draft: boolean };
+  remoteFeatures: RemoteFeatures;
   remoteSessionLoading: boolean;
   remoteSessionStarted: boolean;
+  aboveComposer: ReactNode;
   allowedModelHarnesses: readonly HarnessId[];
 };
 
@@ -87,9 +96,32 @@ type OptimisticTurn = {
 };
 
 const noop = () => {};
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown
+  ? Omit<T, K>
+  : never;
+const plainReason = (reason: unknown) =>
+  String(reason).replace(/^(Error: )?(Host rejected request: )?/, "");
 const cachedSessionSnapshots = new Map<string, HostSession>();
 const cachedDescriptors = new Map<string, HostDescriptor>();
 const cachedCatalogs = new Map<string, HostModelCatalog>();
+/** What a machine offered last, so its models have their names before it answers. */
+const modelsKey = (environmentId: string) => `fibril.machineModels.v1:${environmentId}`;
+function storedCatalog(environmentId: string): HostModelCatalog | undefined {
+  try {
+    const value = JSON.parse(localStorage.getItem(modelsKey(environmentId)) ?? "null") as HostModelCatalog | null;
+    return value && typeof value.models === "object" && typeof value.errors === "object" ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+function storeCatalog(environmentId: string, value: HostModelCatalog) {
+  try {
+    const text = JSON.stringify(value);
+    if (text.length < 400_000) localStorage.setItem(modelsKey(environmentId), text);
+  } catch {
+    /* asked again next time */
+  }
+}
 const snapshotKey = (machineId: string, sessionId: string) =>
   `${machineId}:${sessionId}`;
 const catalogKey = (machineId: string, projectId: string) =>
@@ -118,6 +150,7 @@ export function RemoteSession({
   shell,
   visible,
   onSnapshot,
+  onStarted,
   onOpenFile,
   onOpenDiff,
   onOpenPlan,
@@ -127,6 +160,8 @@ export function RemoteSession({
   shell: Session;
   visible: boolean;
   onSnapshot?: (shellId: string, snapshot?: HostSession) => void;
+  /** The machine has the first message, so the chat can move to its own tab. */
+  onStarted?: (shellId: string) => void;
   onOpenFile: SessionPaneProps["onOpenFile"];
   onOpenDiff: SessionPaneProps["onOpenDiff"];
   onOpenPlan: SessionPaneProps["onOpenPlan"];
@@ -166,6 +201,7 @@ export function RemoteSession({
       shell={shell}
       visible={visible}
       onSnapshot={onSnapshot}
+      onStarted={onStarted}
       onOpenFile={onOpenFile}
       onOpenDiff={onOpenDiff}
       onOpenPlan={onOpenPlan}
@@ -180,6 +216,7 @@ function ConnectedRemoteSession({
   shell,
   visible,
   onSnapshot,
+  onStarted,
   onOpenFile,
   onOpenDiff,
   onOpenPlan,
@@ -190,6 +227,7 @@ function ConnectedRemoteSession({
   shell: Session;
   visible: boolean;
   onSnapshot?: (shellId: string, snapshot?: HostSession) => void;
+  onStarted?: (shellId: string) => void;
   onOpenFile: SessionPaneProps["onOpenFile"];
   onOpenDiff: SessionPaneProps["onOpenDiff"];
   onOpenPlan: SessionPaneProps["onOpenPlan"];
@@ -201,6 +239,9 @@ function ConnectedRemoteSession({
     cachedDescriptors.get(machine.id),
   );
   const [online, setOnline] = useState(false);
+  const reachable = useRemoteMachineOnline(machine.id);
+  // Something was to be sent while the machine gave no answer.
+  const [tried, setTried] = useState(false);
   const [error, setError] = useState("");
   const [sessionId, setSessionId] = useState(() => remoteSessionFor(shell.id));
   const boundSession = useRef(sessionId);
@@ -236,8 +277,10 @@ function ConnectedRemoteSession({
   const snapshotRef = useRef(snapshot);
   snapshotRef.current = snapshot;
   const [refresh, setRefresh] = useState(0);
+  const [recovered, setRecovered] = useState(0);
   const [catalog, setCatalog] = useState<HostModelCatalog | undefined>(() =>
-    cachedCatalogs.get(catalogKey(machine.id, project.projectId)),
+    cachedCatalogs.get(catalogKey(machine.id, project.projectId)) ??
+      storedCatalog(machine.environmentId),
   );
   const [catalogError, setCatalogError] = useState("");
   const [catalogRefresh, setCatalogRefresh] = useState(0);
@@ -247,6 +290,14 @@ function ConnectedRemoteSession({
   const [draftWorkspaceMode, setDraftWorkspaceMode] =
     useState<WorkspaceMode>("current");
   const [draftWorktreeBase, setDraftWorktreeBase] = useState("HEAD");
+  // A chat that has not started can move to another folder of the machine.
+  const [place, setPlace] = useState(project.key);
+  if (place !== project.key) {
+    setPlace(project.key);
+    setSelectedCwd(remotePendingWorktree(shell.id) ?? project.cwd);
+    setDraftWorkspaceMode("current");
+    setDraftWorktreeBase("HEAD");
+  }
   const [sending, setSending] = useState(false);
   const sendingRef = useRef(false);
   const preparingRef = useRef(false);
@@ -267,6 +318,8 @@ function ConnectedRemoteSession({
   const [starting, setStarting] = useState<
     OptimisticTurn & { failed?: boolean }
   >();
+  // Messages for later that the host has not confirmed yet.
+  const [queuing, setQueuing] = useState<QueuedMessage[]>([]);
   const [pending, setPending] = useState(() =>
     pendingRemoteCommand(project.key, machine.environmentId, sessionId ?? null, shell.id),
   );
@@ -391,19 +444,28 @@ function ConnectedRemoteSession({
         if (next && next.projectId !== project.projectId)
           throw new Error("This session belongs to a different host project");
         setOnline(true);
+        setTried(false);
         reportRemoteMachineStatus(machine.id, true);
-        // A catalog request that failed while offline is retried on recovery.
-        if (failed) setCatalogRefresh((value) => value + 1);
+        // A catalog request that failed while offline is retried on recovery,
+        // and so is what the person sent last.
+        if (failed) {
+          setCatalogRefresh((value) => value + 1);
+          setRecovered((value) => value + 1);
+        }
         failed = 0;
-        if (next && sessionId)
+        if (next && sessionId) {
           rememberSessionSnapshot(snapshotKey(machine.id, sessionId), next);
+          keepChat(machine.environmentId, sessionId, next);
+        }
         setSnapshot(next);
         if (next) onSnapshot?.(shell.id, next);
         active = !!next?.session.busy;
       } catch (reason) {
         if (stale()) return;
         setOnline(false);
-        reportRemoteMachineStatus(machine.id, false);
+        // One that turns this chat down is there.
+        if (!String(reason).includes("Host rejected request:"))
+          reportRemoteMachineStatus(machine.id, false, reason);
         described = false;
         failed++;
       }
@@ -443,6 +505,7 @@ function ConnectedRemoteSession({
       .then((value) => {
         if (disposed) return;
         cachedCatalogs.set(catalogKey(machine.id, project.projectId), value);
+        storeCatalog(machine.environmentId, value);
         setCatalog(value);
         setCatalogError("");
       })
@@ -458,6 +521,27 @@ function ConnectedRemoteSession({
     project.projectId,
     catalogRefresh,
   ]);
+
+  // Until the machine answers, and while it is away, the chat as it was last.
+  useEffect(() => {
+    if (!sessionId || snapshotRef.current?.session.id === sessionId) return;
+    let live = true;
+    void recallChat(machine.environmentId, sessionId).then((kept) => {
+      if (live && kept && snapshotRef.current?.session.id !== sessionId)
+        setSnapshot(kept);
+    });
+    return () => {
+      live = false;
+    };
+  }, [machine.environmentId, sessionId]);
+
+  // Another view heard from the machine first, or it was brought back here.
+  const wasReachable = useRef(reachable);
+  useEffect(() => {
+    if (reachable && wasReachable.current === false)
+      setRefresh((value) => value + 1);
+    wasReachable.current = reachable;
+  }, [reachable]);
 
   const providers = useMemo(
     () => (descriptor?.providers ?? []).filter(isRemoteProvider),
@@ -636,7 +720,7 @@ function ConnectedRemoteSession({
           ),
         );
       }
-      setError(message.replace(/^Error: /, ""));
+      setError(plainReason(message));
       return undefined;
     } finally {
       sendingRef.current = false;
@@ -655,6 +739,7 @@ function ConnectedRemoteSession({
         sessionId: id,
       });
       cachedSessionSnapshots.delete(snapshotKey(machine.id, id));
+      forgetKeptChat(machine.environmentId, id);
       if (!alive.current || version !== bindingVersion.current) return;
       setSnapshot(undefined);
       rememberRemoteSession(shell.id);
@@ -664,7 +749,7 @@ function ConnectedRemoteSession({
       deletingSession.current = undefined;
       setRefresh((value) => value + 1);
       setRemovingDraft(undefined);
-      setError(String(reason).replace(/^Error: /, ""));
+      setError(plainReason(reason));
     }
   };
 
@@ -761,7 +846,7 @@ function ConnectedRemoteSession({
             {
               projectId: project.projectId,
               cwd: selectedCwd,
-              branch: temporaryWorktreeBranchName(undefined, "mc"),
+              branch: temporaryWorktreeBranchName(),
               base: draftWorktreeBase,
               existing: false,
             },
@@ -776,7 +861,7 @@ function ConnectedRemoteSession({
           }
         } catch (reason) {
           if (alive.current && version === bindingVersion.current) {
-            setError(String(reason));
+            setError(plainReason(reason));
             setStarting({ ...turn, failed: true });
           }
           return;
@@ -785,16 +870,23 @@ function ConnectedRemoteSession({
       const followup: Exclude<HostCommand, { type: "create" }> = turn.draft
         ? { type: "draft", commandId: turn.commandId, sessionId: "", text: turn.text, attachments: uploaded }
         : message("", turn.text, turn.commandId, uploaded, turn.intent, turn.draftBlockId, turn.planBlockId);
+      const told = await machinePreamble(
+        { ...shell, harness: draft.harness, model: draft.model },
+        project.key,
+      ).catch(() => undefined);
+      if (version !== bindingVersion.current) return;
       const receipt = await run({
         type: "create",
         commandId: crypto.randomUUID(),
         projectId: project.projectId,
+        sessionId: shell.id,
         ...(worktreeCwd !== project.cwd ? { worktreeCwd } : {}),
         ...(autoWorktreeBranch ? { autoWorktreeBranch } : {}),
         harness: draft.harness,
         model: draft.model,
         modelSettings: draft.settings,
         runtimeMode: draft.mode,
+        ...(told ? { preamble: told } : {}),
       }, turn, followup);
       if (version !== bindingVersion.current) return;
       if (!receipt) {
@@ -803,11 +895,12 @@ function ConnectedRemoteSession({
       }
       if (version !== bindingVersion.current) return;
       const sent = await run({ ...followup, sessionId: receipt.sessionId }, turn);
+      if (sent) onStarted?.(shell.id);
       if (alive.current && version === bindingVersion.current)
         if (!sent) setStarting({ ...turn, failed: true });
     } catch (reason) {
       if (alive.current && version === bindingVersion.current) {
-        setError(String(reason));
+        setError(plainReason(reason));
         setStarting({ ...turn, failed: true });
       }
     } finally {
@@ -840,6 +933,62 @@ function ConnectedRemoteSession({
           ...(planBlockId ? { planBlockId } : {}),
         };
 
+  /** A message while a turn runs waits on the machine, or joins that turn. */
+  const queue = (
+    text: string,
+    attachments: Attachment[],
+    options: ComposerTurnOptions | undefined,
+    id: string,
+    again?: string,
+  ): boolean => {
+    const message: QueuedMessage = {
+      id: again ?? crypto.randomUUID(),
+      text,
+      attachments,
+      ...(options?.intent === "plan" ? { intent: "plan" as const } : {}),
+    };
+    const show = (error?: string) =>
+      alive.current &&
+      setQueuing((list) => [
+        ...list.filter((entry) => entry.id !== message.id),
+        { ...message, ...(error ? { error } : {}) },
+      ]);
+    show();
+    void uploadRemoteAttachments(machine.id, attachments)
+      .then((uploaded) =>
+        remoteRequest<CommandReceipt>(machine.id, "commands.dispatch", {
+          type: "queue",
+          commandId: message.id,
+          sessionId: id,
+          text,
+          attachments: uploaded,
+          ...(message.intent ? { intent: "plan" } : {}),
+          ...(loadFollowUpBehavior() === "steer" ? { steer: true } : {}),
+        } satisfies HostCommand),
+      )
+      .then(
+        () => alive.current && setRefresh((value) => value + 1),
+        (reason) => show(plainReason(reason)),
+      );
+    return true;
+  };
+  const onQueue = (
+    command: DistributiveOmit<
+      Extract<HostCommand, { type: `queue${string}` }>,
+      "commandId" | "sessionId"
+    >,
+  ) => {
+    if (!hostSession) return;
+    void remoteRequest(machine.id, "commands.dispatch", {
+      ...command,
+      commandId: crypto.randomUUID(),
+      sessionId: hostSession.id,
+    }).then(
+      () => alive.current && setRefresh((value) => value + 1),
+      (reason) => alive.current && setError(plainReason(reason)),
+    );
+  };
+
   const submit = (
     text: string,
     attachments: Attachment[] = [],
@@ -847,13 +996,25 @@ function ConnectedRemoteSession({
     asDraft = false,
     planBlockId?: string,
   ): boolean => {
+    if (!text.trim() && !attachments.length) return false;
+    // While the first answer is on its way a message simply waits for it.
+    if (remoteMachineTrouble(machine.id) || (!online && sessionId && !hostSession)) {
+      setTried(true);
+      return false;
+    }
     if (
-      !online ||
+      online &&
+      hostSession?.busy &&
+      !asDraft &&
+      !planBlockId &&
+      options?.intent !== "build"
+    )
+      return queue(text, attachments, options, hostSession.id);
+    if (
       sending ||
       preparingRef.current ||
       pending ||
-      busy ||
-      (!text.trim() && !attachments.length)
+      busy
     )
       return false;
     const intent =
@@ -892,7 +1053,7 @@ function ConnectedRemoteSession({
       })
       .catch((reason) => {
         if (alive.current && version === bindingVersion.current) {
-          setError(String(reason));
+          setError(plainReason(reason));
           setStarting({ ...turn, failed: true });
         }
       })
@@ -910,6 +1071,7 @@ function ConnectedRemoteSession({
     const savedSettings = hostSession?.modelSettings ?? {};
     return {
       id: `remote:${machine.environmentId}`,
+      machine: machine.name,
       modelsFor: models,
       resolve: (harness, id = "") => {
         const provider = harness as RemoteProvider;
@@ -951,6 +1113,7 @@ function ConnectedRemoteSession({
     descriptor,
     providers,
     machine.environmentId,
+    machine.name,
     hostSession?.harness,
     hostSession?.model,
     hostSession?.modelSettings,
@@ -987,7 +1150,8 @@ function ConnectedRemoteSession({
             role: "user",
             text: pending.type === "send" ? pending.text : "/compact",
           }
-        : startingActive && starting
+        : // One that did not get through stays in view until it does.
+          starting && !hasHostBlock(starting.commandId)
           ? {
               id: starting.commandId,
               role: "user",
@@ -998,6 +1162,15 @@ function ConnectedRemoteSession({
               turnModel: starting.turnModel,
             }
           : undefined;
+  // The host's copy takes over as soon as it has a message, waiting or sent.
+  const waiting: QueuedMessage[] = [
+    ...(hostSession?.queuedMessages ?? []),
+    ...queuing.filter(
+      ({ id }) =>
+        !hostSession?.queuedMessages?.some((entry) => entry.id === id) &&
+        !hasHostBlock(id),
+    ),
+  ];
   const session: Session = {
     ...(hostSession ?? {
       title: shell.title,
@@ -1018,6 +1191,14 @@ function ConnectedRemoteSession({
     runtimeMode: configuration.mode,
     busy,
     blocks: unconfirmed ? [...blocks, unconfirmed] : blocks,
+    ...(waiting.length
+      ? {
+          queuedMessages: waiting,
+          queueStatus: waiting.some((entry) => entry.error)
+            ? ("paused" as const)
+            : (hostSession?.queueStatus ?? ("active" as const)),
+        }
+      : {}),
   };
 
   const catalogProblem = catalog?.errors[configuration.harness] ?? catalogError;
@@ -1031,9 +1212,15 @@ function ConnectedRemoteSession({
       if (next) await run(next);
     }
   };
+  // It has the same ID as before, so the machine does it once at most.
+  const retry = useRef(retryPending);
+  retry.current = retryPending;
+  useEffect(() => {
+    if (recovered) void retry.current();
+  }, [recovered]);
   const notice = pending && !sending
-    ? { text: "Waiting for the host to confirm your request.", detail: error,
-        action: { label: "Retry", run: () => void retryPending() } }
+    ? { text: `Waiting for ${machine.name} to confirm what you sent.`, detail: error,
+        action: { label: "Try again", run: () => void retryPending() } }
     : starting?.failed
       ? {
           text: `Couldn’t ${starting.draft ? "save the draft" : "send the message"} on ${machine.name}.`,
@@ -1053,7 +1240,7 @@ function ConnectedRemoteSession({
                   })
                   .catch((reason) => {
                     if (alive.current) {
-                      setError(String(reason));
+                      setError(plainReason(reason));
                       setStarting({ ...turn, failed: true });
                     }
                   })
@@ -1073,13 +1260,13 @@ function ConnectedRemoteSession({
                 text: `Couldn’t load models from ${machine.name}.`,
                 detail: catalogProblem,
                 action: {
-                  label: "Retry",
+                  label: "Try again",
                   run: () => setCatalogRefresh((value) => value + 1),
                 },
               }
             : undefined;
 
-  const selectWorktree = async (tree: Worktree) => {
+  const selectWorktree = async (tree: Pick<Worktree, "path">) => {
     const parsed = parseRemotePath(tree.path);
     if (!parsed || parsed.environmentId !== machine.environmentId)
       throw new Error("Choose a worktree on this machine");
@@ -1162,8 +1349,9 @@ function ConnectedRemoteSession({
       compact,
       approve,
       answer,
+      workIn: selectWorktree,
     }),
-    [shell.id, buildPlan, saveDraft, stopTurn, compact, approve, answer],
+    [shell.id, buildPlan, saveDraft, stopTurn, compact, approve, answer, selectWorktree],
   );
 
   const hostFilePath = (path: string) => {
@@ -1177,11 +1365,30 @@ function ConnectedRemoteSession({
 
   const overrides: RemoteSessionOverrides = {
     session,
+    aboveComposer: (
+      <>
+        <MachineLine
+          machine={machine}
+          tried={tried}
+          onBack={() => setRefresh((value) => value + 1)}
+        />
+        {notice && !remoteMachineTrouble(machine.id) ? (
+          <LineAboveBox
+            alert={!!error}
+            text={notice.text}
+            detail={notice.detail}
+            action={notice.action}
+          />
+        ) : null}
+      </>
+    ),
     remoteSession: true,
     remoteFeatures: {
       attachments: !!descriptor?.capabilities.includes("attachments.upload"),
       plan: !!descriptor?.capabilities.includes("sessions.plan"),
       draft: !!descriptor?.capabilities.includes("sessions.draft"),
+      rules:
+        !!sessionId && !!descriptor?.capabilities.includes("sessions.rules"),
     },
     remoteSessionLoading: !!sessionId && !hostSession && !session.blocks.length,
     remoteSessionStarted: !!sessionId,
@@ -1212,8 +1419,22 @@ function ConnectedRemoteSession({
       updateConfiguration((current) => ({ ...current, settings })),
     onRuntimeModeChange: (_, mode) =>
       updateConfiguration((current) => ({ ...current, mode })),
+    // Not through `run`: the answer to the request comes right behind it.
+    onSessionToolsChange: (_, { toolAccess }) => {
+      if (!hostSession || !toolAccess) return;
+      void remoteRequest<CommandReceipt>(machine.id, "commands.dispatch", {
+        type: "rules",
+        commandId: crypto.randomUUID(),
+        sessionId: hostSession.id,
+        toolAccess,
+      } satisfies HostCommand).then(
+        () => alive.current && setRefresh((value) => value + 1),
+        (reason) => alive.current && setError(plainReason(reason)),
+      );
+    },
     onOpenFile: (path) => onOpenFile(hostFilePath(path)),
-    onOpenDiff: (path) => onOpenDiff(path ? hostFilePath(path) : undefined),
+    onOpenDiff: (path, chat) =>
+      onOpenDiff(path ? hostFilePath(path) : undefined, chat),
     // This computer's features do not apply to a host session.
     onCwdChange: noop,
     onBranchChange: () => {
@@ -1245,11 +1466,29 @@ function ConnectedRemoteSession({
       return true;
     },
     onPlaceSessionInFolder: noop,
-    onDeleteQueuedMessage: noop,
-    onEditQueuedMessage: noop,
+    onDeleteQueuedMessage: (_, messageId) => {
+      setQueuing((list) => list.filter((entry) => entry.id !== messageId));
+      if (hostSession?.queuedMessages?.some(({ id }) => id === messageId))
+        onQueue({ type: "queueEdit", messageId });
+    },
+    onEditQueuedMessage: (_, messageId, text) => {
+      if (hostSession?.queuedMessages?.some(({ id }) => id === messageId))
+        return onQueue({ type: "queueEdit", messageId, text });
+      // It never reached the machine, so it is sent again as it now reads.
+      const failed = queuing.find(({ id }) => id === messageId);
+      if (failed && hostSession)
+        queue(text, failed.attachments, undefined, hostSession.id, messageId);
+    },
     onQueuedMessageEditingChange: noop,
-    onSteerQueuedMessage: noop,
-    onResumeQueue: noop,
+    onSteerQueuedMessage: (_, messageId) =>
+      onQueue({ type: "queueSteer", messageId }),
+    onResumeQueue: () => {
+      if (hostSession)
+        for (const { id, text, attachments, error } of queuing)
+          if (error) queue(text, attachments, undefined, hostSession.id, id);
+      if (hostSession?.queuedMessages?.length)
+        onQueue({ type: "queueResume" });
+    },
     onUsageLimitResume: noop,
     onUsageLimitResumeAtReset: noop,
     onUsageLimitDismiss: noop,
@@ -1264,37 +1503,11 @@ function ConnectedRemoteSession({
     onNewTerminal: noop,
     onArchiveSession: undefined,
     onDeleteSession: undefined,
-    reviewUndoLocked: true,
   };
 
   return (
     <ModelSourceContext.Provider value={modelSource}>
-      <div className="relative flex h-full min-h-0 flex-col">
-        {notice ? (
-          <div
-            role={error ? "alert" : "status"}
-            className="flex shrink-0 items-center gap-3 border-b border-stroke px-4 py-2 text-[12px] text-content/65"
-          >
-            <span className="min-w-0 flex-1 truncate" title={notice.detail}>
-              {notice.text}
-              {notice.detail ? (
-                <span className="text-content/40"> {notice.detail}</span>
-              ) : null}
-            </span>
-            {notice.action ? (
-              <button
-                type="button"
-                disabled={!online && notice.action.label !== "Dismiss"}
-                className="shrink-0 rounded-md px-2 py-1 text-content/70 hover:bg-content/8 hover:text-content disabled:opacity-40"
-                onClick={notice.action.run}
-              >
-                {notice.action.label}
-              </button>
-            ) : null}
-          </div>
-        ) : null}
-        <div className="min-h-0 flex-1">{render(overrides)}</div>
-      </div>
+      {render(overrides)}
     </ModelSourceContext.Provider>
   );
 }

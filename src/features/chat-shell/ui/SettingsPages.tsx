@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { IS_LINUX, IS_MAC } from "../../../platform/tauri/platform";
+import { IS_MAC } from "../../../platform/tauri/platform";
 import {
-  applyChatFont, applySidebarBlur, applySidebarOpacity, applyThemePreference, isLightScheme, loadChatFont, loadInsetGlass, loadSidebarOpacity, loadThemePreference, loadTranscriptDetail,
-  saveChatFont, saveInsetGlass, saveSidebarBlur, saveSidebarOpacity, saveThemePreference, saveTranscriptDetail, SIDEBAR_BLUR_DEFAULT, SIDEBAR_OPACITY_MIN, syncNativeGlass, type ChatFont, type ThemePreference,
+  applyChatFont, applySidebarBlur, applySidebarOpacity, applyThemePreference, isLightScheme, loadChatFont, loadInsetGlass, loadSidebarBlur, loadSidebarOpacity, loadThemePreference, loadTranscriptDetail,
+  saveChatFont, saveInsetGlass, saveSidebarOpacity, saveThemePreference, saveTranscriptDetail, SIDEBAR_OPACITY_MIN, syncNativeGlass, type ChatFont, type ThemePreference,
 } from "../../settings/model/appearance";
 import { loadSoundsEnabled, saveSoundsEnabled } from "../../settings/model/sounds";
-import { loadNotificationsEnabled, probeNotificationPermission, requestNotificationPermission, saveNotificationsEnabled, type NotificationPermission } from "../../notifications/model/notifications";
+import { loadNotificationsEnabled, openNotificationSettings, probeNotificationPermission, requestNotificationPermission, saveNotificationsEnabled, type NotificationPermission } from "../../notifications/model/notifications";
 import { getAllRateLimits, loadRateLimits, subscribeRateLimits } from "../../providers/model/rateLimitsCache";
 import type { RateLimitProvider, RateLimitWindow } from "../../providers/model/rateLimits";
 import { chatTheme, BACKGROUND_DEFAULT, parseHex, BACKGROUND_SWATCHES } from "../model/chatTheme";
@@ -56,7 +56,7 @@ const CHAT_FONT_NAMES: Record<ChatFont, string> = { system: "Inter", serif: "Ser
 const CODE_FONT_NAMES = { jetbrains: "JetBrains Mono", system: "System mono" } as const;
 
 /** One of a few names, picked from a small menu. */
-function Pick<T extends string>({ label, value, names, onChange }: { label: string; value: T; names: Record<T, string>; onChange: (value: T) => void }) {
+export function Pick<T extends string>({ label, value, names, onChange }: { label: string; value: T; names: Record<T, string>; onChange: (value: T) => void }) {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   return (
     <>
@@ -116,16 +116,17 @@ export function AppearanceSettings() {
       <SettingRow title="Opacity" note="Lower it to let the desktop show through. Dark themes only.">
         <input
           type="range" aria-label="Opacity" min={Math.round(SIDEBAR_OPACITY_MIN * 100)} max={100} value={Math.round(opacity * 100)} disabled={light}
-          onChange={(event) => { const next = applySidebarOpacity(+event.target.value / 100); saveSidebarOpacity(next); setOpacity(next); if (!loadInsetGlass()) { saveInsetGlass(true); setGlass(true); } syncNativeGlass(light ? "light" : "dark"); }}
+          onChange={(event) => { const next = applySidebarOpacity(+event.target.value / 100); saveSidebarOpacity(next); setOpacity(next); syncNativeGlass(light ? "light" : "dark"); }}
           className="cs-range w-[190px]" style={{ ["--at" as string]: `${((opacity - SIDEBAR_OPACITY_MIN) / (1 - SIDEBAR_OPACITY_MIN)) * 100}%` }}
         />
         <span className="w-10 text-right text-[13px] tabular-nums">{Math.round(opacity * 100)}%</span>
       </SettingRow>
-      {IS_LINUX ? null : (
+      {/* Only a Mac lets an app choose the blur. */}
+      {IS_MAC ? (
         <SettingRow title="Blur behind the window" note="Softens the desktop when it shows through.">
-          <Switch label="Blur behind the window" on={glass} disabled={light} onChange={(on) => { saveInsetGlass(on); if (on) saveSidebarBlur(applySidebarBlur(SIDEBAR_BLUR_DEFAULT)); setGlass(on); syncNativeGlass(light ? "light" : "dark"); }} />
+          <Switch label="Blur behind the window" on={glass} disabled={light || opacity >= 1} onChange={(on) => { saveInsetGlass(on); setGlass(on); applySidebarBlur(loadSidebarBlur()); }} />
         </SettingRow>
-      )}
+      ) : null}
       <SettingRow title="Chat text size"><Choice label="Chat text size" value={shell.text} options={[["small", "Small"], ["default", "Default"], ["large", "Large"]]} onChange={(text) => saveShellSettings({ text })} /></SettingRow>
       <SettingRow title="Fonts" note="Chat, then code and terminal. Open terminals keep theirs.">
         <Pick label="Chat font" value={font} names={CHAT_FONT_NAMES} onChange={(next) => { saveChatFont(next); applyChatFont(next); setFont(next); }} />
@@ -156,7 +157,7 @@ export function CapabilitySettings() {
     <>
       <p className="pb-4 text-sm text-cs-muted">What agents may do in new chats. You can change it in each chat.</p>
       <SettingRow title="Run commands" note={`Ask first shows a card before each command or change.${loadAgents().length ? " An agent you added decides itself when to ask." : ""}`}>
-        <Choice label="Run commands" value={access} options={[["supervised", "Ask first"], ["auto-accept-edits", "Accept edits"], ["full-access", "Never ask"]]} onChange={(next) => saveShellSettings({ access: next })} />
+        <Choice label="Run commands" value={access} options={[["supervised", "Ask first"], ["auto-accept-edits", "Edit without asking"], ["full-access", "Never ask"]]} onChange={(next) => saveShellSettings({ access: next })} />
       </SettingRow>
       {CAPABILITY_ROWS.filter(([id]) => id !== "computerUse" || IS_MAC).map(([id, title, note]) => (
         <SettingRow key={id} title={title} note={note}><Switch label={title} on={!off.includes(id)} onChange={(on) => setCapability(id, on)} /></SettingRow>
@@ -174,6 +175,12 @@ const ALERTS: [AlertKind, string, string][] = [
 const clock = (minutes: number) => `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 const minutes = (value: string) => { const [h, m] = value.split(":").map(Number); return Number.isFinite(h) && Number.isFinite(m) ? h * 60 + m : null; };
 
+const PERMISSION_NOTE: Partial<Record<NotificationPermission, string>> = {
+  prompt: "Your system is asking about this now. Press Allow there.",
+  denied: "Your system does not let this app show them. You can allow it in the system's settings.",
+  unsupported: "Notifications are not available here.",
+};
+
 export function NotificationSettings() {
   const { alerts, quiet, phone } = useShellSettings();
   const [on, setOn] = useState(loadNotificationsEnabled);
@@ -181,19 +188,39 @@ export function NotificationSettings() {
   const [permission, setPermission] = useState<NotificationPermission | null>(null);
   const [topic, setTopic] = useState(phone.topic);
   const [sent, setSent] = useState<string | null>(null);
-  useEffect(() => { if (on) void probeNotificationPermission().then(setPermission); }, [on]);
+  useEffect(() => {
+    if (!on) return;
+    let gone = false;
+    const look = async () => {
+      const now = await probeNotificationPermission();
+      if (gone) return;
+      setPermission(now);
+      // Asks, or waits for the answer to a question that is still open.
+      if (now !== "prompt") return;
+      const answer = await requestNotificationPermission();
+      if (!gone) setPermission(answer);
+    };
+    void look();
+    // Back from the system's settings, where it may have been allowed.
+    window.addEventListener("focus", look);
+    return () => { gone = true; window.removeEventListener("focus", look); };
+  }, [on]);
   return (
     <>
       <Heading>Tell me when</Heading>
-      {!on && !phone.on ? <p role="status" className="pb-3 text-[13px] leading-[19px] text-cs-wait">Alerts have nowhere to go yet. Turn on this computer or your phone below.</p> : null}
       {ALERTS.map(([kind, title, note]) => (
         <SettingRow key={kind} title={title} note={note}>
           <Choice<AlertLevel> label={title} value={alerts[kind]} options={[["alert", "Alert"], ["badge", "Badge"], ["off", "Off"]]} onChange={(level) => saveShellSettings({ alerts: { ...alerts, [kind]: level } })} />
         </SettingRow>
       ))}
-      <div className="pt-4"><Heading>Where alerts go</Heading></div>
-      <SettingRow title={IS_MAC ? "This Mac" : "This computer"} note={on && permission === "denied" ? "The system is blocking them. Allow this app in its notification settings." : on && permission === "unsupported" ? "Notifications are not available here." : undefined}>
-        <Switch label="Notifications on this computer" on={on} onChange={(next) => { saveNotificationsEnabled(next); setOn(next); if (next) void requestNotificationPermission().then(setPermission); }} />
+      {/* Beside the heading, not under it: a line that comes and goes would move the switches from under the pointer. */}
+      <div className="flex items-baseline justify-between gap-3 pt-4">
+        <Heading>Where alerts go</Heading>
+        {!on && !phone.on ? <p role="status" className="text-[13px] leading-[19px] text-cs-wait">Nowhere yet. Turn one of these on.</p> : null}
+      </div>
+      <SettingRow title={IS_MAC ? "This Mac" : "This computer"} note={on ? PERMISSION_NOTE[permission ?? "granted"] : undefined}>
+        {on && permission === "denied" ? <button type="button" onClick={() => void openNotificationSettings().catch(() => undefined)} className="h-8 cursor-default rounded-lg bg-cs-raised px-3 text-[13px] outline-none hover:bg-cs-selected focus-visible:ring-2 focus-visible:ring-cs-local">Open settings</button> : null}
+        <Switch label="Notifications on this computer" on={on} onChange={(next) => { saveNotificationsEnabled(next); setOn(next); }} />
       </SettingRow>
       <SettingRow title="Sound"><Switch label="Sound" on={sound} onChange={(next) => { saveSoundsEnabled(next); setSound(next); }} /></SettingRow>
       <SettingRow title="Phone, through ntfy" note={sent ?? "Sends the chat's name and nothing from inside it. Anyone who knows the topic can read it, so pick a hard one."}>

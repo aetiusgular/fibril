@@ -1688,8 +1688,8 @@ function ChangeRow({
         </div>
         {counted ? (
           <span className="flex shrink-0 gap-2 pl-1 font-mono text-[12px] tabular-nums">
-            {file.additions > 0 ? <span className="text-cs-ok">+{file.additions}</span> : null}
-            {file.deletions > 0 ? <span className="text-cs-bad">-{file.deletions}</span> : null}
+            {file.additions > 0 ? <span className="text-cs-add">+{file.additions}</span> : null}
+            {file.deletions > 0 ? <span className="text-cs-del">-{file.deletions}</span> : null}
           </span>
         ) : <span
           className={`w-3.5 shrink-0 text-right font-mono text-[11px] font-semibold ${statusColor(file.status)}`}

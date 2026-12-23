@@ -1,4 +1,5 @@
 import { useCallback, useSyncExternalStore } from "react";
+import { machineTrouble } from "../../connections/model/machineTrouble";
 import { gitBranches, subscribeGitChanged, type GitBranches } from "../../../platform/tauri/fs";
 
 export type ProjectBranchesState = {
@@ -77,8 +78,10 @@ async function load(entry: Entry, force = false) {
   entry.inFlight = true;
   try {
     publish(entry, await gitBranches(entry.cwd));
-  } catch {
-    publish(entry, null);
+  } catch (reason) {
+    // A machine that gives no answer still has the branches it had.
+    const away = entry.cwd.startsWith("remote://") && machineTrouble(reason).kind !== "other";
+    publish(entry, away ? entry.state.branches : null);
   } finally {
     entry.inFlight = false;
   }

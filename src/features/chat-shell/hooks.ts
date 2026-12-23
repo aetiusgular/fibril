@@ -6,6 +6,8 @@ import { gitBranches } from "../../platform/tauri/fs";
 import { isLocalProject, loadPinnedProjects, loadProjectRailOrder, subscribeProjectPathsChanged, type RecentProject } from "../projects/model/recents";
 import { projectKey } from "../../shared/lib/paths";
 import { useProjectTabLook } from "../workspace/ui/ProjectTabStub";
+import { machineIsGone, useRemoteMachines } from "../connections/model/connections";
+import { REMOTE_PROJECTS_CHANGED, remoteProjectFor } from "../connections/model/remoteProjects";
 import { isChatHome } from "./model/chatHome";
 import { projectMark, useChatTokens } from "./model/chatLayout";
 import { newDeck, parseDeck, syncDeck, type Deck } from "./model/deck";
@@ -85,15 +87,33 @@ export function useShellProjects(recents: readonly RecentProject[]) {
     return [...open].sort((a, b) => Number(pinned.has(projectKey(b))) - Number(pinned.has(projectKey(a))) || (rank.get(projectKey(a)) ?? 1e6) - (rank.get(projectKey(b)) ?? 1e6));
   }, [recents, order]);
   const repos = useRepos(paths);
+  // Machines say what is a repository along with their chats.
+  const [machines, setMachines] = useState(0);
+  useEffect(() => {
+    const changed = () => setMachines((count) => count + 1);
+    window.addEventListener(REMOTE_PROJECTS_CHANGED, changed);
+    return () => window.removeEventListener(REMOTE_PROJECTS_CHANGED, changed);
+  }, []);
   const projectOf = useCallback(
     (path: string): ShellProject | null => {
       if (!path || path === "~" || isChatHome(path)) return null;
       const { key, name, color, logoPath } = look(path);
-      return { path, key, name, color: projectMark(color, tokens), repo: repos.has(key), logo: logoPath };
+      const there = remoteProjectFor(path);
+      return {
+        path, key, name, color: projectMark(color, tokens), logo: logoPath,
+        repo: there ? !!there.repo : repos.has(key),
+        ...(there ? { machine: there.environmentId } : {}),
+      };
     },
-    [look, tokens, repos],
+    [look, tokens, repos, machines],
   );
-  const projects = useMemo(() => paths.flatMap((path) => projectOf(path) ?? []), [paths, projectOf]);
+  // The projects of a machine that was removed come back with it.
+  const { machines: known } = useRemoteMachines();
+  const projects = useMemo(
+    () => paths.flatMap((path) => projectOf(path) ?? []).filter(({ machine }) => !machine || !machineIsGone(machine)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [paths, projectOf, known],
+  );
   return { projects, projectOf };
 }
 

@@ -27,6 +27,7 @@ mod edit_adapter_commands;
 mod emulator;
 mod env_store;
 mod external_editor;
+mod files_window;
 mod frame_prelude;
 mod fs;
 mod git_guard;
@@ -63,6 +64,7 @@ mod provider_session_transfer;
 mod pty;
 #[cfg(target_os = "macos")]
 mod quick_composer;
+mod quiet_plugin;
 mod rate_limits;
 mod reminders;
 mod remote;
@@ -344,6 +346,10 @@ pub fn run() {
     }
     #[cfg(target_os = "macos")]
     macos::register_spellcheck_default();
+    // Wayland lets no app place its own windows, and a page in a browser tab
+    // is one. Nearly every Wayland desktop runs X11 apps as well.
+    #[cfg(target_os = "linux")]
+    gtk::gdk::set_allowed_backends("x11,wayland,*");
     #[cfg(windows)]
     windows::initialize().expect("Failed to initialize Windows process safety");
     let builder = tauri::Builder::default();
@@ -357,8 +363,8 @@ pub fn run() {
     let app = builder
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_dialog::init())
+        .plugin(quiet_plugin::opener())
+        .plugin(quiet_plugin::dialog())
         .plugin(
             tauri_plugin_window_state::Builder::default()
                 .with_filter(window::is_workspace_window)
@@ -444,6 +450,9 @@ pub fn run() {
             remote::remote_machines,
             remote::remote_connect,
             remote::remote_disconnect,
+            remote::remote_rename,
+            remote::remote_program,
+            remote_ssh::remote_ssh_hosts,
             remote::remote_request,
             remote::remote_ssh_begin,
             remote::remote_ssh_reconnect,
@@ -491,6 +500,12 @@ pub fn run() {
             fs::resolve_project_location,
             fs::open_path_with_default_app,
             fs::list_dir,
+            files_window::browse_folder,
+            files_window::file_entries,
+            files_window::file_head,
+            files_window::file_places,
+            files_window::find_names,
+            files_window::trash_paths,
             fs::list_project_files,
             fs::git_diff_stats,
             fs::git_diff_index,
@@ -518,6 +533,7 @@ pub fn run() {
             fs::git_pr_create,
             fs::git_github_status,
             fs::git_github_repo,
+            fs::git_origin,
             fs::git_github_repositories,
             fs::git_github_work_item,
             fs::git_github_work_items,
@@ -680,6 +696,7 @@ pub fn run() {
             browser_tab::browser_tab_place,
             browser_tab::browser_tab_go,
             browser_tab::browser_tab_close,
+            browser_tab::browser_tab_answer,
             browser_tab::browser_tab_picture,
             artifact_versions::artifact_version_keep,
             artifact_versions::artifact_versions,
@@ -734,6 +751,7 @@ pub fn run() {
             set_window_background_blur,
             set_dock_badge,
             set_trackpad_zoom_enabled,
+            menu::files_window_open,
             #[cfg(target_os = "macos")]
             menu::keybindings_set_overrides,
             #[cfg(target_os = "macos")]

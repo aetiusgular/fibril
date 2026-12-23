@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { getHarnessAvailabilitySnapshot, subscribeHarnessAvailability } from "../../../integrations/harness/core/availabilityState";
 import { Popover } from "../../../shared/ui/Popover";
+import { keybindingPressed } from "../../settings/model/settings";
 import { isProviderHidden } from "../../sessions/model/projectProviders";
 import {
   getModelSnapshot, getPickerVisibilitySnapshot, isPickerProviderVisible, modelEffortLabel, modelEffortSetting, modelLabelFor, subscribeModels, subscribePickerVisibility,
@@ -8,13 +9,15 @@ import {
 import { HARNESSES, HARNESS_TITLE, type HarnessId } from "../../sessions/model/session";
 import { HarnessIcon } from "../../sessions/ui/HarnessIcon";
 import { useModelSource } from "../../sessions/ui/modelSource";
-import { isYours, modelPlace, PLACE_LABEL } from "../model/modelPlace";
+import { isYours, modelPlace, PLACE_LABEL, type ModelPlace } from "../model/modelPlace";
 import { ShellIcon } from "./ShellIcon";
 import { useShell } from "./ShellContext";
 
 /** The chat box's harness and model, and the two-column menu that changes them. */
-export function HarnessMenu({ harness, model, values, project, allowed, disabled, onChange, onSettings, onClose }: {
+export function HarnessMenu({ harness, model, values, project, allowed, disabled, hotkeys = false, onChange, onSettings, onClose }: {
   harness: HarnessId; model: string; values?: Record<string, string>; project?: string; allowed?: readonly HarnessId[]; disabled?: boolean;
+  /** This box's pane is the one the keyboard belongs to. */
+  hotkeys?: boolean;
   onChange: (harness: HarnessId, model: string) => void; onSettings: (values: Record<string, string>) => void; onClose: () => void;
 }) {
   const source = useModelSource();
@@ -30,6 +33,7 @@ export function HarnessMenu({ harness, model, values, project, allowed, disabled
   const typed = useRef({ text: "", at: 0 });
   const current = source.resolve(harness, model);
   const place = modelPlace(current);
+  const placeText = (where: ModelPlace) => (where === "local" && source.machine ? `On ${source.machine}` : PLACE_LABEL[where]);
   const effort = modelEffortLabel(current, values);
   const name = modelLabelFor(current, model).replace(/^Claude /, "");
   useEffect(() => {
@@ -47,6 +51,12 @@ export function HarnessMenu({ harness, model, values, project, allowed, disabled
   // Your own machines first; a sort keeps the rest as it was.
   const all = [...source.modelsFor(shown)].sort((a, b) => Number(isYours(modelPlace(b))) - Number(isYours(modelPlace(a))));
   const models = query.trim() ? all.filter((item) => `${item.name} ${item.provider?.name ?? ""}`.toLowerCase().includes(query.trim().toLowerCase())) : all;
+  // A long list opens at the model in use.
+  const list = useRef<HTMLDivElement>(null);
+  const filled = all.length > 0;
+  useEffect(() => {
+    if (open && filled) list.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: "center" });
+  }, [open, shown, filled]);
   const chosen = shown === harness ? current : undefined;
   const effortSetting = chosen ? modelEffortSetting(chosen) : undefined;
   const effortValue = effortSetting ? (values?.[effortSetting.id] ?? effortSetting.value) : undefined;
@@ -54,6 +64,34 @@ export function HarnessMenu({ harness, model, values, project, allowed, disabled
     setOpen(false);
     onClose();
   };
+  const toggle = useRef(() => undefined as void);
+  toggle.current = () => (open ? close() : setOpen(true));
+  useEffect(() => {
+    if (!hotkeys || disabled) return;
+    let last = -Infinity;
+    const press = () => {
+      // On a Mac the menu bar and the page can both report the same press.
+      const now = performance.now();
+      if (now - last < 80) return;
+      last = now;
+      toggle.current();
+    };
+    const inTerminal = (target: EventTarget | null) => target instanceof Element && !!target.closest(".fibril-terminal");
+    const onKey = (event: KeyboardEvent) => {
+      const usual = (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && (event.key === "." || event.code === "Period");
+      if (event.isComposing || !keybindingPressed("App: Switch Model", event, usual) || inTerminal(event.target)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      press();
+    };
+    const onMenu = () => void (inTerminal(document.activeElement) || press());
+    window.addEventListener("keydown", onKey, true);
+    window.addEventListener("open_model_picker", onMenu);
+    return () => {
+      window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("open_model_picker", onMenu);
+    };
+  }, [hotkeys, disabled]);
   const move = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     const column = (event.target as HTMLElement).closest<HTMLElement>("[data-menu-column]");
     const items = [...(column?.querySelectorAll<HTMLElement>("button:not(:disabled)") ?? [])];
@@ -78,7 +116,7 @@ export function HarnessMenu({ harness, model, values, project, allowed, disabled
       <button
         ref={button} type="button" data-harness-menu disabled={disabled} aria-haspopup="dialog" aria-expanded={open}
         aria-label={`Harness and model: ${[HARNESS_TITLE[harness], name, effort].filter(Boolean).join(", ")}`}
-        title={[HARNESS_TITLE[harness], name, effort, PLACE_LABEL[place]].filter(Boolean).join(", ")}
+        title={[HARNESS_TITLE[harness], name, effort, placeText(place)].filter(Boolean).join(", ")}
         onMouseDown={(event) => event.preventDefault()}
         onClick={() => setOpen(!open)}
         className="flex h-7 min-w-0 cursor-default items-center gap-1.5 rounded-[7px] bg-cs-selected px-2.5 text-[13px] text-cs-muted outline-none hover:brightness-110 focus-visible:ring-1 focus-visible:ring-cs-local"
@@ -110,13 +148,13 @@ export function HarnessMenu({ harness, model, values, project, allowed, disabled
                   );
                 })}
               </div>
-              <button
+              {source.machine ? null : <button
                 type="button" onClick={() => { close(); shell?.addHarness(); }}
                 className="mt-1 flex h-9 shrink-0 cursor-default items-center gap-2.5 border-t border-cs-line px-2.5 text-left text-[13px] text-cs-muted outline-none hover:text-cs-text focus-visible:text-cs-local"
               >
                 <ShellIcon name="plus" size={14} />
                 Add through ACP
-              </button>
+              </button>}
             </div>
             <div data-menu-column="models" className="flex min-w-0 flex-1 flex-col p-1.5">
               <div className="flex h-8 shrink-0 items-center gap-2 px-2.5 text-xs text-cs-muted">
@@ -125,7 +163,7 @@ export function HarnessMenu({ harness, model, values, project, allowed, disabled
                   <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Find a model" aria-label="Find a model" className="w-36 bg-transparent text-right text-xs text-cs-text outline-none placeholder:text-cs-faint" />
                 ) : null}
               </div>
-              <div className="cs-scroll min-h-0 flex-1 overflow-y-auto">
+              <div ref={list} className="cs-scroll min-h-0 flex-1 overflow-y-auto">
                 {source.available(shown) || !source.probed() ? (
                   models.map((item) => {
                     const on = shown === harness && item.id === current.id;
@@ -137,7 +175,7 @@ export function HarnessMenu({ harness, model, values, project, allowed, disabled
                       >
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-[13px] leading-[18px]">{item.name.replace(/^Claude /, "")}</span>
-                          <span className="block truncate text-[13px] leading-[18px] text-cs-muted">{[PLACE_LABEL[modelPlace(item)] || (item.harness === "codex" ? "Through your Codex settings" : ""), item.provider?.name].filter(Boolean).join(", ")}</span>
+                          <span className="block truncate text-[13px] leading-[18px] text-cs-muted">{[placeText(modelPlace(item)) || (item.harness === "codex" ? "Through your Codex settings" : ""), item.provider?.name].filter(Boolean).join(", ")}</span>
                         </span>
                         {on ? <ShellIcon name="check" size={15} /> : null}
                       </button>
@@ -145,8 +183,8 @@ export function HarnessMenu({ harness, model, values, project, allowed, disabled
                   })
                 ) : (
                   <div className="px-2.5 py-2 text-[13px] leading-[19px] text-cs-muted">
-                    {HARNESS_TITLE[shown]} isn't installed on this computer.
-                    <button type="button" onClick={() => { close(); shell?.addHarness(); }} className="mt-2 block h-7 cursor-default rounded-md bg-cs-selected px-3 font-medium text-cs-text">How to install it</button>
+                    {HARNESS_TITLE[shown]} isn't installed on {source.machine ?? "this computer"}.
+                    {source.machine ? null : <button type="button" onClick={() => { close(); shell?.addHarness(); }} className="mt-2 block h-7 cursor-default rounded-md bg-cs-selected px-3 font-medium text-cs-text">How to install it</button>}
                   </div>
                 )}
                 {source.available(shown) && models.length === 0 ? <p className="px-2.5 py-2 text-[13px] text-cs-muted">{query ? "No model matches." : "Asking it for its models…"}</p> : null}

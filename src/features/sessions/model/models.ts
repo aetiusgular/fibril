@@ -247,6 +247,7 @@ const HIDDEN_PICKER_PROVIDERS_KEY = "fibril.hiddenPickerProviders";
 const LAST_MODEL_KEY = "fibril.lastModel";
 const LAST_MODEL_SETTINGS_KEY = "fibril.lastModelSettings";
 const DEFAULT_MODELS_KEY = "fibril.defaultModels";
+const PICKED_MODELS_KEY = "fibril.pickedModels";
 const RECENT_MODELS_KEY = "fibril.recentModels";
 const RECENT_MODEL_LIMIT = 6;
 const LAST_CATALOGS_KEY = "fibril.lastCatalogs";
@@ -906,8 +907,12 @@ export function stepModelPickerTab(
 }
 
 export function loadDefaultModels(): Partial<Record<HarnessId, string>> {
+  return loadModelMap(DEFAULT_MODELS_KEY);
+}
+
+function loadModelMap(key: string): Partial<Record<HarnessId, string>> {
   try {
-    const raw = localStorage.getItem(DEFAULT_MODELS_KEY);
+    const raw = localStorage.getItem(key);
     if (!raw) return {};
     const parsed: unknown = JSON.parse(raw);
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
@@ -926,18 +931,40 @@ export function loadDefaultModels(): Partial<Record<HarnessId, string>> {
 }
 
 export function saveDefaultModel(harness: HarnessId, model: string) {
-  const next = { ...loadDefaultModels(), [harness]: model };
+  saveModelMap(DEFAULT_MODELS_KEY, harness, model);
+}
+
+function saveModelMap(key: string, harness: HarnessId, model: string) {
+  const next = { ...loadModelMap(key), [harness]: model };
   try {
-    localStorage.setItem(DEFAULT_MODELS_KEY, JSON.stringify(next));
+    localStorage.setItem(key, JSON.stringify(next));
   } catch {
     // private mode / quota
   }
 }
 
-/** User-picked model for a provider, else the catalog default. */
+/** The model picked by hand in a chat: new chats with its harness go on with it. */
+export function savePickedModel(harness: HarnessId, model: string) {
+  saveModelMap(PICKED_MODELS_KEY, harness, model);
+}
+
+/** The last pick, unless the harness has listed its models and it is not among them. */
+function pickedModelId(harness: HarnessId): string | undefined {
+  const picked = loadModelMap(PICKED_MODELS_KEY)[harness];
+  if (!picked || (hasLiveCatalog(harness) && !findModel(picked))) return undefined;
+  return picked;
+}
+
+/**
+ * The model new chats with this harness start with: the one set in Settings,
+ * else (in the chat layout) the one picked last in a chat, else the harness's
+ * own default.
+ */
 export function preferredModelId(harness: HarnessId): string {
   const saved = loadDefaultModels()[harness];
   if (saved) return saved;
+  const picked = loadChatLayout() ? pickedModelId(harness) : undefined;
+  if (picked) return picked;
   const last = loadLastModelChoice();
   if (last?.harness === harness) return last.model;
   return defaultModelId(harness);
@@ -1003,6 +1030,11 @@ export function loadLastModelChoice(): LastModelChoice | null {
 
 export function saveLastModelChoice(harness: HarnessId, model: string) {
   saveDefaultModel(harness, model);
+  saveDefaultHarness(harness, model);
+}
+
+/** Makes a harness the one for new chats, and leaves its model to be picked. */
+export function saveDefaultHarness(harness: HarnessId, model: string) {
   try {
     localStorage.setItem(LAST_MODEL_KEY, JSON.stringify({ harness, model }));
   } catch {

@@ -13,11 +13,29 @@
   --color-cs-ok: #4cb782;
   --color-cs-bad: #e5635b;
   --color-cs-local: #6e9bf0;
+  /* Added and removed lines. Settings, Appearance, Diff colors can change them. */
+  --color-cs-add: var(--color-cs-ok);
+  --color-cs-del: var(--color-cs-bad);
+}
+
+html.layout-chat {
+  --cs-add-ink: color-mix(in srgb, var(--color-cs-add) 70%, var(--color-cs-text));
+  --cs-add-wash: color-mix(in srgb, var(--color-cs-add) 15%, transparent);
+  --cs-del-ink: color-mix(in srgb, var(--color-cs-del) 70%, var(--color-cs-text));
+  --cs-del-wash: color-mix(in srgb, var(--color-cs-del) 20%, transparent);
+}
+html.layout-chat.diff-palette-colorblind,
+html.layout-chat.diff-palette-high-contrast {
+  --color-cs-add: var(--color-diff-add-fg);
+  --color-cs-del: var(--color-diff-del-fg);
+  --cs-add-ink: var(--color-diff-add-fg);
+  --cs-add-wash: var(--color-diff-add-bg);
+  --cs-del-ink: var(--color-diff-del-fg);
+  --cs-del-wash: var(--color-diff-del-bg);
 }
 
 /* The rest of the app reads the same palette through its own names. */
 html.layout-chat.layout-inset.layout-inset.layout-inset {
-  --cs-alpha: 1;
   --inset-surface: var(--color-cs-side);
   --inset-panel: var(--color-cs-canvas);
   --inset-wash: transparent;
@@ -25,21 +43,47 @@ html.layout-chat.layout-inset.layout-inset.layout-inset {
   --color-stroke: var(--color-cs-line);
   --color-content: var(--color-cs-text);
   --color-background-base: var(--color-cs-raised);
-  --color-cs-side-glass: color-mix(in srgb, var(--color-cs-side) calc(var(--cs-alpha) * 100%), transparent);
+  --color-cs-side-glass: var(--color-cs-side);
 }
-html.layout-chat.layout-inset.layout-inset.has-native-glass:not(.theme-light) {
-  --cs-alpha: var(--sidebar-opacity, 1);
-  --inset-panel: color-mix(in srgb, var(--color-cs-canvas) calc(var(--cs-alpha) * 100%), transparent);
+html.layout-chat {
+  /* For what covers something else inside the window. */
+  --cs-solid-side: var(--color-cs-side);
+  --cs-solid-raised: var(--color-cs-raised);
+  --cs-own-muted: var(--color-cs-muted);
+  --cs-own-faint: var(--color-cs-faint);
 }
 html.layout-chat .cs-window { background: var(--color-cs-canvas); }
+html.layout-chat .cs-canvas { background: var(--inset-panel); }
+.cs-well { background: var(--cs-well, var(--color-cs-canvas)); }
+/* One tint over the whole window, so every part lets the desktop through alike.
+   A Mac tints the window itself; elsewhere the page does. Boxes, rows and lines
+   on it are light washes over that tint, and quiet text comes nearer to white
+   the more shows through. Menus and pop-outs sit outside the window's root and
+   stay solid. `nativeWindowOpacity` works out the same share. */
+html.layout-chat.has-native-glass:not(.theme-light) .cs-window {
+  --cs-through: calc(1 - var(--sidebar-opacity, 1));
+  --cs-under: transparent;
+  --cs-well: color-mix(in srgb, #000 24%, transparent);
+  --inset-panel: transparent;
+  --inset-surface: transparent;
+  --color-cs-side: color-mix(in srgb, var(--color-cs-text) 3%, transparent);
+  --color-cs-side-glass: var(--color-cs-side);
+  --color-cs-raised: color-mix(in srgb, var(--color-cs-text) 7%, transparent);
+  --color-cs-selected: color-mix(in srgb, var(--color-cs-text) 12%, transparent);
+  --color-cs-line: color-mix(in srgb, var(--color-cs-text) 13%, transparent);
+  --color-stroke: var(--color-cs-line);
+  --inset-stroke: var(--color-cs-line);
+  --color-cs-muted: color-mix(in srgb, var(--color-cs-text) calc(var(--cs-through) * 75%), var(--cs-own-muted));
+  --color-cs-faint: color-mix(in srgb, var(--color-cs-text) calc(var(--cs-through) * 65%), var(--cs-own-faint));
+  background: color-mix(in srgb, var(--color-cs-canvas) calc((1 - 0.6 * var(--cs-through) * var(--cs-through)) * 100%), transparent);
+}
+html.layout-chat.has-native-glass.has-native-glass-tint:not(.theme-light) .cs-window { background: transparent; }
 /* On the body, so menus and windows outside the app's root match. */
 html.layout-chat {
   --font-sans: "Inter Variable", Inter, system-ui, sans-serif;
   --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 html.layout-chat body { font-family: var(--font-sans); }
-html.layout-chat.has-native-glass:not(.theme-light) .cs-window { background: transparent; }
-html.layout-chat .cs-canvas { background: var(--inset-panel); }
 /* Commands, paths and changes show the characters that are there: no "===" drawn as one sign. */
 html.layout-chat .font-mono { font-variant-ligatures: none; }
 html.layout-chat.cs-no-project-colors .cs-project-mark { background: transparent !important; }
@@ -54,6 +98,10 @@ html.layout-chat.cs-no-project-colors { --cs-run-line: var(--color-cs-line); }
 @keyframes cs-breathe { 50% { opacity: 0.45; } }
 .cs-working-dot { animation: cs-breathe 1.8s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .cs-working-dot { animation: none; } }
+
+/* Opened work hangs off one plain line, like the steps inside it. */
+html.layout-chat .zen-fold-rail::before { bottom: 0; height: auto; background: var(--color-cs-line); }
+html.layout-chat .zen-fold-rail::after { display: none; }
 
 /* The chat box. */
 html.layout-chat { --cs-chat-width: 732px; }
@@ -70,8 +118,9 @@ html.layout-chat .cs-window .max-w-4xl { max-width: var(--cs-chat-width); }
 .cs-composer .composer-send, .cs-composer button[aria-label="Stop"] { width: 30px; height: 30px; border-radius: 8px; background: var(--color-cs-text); color: var(--color-cs-canvas); }
 .cs-composer .composer-send:disabled { background: color-mix(in srgb, var(--color-cs-selected) 70%, var(--color-cs-faint)); color: var(--color-cs-muted); opacity: 1; }
 
-/* A low pane keeps the box's field and buttons, and gives the rest to the chat. */
-[data-low] :is([data-place-bar], [data-suggested-prompts], [data-instructions-stale]) { display: none; }
+/* A low pane keeps the box's field and buttons, and gives the rest to the chat.
+   One that has not started still has its project and machine to choose. */
+[data-low] :is([data-place-bar]:not([data-start-screen] *), [data-suggested-prompts], [data-instructions-stale]) { display: none; }
 [data-low] .cs-composer .cs-field { padding-bottom: 6px; }
 
 /* The older panel's sections inside the Session tab, in its type and spacing. */
@@ -140,12 +189,15 @@ html.layout-chat.cs-text-large .agent-markdown, html.layout-chat.cs-text-large .
 .cs-rich [data-rich-image] img { max-width: 100%; border-radius: 8px; }
 .cs-rich .is-empty[data-placeholder]::before { content: attr(data-placeholder); float: left; height: 0; color: var(--color-cs-faint); pointer-events: none; }
 
+/* The app's own text cannot be marked, except what someone may want to copy. */
+.cs-selectable { -webkit-user-select: text; user-select: text; }
+
 /* Terminals. */
 html.layout-chat { --font-terminal: "JetBrainsMono NFM", "JetBrainsMono Nerd Font Mono", "JetBrainsMono NF", "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, "Symbols Nerd Font Mono", "Symbols Nerd Font", monospace; }
 html.layout-chat .fibril-terminal:not(.fibril-terminal--alt-screen) { padding: 11px 16px; }
 
 /* Menus lie over white pages too, so they are solid here. */
-html.layout-chat .popover-backdrop, html.layout-chat.layout-inset .modal-surface, html.layout-chat .bg-content\/5.backdrop-blur-xl, html.layout-chat .approval-toast { background: var(--color-cs-raised); }
+html.layout-chat .popover-backdrop, html.layout-chat.layout-inset .modal-surface, html.layout-chat :is(.bg-content\/5, .bg-content\/10).backdrop-blur-xl, html.layout-chat .approval-toast { background: var(--cs-solid-raised); }
 html.layout-chat.cs-system-mono { --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; --font-terminal: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 /* The window already names the page, and one switch looks the same on every page. */
 .cs-settings-body [data-settings-title] { display: none; }

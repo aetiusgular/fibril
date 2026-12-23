@@ -1,9 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import { createPortal } from "react-dom";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { ConnectionsSettings } from "../../connections/ui/ConnectionsSettings";
+import { MachinesSettings } from "../../connections/ui/MachinesSettings";
 import { MobileSettings } from "../../mobile/ui/MobileSettings";
-import { useChatLayout } from "../../chat-shell/model/chatLayout";
+import { loadChatLayout, useChatLayout } from "../../chat-shell/model/chatLayout";
 import { ask } from "@tauri-apps/plugin-dialog";
 import {
   ArrowDownCircle,
@@ -215,7 +215,6 @@ import {
 } from "../../../integrations/harness/core/registry";
 import { loginHarness } from "../../../integrations/harness/core/auth";
 import {
-  defaultModelId,
   firstEnabledHarness,
   getModelSnapshot,
   hasLiveCatalog,
@@ -223,6 +222,7 @@ import {
   loadHiddenPickerProviders,
   loadLastModelChoice,
   modelsFor,
+  preferredModelId,
   resolveModel,
   saveDefaultModel,
   saveLastModelChoice,
@@ -691,7 +691,7 @@ export function SettingsView({
               ) : null}
               {section === "connections" ? (
                 <div className="flex flex-col gap-10">
-                  <ConnectionsSettings />
+                  <MachinesSettings />
                   {/* There is no phone app that could answer it yet. */}
                   {chat ? null : <MobileSettings />}
                 </div>
@@ -3080,7 +3080,8 @@ function KeybindingsPage() {
     [],
   );
   const rows = useMemo(
-    () => filterKeybindings(currentKeybindings(), query),
+    // The chat layout has no Monos.
+    () => filterKeybindings(currentKeybindings().filter((row) => !loadChatLayout() || row.command !== "App: Toggle Mono"), query),
     [query, overrides],
   );
 
@@ -3522,7 +3523,8 @@ function ProvidersPage({
   );
   void providersRevision;
   const [choice, setChoice] = useState(loadLastModelChoice);
-  const [defaultModels, setDefaultModels] = useState(loadDefaultModels);
+  // What is saved is read again by `preferredModelId` when this changes.
+  const [, setDefaultModels] = useState(loadDefaultModels);
   const [claudeHooks, setClaudeHooks] = useState(loadClaudeHooks);
   const [idleAgentLimit, setIdleAgentLimit] =
     useState<IdleAgentLimit>(loadIdleAgentLimit);
@@ -3666,14 +3668,8 @@ function ProvidersPage({
               (projectSettings.defaultHarness === harness
                 ? projectSettings.defaultModel
                 : undefined) ??
-              defaultModels[harness] ??
-              (choice?.harness === harness
-                ? choice.model
-                : defaultModelId(harness)))
-            : (defaultModels[harness] ??
-              (choice?.harness === harness
-                ? choice.model
-                : defaultModelId(harness)));
+              preferredModelId(harness))
+            : preferredModelId(harness);
           const isDefault = project
             ? effectiveDefaultHarness === harness
             : choice?.harness === harness;

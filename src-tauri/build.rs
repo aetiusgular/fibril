@@ -12,7 +12,32 @@ fn main() {
         println!("cargo::rustc-link-arg-cdylib=-Wl,--exclude-libs=ALL,--exclude-all-symbols");
     }
     export_identity();
+    embed_host();
     tauri_build::build()
+}
+
+/// Puts the program for other machines (`npm run host:build`) into the app.
+/// Without it the app builds all the same, and says so when a machine is added.
+fn embed_host() {
+    let archive = std::path::Path::new("../build/host/fibril-host.tar.gz");
+    println!("cargo:rerun-if-changed={}", archive.display());
+    let packed = std::fs::read(archive).unwrap_or_default();
+    let program = std::fs::read_to_string("../build/host/program.json")
+        .ok()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+        .and_then(|value| Some(value.get("program")?.as_str()?.to_string()))
+        .unwrap_or_default();
+    let out = std::env::var("OUT_DIR").expect("cargo sets OUT_DIR");
+    std::fs::write(
+        std::path::Path::new(&out).join("fibril-host.tar.gz"),
+        if program.is_empty() {
+            Vec::new()
+        } else {
+            packed
+        },
+    )
+    .expect("write the host program");
+    println!("cargo:rustc-env=FIBRIL_HOST_PROGRAM={program}");
 }
 
 /// The identifier and name `tauri dev --config src-tauri/tauri.dev.conf.json`

@@ -1,13 +1,14 @@
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { copyText } from "../../../platform/tauri/clipboard";
 import { LAYER } from "../../../shared/lib/layers";
 import { ExplorerMenu } from "../../files/ui/ExplorerMenu";
-import { pageName, pageSaid, setPage, usePage, type PageWord } from "../model/pageTabs";
-import { typedUrl } from "./NewTabMenu";
+import { SEARCHES, searchUrl, typedAddress } from "../model/address";
+import { askPage, leaveProblem, pageName, pageOf, pageSaid, problemWords, setPage, stopPage, usePage, type PageDialog, type PageWord } from "../model/pageTabs";
+import { useShellSettings } from "../model/shellSettings";
 import { HeadButton } from "./ChatSidebar";
 import { Markup } from "./PictureViewer";
 import { ShellIcon } from "./ShellIcon";
@@ -19,6 +20,8 @@ const closing = new Map<string, number>();
 /** Tabs whose page has been opened and not closed again. */
 const openPages = new Set<string>();
 
+/** How long the page before stays on show while a site does not answer. */
+const PATIENCE = 5_000;
 /** How far a pane's divider reaches over its edge. That is not something lying over the page. */
 const EDGE = 8;
 /** True when nothing of the app lies over the space the page would cover. */
@@ -41,6 +44,44 @@ function clear(space: HTMLElement): boolean {
   });
 }
 
+/** Stands where the page would be. */
+function Notice({ title, note, wrong, children }: { title: string; note: string; wrong?: boolean; children: ReactNode }) {
+  return (
+    <div className="grid h-full place-items-center overflow-auto p-6">
+      <div role={wrong ? "alert" : "status"} className="w-full max-w-sm text-center text-[13px] leading-5 text-cs-muted">
+        <p className="cs-selectable break-words text-[15px] font-medium text-cs-text">{title}</p>
+        {note ? <p className="cs-selectable mt-1 break-words">{note}</p> : null}
+        <div className="mt-4 flex flex-wrap justify-center gap-2">{children}</div>
+      </div>
+    </div>
+  );
+}
+const FIRST = "h-8 max-w-full cursor-default truncate rounded-lg bg-cs-selected px-3.5 font-medium text-cs-text outline-none hover:bg-cs-line focus-visible:ring-2 focus-visible:ring-cs-local";
+const OTHER = "h-8 max-w-full cursor-default truncate rounded-lg border border-cs-line px-3.5 text-cs-text outline-none hover:bg-cs-selected/55 focus-visible:ring-2 focus-visible:ring-cs-local";
+
+/** A page's own question. The page stands still until it has the answer. */
+function PageAsks({ dialog, onAnswer }: { dialog: PageDialog; onAnswer: (yes: boolean, text: string) => void }) {
+  const [text, setText] = useState(dialog.preset);
+  const asks = dialog.kind !== "alert";
+  return (
+    <form
+      role="alertdialog" aria-label={`${dialog.host || "This page"} says`} className="grid h-full place-items-center overflow-auto p-6"
+      onSubmit={(event) => { event.preventDefault(); onAnswer(true, dialog.kind === "prompt" ? text : ""); }}
+      onKeyDown={(event) => { if (event.key !== "Escape") return; event.preventDefault(); event.stopPropagation(); onAnswer(!asks, ""); }}
+    >
+      <div className="w-full max-w-sm rounded-xl border border-cs-line bg-cs-side p-4 text-[13px] leading-5 text-cs-text">
+        <p className="truncate font-medium">{dialog.host || "This page"} says</p>
+        {dialog.text ? <p className="cs-selectable cs-scroll mt-1.5 max-h-60 overflow-y-auto whitespace-pre-wrap break-words text-cs-muted">{dialog.text}</p> : null}
+        {dialog.kind === "prompt" ? <input autoFocus aria-label="Answer" value={text} onChange={(event) => setText(event.target.value)} className="mt-3 h-8 w-full rounded-lg border border-cs-line bg-cs-canvas px-3 outline-none focus:border-cs-local" /> : null}
+        <div className="mt-4 flex justify-end gap-2">
+          {asks ? <button type="button" onClick={() => onAnswer(false, "")} className={OTHER}>Cancel</button> : null}
+          <button autoFocus={dialog.kind !== "prompt"} className={FIRST}>OK</button>
+        </div>
+      </div>
+    </form>
+  );
+}
+
 /** A web page in a tab. The page is a window of its own that is kept exactly over the empty space here. */
 export function BrowserTab({ id, start, visible, focused }: { id: string; start: string; visible: boolean; focused: boolean }) {
   const page = usePage(id);
@@ -51,10 +92,15 @@ export function BrowserTab({ id, start, visible, focused }: { id: string; start:
   const space = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState<string | null>(null);
-  const [error, setError] = useState("");
+  const [late, setLate] = useState(false);
+  const { search } = useShellSettings();
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [picture, setPicture] = useState<{ url: string; mark: boolean } | null>(null);
-  const [note, setNote] = useState("");
+  /** What to say above the page, and the address of a file that only the person's own browser can save. */
+  const [said, setSaid] = useState({ note: "", file: "" });
+  const setNote = useCallback((note: string, file = "") => setSaid({ note, file }), []);
+  const { note, file } = said;
+  const { problem, shown, dialog } = page;
   const here = page.url || start;
   const url = useRef(here);
   url.current = here;
@@ -63,14 +109,14 @@ export function BrowserTab({ id, start, visible, focused }: { id: string; start:
   heard.current ??= (() => { let done = () => {}; const ready = new Promise<void>((next) => { done = next; }); return { ready, done }; })();
   /** The place last sent, so only a change is sent again. */
   const last = useRef("");
-  const go = useCallback((address: string) => {
-    setError("");
-    setPage(id, { loading: true });
+  /** The address over http, while the typed one is tried over https, or the other way round. */
+  const orElse = useRef("");
+  const go = useCallback((address: string, other = "") => {
+    orElse.current = other;
+    askPage(id, address);
     openPages.add(id);
     heard.current.ready.then(() => invoke("browser_tab_open", { id, url: address }))
-      // A place sent while the page was still being made went nowhere.
-      .then(() => { last.current = ""; })
-      .catch((reason) => { openPages.delete(id); setError(String(reason)); setPage(id, { loading: false }); });
+      .catch((reason) => { openPages.delete(id); pageSaid(id, { kind: "failed", value: address, why: { cause: "other", text: String(reason) } }); });
   }, [id]);
   // Open it once the tab has been looked at, and close it with the tab. A tab
   // that only moves to another pane is drawn anew a moment later.
@@ -79,7 +125,12 @@ export function BrowserTab({ id, start, visible, focused }: { id: string; start:
     closing.delete(id);
     return () => {
       void invoke("browser_tab_place", { id, place: null }).catch(() => undefined);
-      closing.set(id, window.setTimeout(() => { closing.delete(id); openPages.delete(id); void invoke("browser_tab_close", { id }).catch(() => undefined); }, 1_500));
+      closing.set(id, window.setTimeout(() => {
+        closing.delete(id);
+        openPages.delete(id);
+        if (pageOf(id).url) setPage(id, { shown: "", loading: false, asked: false, problem: null, dialog: null });
+        void invoke("browser_tab_close", { id }).catch(() => undefined);
+      }, 1_500));
     };
   }, [id]);
   useEffect(() => {
@@ -92,17 +143,33 @@ export function BrowserTab({ id, start, visible, focused }: { id: string; start:
     let gone = false;
     void getCurrentWebviewWindow().listen<Said>("browser-tab", ({ payload }) => {
       if (payload.id !== id) return;
-      if (payload.kind === "open") shell.current?.openPage(payload.value);
-      else if (payload.kind === "download") setNote("Downloads open in your own browser. Use More, Open in your browser.");
-      else pageSaid(id, payload);
+      if (payload.kind === "open") return void shell.current?.openPage(payload.value);
+      if (payload.kind === "download") {
+        if (!pageOf(id).shown) pageSaid(id, { kind: "failed", value: payload.value, why: { cause: "download", text: "" } });
+        // A file the page made itself has an address that means nothing elsewhere.
+        else if (/^https?:/i.test(payload.value)) setNote("Your own browser can save this file.", payload.value);
+        else setNote("This page made the file itself. To save it, open the page in your own browser, under More.");
+        return;
+      }
+      // Some servers know only one of http and https.
+      if (payload.kind === "failed" && orElse.current && ["refused", "lost", "other"].includes(payload.why.cause)) return go(orElse.current);
+      if (payload.kind === "loading" || payload.kind === "failed") orElse.current = "";
+      pageSaid(id, payload);
     }).then((off) => { if (gone) off(); else { stop = off; heard.current.done(); } }, () => heard.current.done());
     return () => { gone = true; stop?.(); };
-  }, [id]);
+  }, [id, go, setNote]);
+  useEffect(() => {
+    setLate(false);
+    if (!page.asked) return;
+    const timer = window.setTimeout(setLate, PATIENCE, true);
+    return () => window.clearTimeout(timer);
+  }, [page.asked, page.url]);
   useEffect(() => {
     if (!note) return;
-    const timer = window.setTimeout(() => setNote(""), 7_000);
+    // One with something to press stays a little longer.
+    const timer = window.setTimeout(setNote, file ? 20_000 : 7_000, "");
     return () => window.clearTimeout(timer);
-  }, [note]);
+  }, [note, file, setNote]);
 
   /** The page's picture, in its place while a menu or a notice of the app lies over it. */
   const [still, setStill] = useState("");
@@ -118,7 +185,8 @@ export function BrowserTab({ id, start, visible, focused }: { id: string; start:
       last.current = next;
       void invoke("browser_tab_place", { id, place }).catch(() => { last.current = ""; });
     };
-    if (!visible || picture || error || !here) { send(null); setStill(""); return; }
+    // A page that has not answered yet is a white sheet.
+    if (!visible || picture || late || problem || dialog || !shown) { send(null); setStill(""); return; }
     // The picture comes first: a hidden page has none to give. The menu does not wait long for it.
     const cover = async () => {
       const bytes = await Promise.race([
@@ -146,19 +214,28 @@ export function BrowserTab({ id, start, visible, focused }: { id: string; start:
     };
     tick();
     return () => { gone = true; cancelAnimationFrame(frame); };
-  }, [id, visible, picture, error, here]);
+  }, [id, visible, picture, late, problem, dialog, shown]);
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const text = (draft ?? "").trim();
     if (!text) return;
-    const address = typedUrl(text) ?? `https://duckduckgo.com/?q=${encodeURIComponent(text)}`;
+    const { url: address, orElse: other } = typedAddress(text) ?? { url: searchUrl(text, search) };
     setDraft(null);
     input.current?.blur();
-    setPage(id, { url: address, title: "" });
-    go(address);
+    go(address, other);
   };
-  const act = (action: string) => void (action === "stop" && setPage(id, { loading: false }), invoke("browser_tab_go", { id, action })).catch((reason) => setNote(String(reason)));
+  const act = (action: string) => void invoke("browser_tab_go", { id, action }).catch((reason) => setNote(String(reason)));
+  const halt = () => { stopPage(id); act("stop"); };
+  const answer = (yes: boolean, text: string) => {
+    setPage(id, { dialog: null });
+    void invoke("browser_tab_answer", { id, yes, text }).catch((reason) => setNote(String(reason)));
+  };
+  /** The notice covers a page that is still there. */
+  const behind = !!problem && !!shown && shown !== page.url;
+  const words = problem ? problemWords(problem) : null;
+  const waiting = late && !problem ? problemWords({ url: here, cause: "slow", text: "" }) : null;
+  const lookUp = (text: string) => <button type="button" onClick={() => go(searchUrl(text, search))} className={OTHER}>Search {SEARCHES[search].name} for {"\u201c"}{text}{"\u201d"}</button>;
   const annotate = async () => {
     try {
       const bytes = await invoke<ArrayBuffer>("browser_tab_picture", { id });
@@ -182,13 +259,13 @@ export function BrowserTab({ id, start, visible, focused }: { id: string; start:
   return (
     <div data-browser-tab={id} className="flex h-full min-h-0 flex-col bg-cs-side font-sans text-cs-text">
       <form onSubmit={submit} className="@container flex h-11 shrink-0 items-center gap-1 border-b border-cs-line pl-2.5 pr-2.5">
-        <HeadButton icon="back" label="Back" disabled={!page.back} onClick={() => act("back")} />
+        <HeadButton icon="back" label="Back" disabled={!page.back && !behind} onClick={() => (behind ? leaveProblem(id) : act("back"))} />
         <HeadButton icon="fwd" label="Forward" disabled={!page.forward} onClick={() => act("forward")} />
-        <HeadButton icon={page.loading ? "x" : "refresh"} label={page.loading ? "Stop" : "Reload"} disabled={!here} onClick={() => act(page.loading ? "stop" : "reload")} />
-        <label className="mx-1.5 flex h-[30px] min-w-0 flex-1 items-center gap-2.5 rounded-lg border border-cs-line bg-cs-canvas px-3 focus-within:border-cs-local">
+        <HeadButton icon={page.loading ? "x" : "refresh"} label={page.loading ? "Stop" : "Reload"} disabled={!here} onClick={() => (page.loading ? halt() : problem ? go(here) : act("reload"))} />
+        <label className="mx-1.5 flex h-[30px] min-w-0 flex-1 items-center gap-2.5 cs-well rounded-lg border border-cs-line px-3 focus-within:border-cs-local">
           <ShellIcon name="globe" size={13} className="text-cs-muted" />
           <input
-            ref={input} value={draft ?? here} aria-label="Address" placeholder="Type an address or search" spellCheck={false} autoComplete="off"
+            ref={input} value={draft ?? here} aria-label="Address" placeholder={`Search ${SEARCHES[search].name} or type an address`} spellCheck={false} autoComplete="off"
             onFocus={(event) => { setDraft(here); const target = event.currentTarget; requestAnimationFrame(() => target.select()); }}
             onChange={(event) => setDraft(event.target.value)} onBlur={() => setDraft(null)}
             onKeyDown={(event) => { if (event.key === "Escape") { setDraft(null); event.currentTarget.blur(); } }}
@@ -196,20 +273,36 @@ export function BrowserTab({ id, start, visible, focused }: { id: string; start:
           />
           {page.loading ? <span role="status" className="shrink-0 text-xs text-cs-faint">Loading</span> : null}
         </label>
-        <button type="button" disabled={!page.url || !!picture} onClick={() => void annotate()} className="flex h-[30px] shrink-0 cursor-default items-center gap-2 rounded-lg border border-cs-line px-3 text-[13px] outline-none enabled:hover:bg-cs-selected/55 focus-visible:border-cs-local disabled:opacity-50" aria-label="Annotate" title="Annotate this page"><ShellIcon name="pointer" size={13} /><span className="hidden @[640px]:inline">Annotate</span></button>
+        <button type="button" disabled={!shown || !!problem || !!dialog || late || !!picture} onClick={() => void annotate()} className="flex h-[30px] shrink-0 cursor-default items-center gap-2 rounded-lg border border-cs-line px-3 text-[13px] outline-none enabled:hover:bg-cs-selected/55 focus-visible:border-cs-local disabled:opacity-50" aria-label="Annotate" title="Annotate this page"><ShellIcon name="pointer" size={13} /><span className="hidden @[640px]:inline">Annotate</span></button>
         <HeadButton icon="more" label="More" onClick={(event) => { const box = event.currentTarget.getBoundingClientRect(); setMenu({ x: box.right - 210, y: box.bottom + 4 }); }} />
       </form>
-      {note ? <p role="status" className="shrink-0 border-b border-cs-line px-4 py-2 text-[13px] text-cs-muted">{note}</p> : null}
-      <div ref={space} data-page-space tabIndex={-1} onFocus={() => focused && act("focus")} className="min-h-0 flex-1 overflow-hidden bg-cs-canvas outline-none">
-        {error ? <div className="grid h-full place-items-center p-6"><div className="max-w-sm text-center text-[13px] leading-5 text-cs-muted"><p role="alert">{error}</p><button type="button" onClick={() => go(here)} className="mt-3 h-8 cursor-default rounded-lg bg-cs-selected px-3.5 font-medium text-cs-text">Try again</button></div></div>
-          : !here ? <div className="grid h-full place-items-center text-[13px] text-cs-faint">A page you open here keeps its own sign-ins. Nothing on it can reach your chats or files.</div>
+      {note ? (
+        <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-cs-line px-4 py-2 text-[13px] text-cs-muted">
+          <p role="status">{note}</p>
+          {file ? <button type="button" onClick={() => { void openUrl(file); setNote(""); }} className="h-7 shrink-0 cursor-default rounded-lg border border-cs-line px-3 text-cs-text outline-none hover:bg-cs-selected/55 focus-visible:ring-2 focus-visible:ring-cs-local">Open it there</button> : null}
+        </div>
+      ) : null}
+      <div ref={space} data-page-space tabIndex={-1} onFocus={() => focused && act("focus")} className="cs-canvas min-h-0 flex-1 overflow-hidden outline-none">
+        {dialog ? <PageAsks key={dialog.text} dialog={dialog} onAnswer={answer} /> : words ? (
+          <Notice wrong title={words.title} note={words.note}>
+            <button type="button" onClick={() => go(here)} className={FIRST}>Try again</button>
+            {words.search ? lookUp(words.search) : null}
+            {words.outside ? <button type="button" onClick={() => void openUrl(here)} className={OTHER}>Open in your browser</button> : null}
+          </Notice>
+        ) : waiting ? (
+          <Notice title={`Waiting for ${pageName(page)}`} note="It has not answered yet.">
+            <button type="button" onClick={halt} className={FIRST}>Stop waiting</button>
+            {waiting.search ? lookUp(waiting.search) : null}
+          </Notice>
+        )
+          : !here ? <div className="grid h-full place-items-center p-6 text-center text-[13px] leading-5 text-cs-faint">A page you open here keeps its own sign-ins. Nothing on it can reach your chats or files.</div>
           : still ? <img src={still} alt="" draggable={false} className="pointer-events-none block w-full" /> : null}
       </div>
       {menu ? (
         <ExplorerMenu
           x={menu.x} y={menu.y} width={210} ariaLabel="Page" onClose={() => setMenu(null)}
-          items={[{ kind: "item", id: "browser", label: "Open in your browser", disabled: !here }, { kind: "item", id: "copy", label: "Copy address", disabled: !here }, { kind: "sep" }, { kind: "item", id: "forget", label: "Sign out of every page here" }]}
-          onPick={(pick) => { setMenu(null); if (pick === "browser") void openUrl(here); else if (pick === "copy") void copyText(here); else { act("forget"); setNote("Cookies and sign-ins are gone. Reload to see it."); } }}
+          items={[{ kind: "item", id: "browser", label: "Open in your browser", disabled: !here }, { kind: "item", id: "copy", label: "Copy address", disabled: !here }, { kind: "sep" }, { kind: "item", id: "forget", label: "Sign out of every page here", disabled: !shown }]}
+          onPick={(pick) => { setMenu(null); if (pick === "browser") void openUrl(here); else if (pick === "copy") void copyText(here); else void invoke("browser_tab_go", { id, action: "forget" }).then(() => setNote("Cookies and sign-ins are gone. Reload to see it."), (reason) => setNote(String(reason))); }}
         />
       ) : null}
       {picture ? createPortal(

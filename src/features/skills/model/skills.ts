@@ -1,6 +1,7 @@
 import {
   createPath,
   homeDir,
+  invokeWorkspace,
   listSkills,
   readTextFile,
   writeTextFile,
@@ -8,7 +9,7 @@ import {
 } from "../../../platform/tauri/fs";
 import { invalidateProjectFiles } from "../../files/model/fileIndex";
 import { joinPath } from "../../../shared/lib/paths";
-import { isLocalProject, normalizeProjectPath } from "../../projects/model/recents";
+import { isLocalProject, isRemoteProjectPath, normalizeProjectPath } from "../../projects/model/recents";
 import { isMarkdownBlockquotePosition } from "../../sessions/model/quoteDraft";
 import type { HarnessId } from "../../sessions/model/session";
 import { getHarness } from "../../../integrations/harness/core/registry";
@@ -169,6 +170,7 @@ export function subscribeSkills(
   context: SkillCatalogContext,
   onSkills: (skills: Skill[]) => void,
 ): () => void {
+  if (isRemoteProjectPath(context.cwd)) return () => undefined;
   return (
     getHarness(context.harness)?.commands?.subscribe?.(context, (commands) => {
       const key = skillCatalogKey(context);
@@ -310,6 +312,12 @@ function startCatalogLoad(
 }
 
 async function loadCatalog(context: SkillCatalogContext): Promise<Skill[]> {
+  // An agent on another machine has the skills of that machine.
+  if (isRemoteProjectPath(context.cwd))
+    return invokeWorkspace<Skill[]>("list_agent_skills", {
+      cwd: context.cwd,
+      harness: context.harness,
+    });
   const provider = getHarness(context.harness)?.commands;
   if (provider) {
     const commands = await provider.discover(context);

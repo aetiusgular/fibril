@@ -394,10 +394,7 @@ mod tests {
             Some(allowed),
             Path::new("/Users/a/fibril/target/debug/fibril2")
         ));
-        assert!(!dev_peer_ok(
-            Some(Path::new("fibril")),
-            Path::new("fibril")
-        ));
+        assert!(!dev_peer_ok(Some(Path::new("fibril")), Path::new("fibril")));
         assert!(!dev_peer_ok(
             Some(allowed),
             Path::new("/Users/a//fibril/target/debug/fibril")

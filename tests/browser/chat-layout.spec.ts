@@ -321,7 +321,7 @@ test("a menu in the pane beside opens with one press", async ({ page }) => {
   await expect(page.locator("[data-deck]")).toBeVisible({ timeout: 30_000 });
   await page.keyboard.press("Meta+d");
   await expect(page.locator("[data-pane-strip]")).toHaveCount(2);
-  const access = page.getByRole("button", { name: "Supervised" });
+  const access = page.getByRole("button", { name: "Ask first" });
   await expect(access).toHaveCount(2);
   const active = () => page.evaluate(() => document.activeElement?.closest<HTMLElement>("[data-workspace-tab]")?.dataset.workspaceTab ?? null);
   const right = await active();

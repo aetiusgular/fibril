@@ -294,23 +294,29 @@ function peekInboxForRail(recents: RecentProject[], cwd: string) {
   });
 }
 
+/** `tight`: too many for the narrow list, so only the open one says its name. */
 function InboxSourceTab({
   source,
   selected,
+  tight,
   onSelect,
 }: {
   source: InboxSource;
   selected: boolean;
+  tight: boolean;
   onSelect: (source: InboxSource) => void;
 }) {
   const label = INBOX_SOURCE_LABELS[source];
+  const named = selected || !tight;
   return (
     <button
       type="button"
       role="tab"
       aria-selected={selected}
+      aria-label={named ? undefined : label}
+      title={named ? undefined : label}
       onClick={() => onSelect(source)}
-      className={`flex h-6 min-w-0 flex-1 items-center justify-center rounded-md px-2 text-[12px] leading-none ${
+      className={`flex h-6 ${tight && named ? "shrink-0" : "min-w-0 flex-1"} items-center justify-center rounded-md px-2 text-[12px] leading-none ${
         selected
           ? "bg-selection text-content"
           : "text-content/50 hover:bg-content/5 hover:text-content"
@@ -321,7 +327,7 @@ function InboxSourceTab({
           provider={source}
           className="block size-3.5 shrink-0"
         />
-        <span className="leading-none">{label}</span>
+        {named ? <span className="leading-none">{label}</span> : null}
       </span>
     </button>
   );
@@ -951,6 +957,7 @@ export function InboxView({
                 key={option}
                 source={option}
                 selected={source === option}
+                tight={visibleSources.length > 3}
                 onSelect={onSourceChange}
               />
             ))}
@@ -1357,7 +1364,7 @@ export function LinkedWorkItemPanel({
       onAnimationEnd={(event) => {
         if (event.animationName === "linked-panel-slide") setOpening(false);
       }}
-      className={`relative min-h-0 max-w-full shrink-0 flex-col text-content max-[950px]:absolute max-[950px]:inset-y-0 max-[950px]:right-0 max-[950px]:z-30 max-[950px]:shadow-2xl ${
+      className={`relative min-h-0 max-w-full shrink-0 flex-col text-content max-[950px]:absolute max-[950px]:inset-y-0 max-[950px]:right-0 max-[950px]:z-30 max-[950px]:bg-(--cs-solid-side) max-[950px]:shadow-2xl ${
         visible ? "flex" : "hidden"
       } ${opening ? "overflow-hidden" : ""}`}
     >

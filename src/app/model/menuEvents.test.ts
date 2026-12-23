@@ -35,9 +35,9 @@ describe("menu events for one window", () => {
   });
 
   it("keeps app-wide items on the global listener", async () => {
-    await listenMenu("open_settings", () => undefined);
-    expect(listened.global).toContain("open_settings");
-    expect(listened.window).not.toContain("open_settings");
+    await listenMenu("toggle_autosave", () => undefined);
+    expect(listened.global).toContain("toggle_autosave");
+    expect(listened.window).not.toContain("toggle_autosave");
   });
 
   it("covers every item menu.rs sends to the focused window", () => {
@@ -49,7 +49,11 @@ describe("menu events for one window", () => {
       menu,
     );
     expect(arm).not.toBeNull();
-    const ids = [...arm![1].matchAll(/"([a-z_]+)"/g)].map((match) => match[1]);
+    const ids = [
+      ...arm![1].matchAll(/"([a-z_]+)"/g),
+      ...menu.matchAll(/emit_to\(label, "([a-z_]+)"/g),
+    ].map((match) => match[1]);
+    expect(ids).toContain("new_folder");
     expect(ids).toContain("reload");
     expect([...WINDOW_MENU_EVENTS].sort()).toEqual([...ids].sort());
   });

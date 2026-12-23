@@ -8,6 +8,8 @@ import { defaultSessionChoice, sessionModelLabel } from "../../sessions/model/mo
 import { HARNESS_TITLE } from "../../sessions/model/session";
 import { readSchedule, scheduleLabel, whenLabel } from "../model/scheduleText";
 import { loadShellSettings } from "../model/shellSettings";
+import { parseRemotePath } from "../../connections/model/remoteProjects";
+import { machineName } from "../../connections/model/runsOn";
 import { ExplorerMenu } from "../../files/ui/ExplorerMenu";
 import { Filter } from "./AgentsPage";
 import { HeadButton, type ShellProject } from "./ChatSidebar";
@@ -23,7 +25,7 @@ const labelOf = (task: Automation) => {
 const RUN_TEXT: Record<AutomationRun["status"], string> = { pending: "Waiting to start", running: "Running now", succeeded: "Finished", failed: "Failed", skipped: "Skipped", cancelled: "Stopped" };
 
 /** What runs on a schedule and what the last runs came to, for one project or for all of them. */
-export function ProjectSchedule({ path: only, projects, projectOf, start, sayOf, onLaunch, onOpenChat, onEdit, onAddProject }: {
+export function ProjectSchedule({ path: only, projects: all, projectOf, start, sayOf, onLaunch, onOpenChat, onEdit, onAddProject }: {
   /** One project's page. Without it, every project's tasks are listed and you pick where a new one goes. */
   path?: string;
   projects: readonly ShellProject[];
@@ -38,7 +40,10 @@ export function ProjectSchedule({ path: only, projects, projectOf, start, sayOf,
   onAddProject?: () => void;
 }) {
   const [picked, setPicked] = useState(start);
-  const path = only ?? (projects.find((project) => project.path === picked) ?? projects[0])?.path;
+  // This computer starts the tasks, so a folder on another machine is out of their reach.
+  const away = only ? parseRemotePath(only)?.environmentId : undefined;
+  const projects = useMemo(() => all.filter((project) => !project.machine), [all]);
+  const path = away ? undefined : (only ?? (projects.find((project) => project.path === picked) ?? projects[0])?.path);
   // In a repo a task works in its own worktree, so it never touches your files.
   const repo = !!path && !!projectOf(path)?.repo;
   const [tasks, setTasks] = useState<Automation[] | null>(peekAutomations);
@@ -88,7 +93,7 @@ export function ProjectSchedule({ path: only, projects, projectOf, start, sayOf,
       </>
     );
   };
-  if (!path && tasks && !mine.length)
+  if (!path && !away && tasks && !mine.length)
     return (
       <p className="pt-7 text-[13px] leading-[19px] text-cs-muted">
         A scheduled task works in a project, and there is none yet.
@@ -97,6 +102,7 @@ export function ProjectSchedule({ path: only, projects, projectOf, start, sayOf,
     );
   return (
     <div className="pb-12 pt-7">
+      {away ? <p className="px-1 text-[13px] leading-[19px] text-cs-muted">Scheduled tasks are started by this computer, so for now they only work in projects that are on it. This one is on {machineName(away)}.</p> : null}
       {path ? <form onSubmit={(event) => { event.preventDefault(); add(); }} className="flex h-[52px] items-center gap-3 rounded-xl border border-cs-line bg-cs-raised pl-4 pr-2.5 focus-within:border-cs-local">
         <ShellIcon name="clock" size={16} className="text-cs-muted" />
         <input value={line} onChange={(event) => { setLine(event.target.value); setError(""); }} aria-label="Schedule a task" placeholder="Every weekday at 8:40, check that main is green and tell me what broke" className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-cs-faint" />
@@ -120,7 +126,7 @@ export function ProjectSchedule({ path: only, projects, projectOf, start, sayOf,
           </li>
         ))}
       </ul>
-      {tasks && !mine.length ? <p className="py-3 text-[13px] leading-[19px] text-cs-muted">{only ? "Nothing is scheduled here. A task runs as a new chat in this project, while the app is open." : "Nothing is scheduled. A task runs as a new chat in its project, while the app is open."}</p> : null}
+      {tasks && !mine.length && !away ? <p className="py-3 text-[13px] leading-[19px] text-cs-muted">{only ? "Nothing is scheduled here. A task runs as a new chat in this project, while the app is open." : "Nothing is scheduled. A task runs as a new chat in its project, while the app is open."}</p> : null}
       {runs.length ? (
         <section aria-label="Last runs" className="pt-8">
           <h2 className="border-b border-cs-line pb-2 text-[13px] text-cs-faint">Last runs, each one is a chat</h2>
@@ -158,7 +164,7 @@ export function ProjectSchedule({ path: only, projects, projectOf, start, sayOf,
 /** The sidebar's Scheduled page: every project's tasks in one list. */
 export function SchedulePage({ onExamples, ...schedule }: Omit<Parameters<typeof ProjectSchedule>[0], "path"> & { onExamples: () => void }) {
   return (
-    <div data-schedule-page className="cs-scroll flex min-h-0 flex-1 flex-col overflow-y-auto bg-cs-canvas px-8 text-cs-text">
+    <div data-schedule-page className="cs-canvas cs-scroll flex min-h-0 flex-1 flex-col overflow-y-auto px-8 text-cs-text">
       <div className="mx-auto w-full max-w-[860px] pt-4">
         <header className="flex items-center gap-4">
           <h1 className="flex-1 text-[22px] font-medium leading-8 tracking-[-0.01em]">Scheduled</h1>

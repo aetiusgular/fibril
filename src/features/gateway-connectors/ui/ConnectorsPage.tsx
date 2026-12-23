@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ToolLoadingSetting } from "./ConnectorTools";
 import { RefreshCw, Search } from "../../../shared/ui/icons";
 import { getCachedMcpSettings } from "../../settings/model/mcpSettingsCache";
+import { loadClaudeConnectors } from "../../session-tools/model/claudeConnectors";
 import { knownReportedMcpServerNames } from "../../session-tools/model/reportedMcpServers";
 import {
   HIDDEN_FROM_DISCOVER,
@@ -96,6 +97,8 @@ export function ConnectorsPage({ cwd }: { cwd: string }) {
   useEffect(() => {
     void loadCatalog();
     void refreshInstalled();
+    // The names a connector added here must not take.
+    void loadClaudeConnectors({});
   }, []);
   // Yours tests what was never tested or not in the last day.
   useEffect(() => {

@@ -1,0 +1,1289 @@
+import { createHash, randomUUID } from "node:crypto";
+import { realpath, stat } from "node:fs/promises";
+import { readFileSync } from "node:fs";
+import { basename, isAbsolute, join } from "node:path";
+import { renameHostWorktreeBranch, resolveHostWorktree } from "./git-worktrees";
+import {
+  applyHarnessEvent,
+  stopStreaming,
+} from "../src/integrations/harness/core/apply";
+import { resolveModel } from "../src/features/sessions/model/models";
+import { isVisionImage } from "../src/features/sessions/model/attachments";
+import type {
+  HarnessEvent,
+  HarnessSessionInput,
+} from "../src/integrations/harness/core/types";
+import {
+  HARNESS_LABEL,
+  RUNTIME_MODES,
+  canReplaceSessionTitle,
+  formatSessionTitle,
+  titleFromPrompt,
+  type Attachment,
+  type QueuedMessage,
+  type Session,
+} from "../src/features/sessions/model/session";
+import {
+  canDispatchQueuedHead,
+  dequeueQueuedMessage,
+} from "../src/features/sessions/model/messageQueue";
+import { lastTurnError } from "../src/features/sessions/model/sessionDone";
+import { namedWorktreeBranch } from "../src/features/source-control/model/worktrees";
+import {
+  isRemoteProvider,
+  type HostCommand,
+  type HostPreamble,
+  type HostSession,
+  type CommandReceipt,
+  type RemoteProvider,
+} from "../src/features/connections/model/protocol";
+import type { HostProvider } from "./providers";
+import { HostStore } from "./store";
+import { parseRemoteAttachments, resolveAttachments } from "./attachments";
+import { keepPreamble, preambleFile } from "./preamble";
+import { Turns } from "./turns";
+import { indexHostFiles } from "./workspace";
+import { applyFileMentionsToTurn } from "../src/features/files/model/fileMentions";
+import {
+  applySkillsToTurn,
+  invalidateSkills,
+  isNativeCommandPrompt,
+} from "../src/features/skills/model/skills";
+import { nativeCommandPrompt } from "../src/integrations/harness/core/nativeCommands";
+import {
+  harnessToolAccess,
+  sanitizeToolAccess,
+} from "../src/features/tool-access/model/toolAccess";
+import { withPreambleBlock } from "../src/features/session-preamble/model/preamble";
+
+// Streamed output is written in batches. Anything a user may need to act on
+// (approvals, questions, errors, completion) is written immediately.
+const FLUSH_MS = 120;
+const BATCHED = new Set<string>([
+  "message.delta",
+  "reasoning.delta",
+  "tool.updated",
+  "agent.step",
+  "status",
+]);
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+const text = (value: unknown, label: string, max = 128): string => {
+  if (
+    typeof value !== "string" ||
+    !value.trim() ||
+    value.length > max ||
+    value.includes("\0")
+  )
+    throw new Error(`Invalid ${label}`);
+  return value;
+};
+
+function modelSettings(value: unknown): Record<string, string> {
+  if (value == null) return {};
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    throw new Error("Invalid model settings");
+  const entries = Object.entries(value);
+  if (
+    entries.length > 20 ||
+    entries.some(
+      ([key, setting]) =>
+        !/^[a-zA-Z][a-zA-Z0-9]{0,63}$/.test(key) ||
+        typeof setting !== "string" ||
+        setting.length > 128 ||
+        setting.includes("\0"),
+    )
+  )
+    throw new Error("Invalid model settings");
+  return Object.fromEntries(entries) as Record<string, string>;
+}
+
+function preamble(value: unknown): HostPreamble {
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    throw new Error("Invalid instructions");
+  const out: HostPreamble = {};
+  for (const [key, part] of Object.entries(value)) {
+    if (
+      !["file", "developer", "message"].includes(key) ||
+      typeof part !== "string" ||
+      part.length > 400_000 ||
+      part.includes("\0")
+    )
+      throw new Error("Invalid instructions");
+    out[key as keyof HostPreamble] = part;
+  }
+  return out;
+}
+
+export function parseCommand(input: unknown): HostCommand {
+  if (!input || typeof input !== "object" || Array.isArray(input))
+    throw new Error("Invalid command");
+  const v = input as Record<string, unknown>;
+  const commandId = text(v.commandId, "command ID");
+  if (v.type === "create") {
+    if (
+      !isRemoteProvider(v.harness) ||
+      !RUNTIME_MODES.includes(v.runtimeMode as never)
+    )
+      throw new Error("Invalid provider or permission mode");
+    if (
+      v.autoWorktreeBranch !== undefined &&
+      (v.worktreeCwd === undefined ||
+        typeof v.autoWorktreeBranch !== "string" ||
+        !/^fibril\/[a-z0-9]{8}$/.test(v.autoWorktreeBranch))
+    )
+      throw new Error("Invalid automatically created worktree branch");
+    if (v.sessionId !== undefined && !UUID.test(String(v.sessionId)))
+      throw new Error("Invalid session ID");
+    return {
+      type: "create",
+      commandId,
+      projectId: text(v.projectId, "project ID"),
+      ...(v.sessionId !== undefined ? { sessionId: String(v.sessionId) } : {}),
+      ...(v.worktreeCwd !== undefined
+        ? { worktreeCwd: text(v.worktreeCwd, "working copy", 4096) }
+        : {}),
+      ...(v.autoWorktreeBranch !== undefined
+        ? { autoWorktreeBranch: v.autoWorktreeBranch as string }
+        : {}),
+      harness: v.harness,
+      model: text(v.model, "model", 200),
+      ...(v.modelSettings !== undefined
+        ? { modelSettings: modelSettings(v.modelSettings) }
+        : {}),
+      runtimeMode: v.runtimeMode as Session["runtimeMode"],
+      ...(v.preamble !== undefined ? { preamble: preamble(v.preamble) } : {}),
+    };
+  }
+  const sessionId = text(v.sessionId, "session ID");
+  if (v.type === "configure") {
+    if (!RUNTIME_MODES.includes(v.runtimeMode as never))
+      throw new Error("Invalid permission mode");
+    return {
+      type: "configure",
+      commandId,
+      sessionId,
+      model: text(v.model, "model", 200),
+      modelSettings: modelSettings(v.modelSettings),
+      runtimeMode: v.runtimeMode as Session["runtimeMode"],
+    };
+  }
+  if (v.type === "rules")
+    return {
+      type: "rules",
+      commandId,
+      sessionId,
+      toolAccess: sanitizeToolAccess(v.toolAccess) ?? {},
+    };
+  if (v.type === "compact") return { type: "compact", commandId, sessionId };
+  if (v.type === "queueResume")
+    return { type: "queueResume", commandId, sessionId };
+  if (v.type === "queueSteer" || v.type === "queueEdit") {
+    const messageId = text(v.messageId, "message ID");
+    if (v.type === "queueSteer")
+      return { type: "queueSteer", commandId, sessionId, messageId };
+    if (v.text !== undefined && (typeof v.text !== "string" || v.text.length > 256_000 || v.text.includes("\0")))
+      throw new Error("Invalid prompt");
+    return {
+      type: "queueEdit",
+      commandId,
+      sessionId,
+      messageId,
+      ...(typeof v.text === "string" ? { text: v.text } : {}),
+    };
+  }
+  if (v.type === "queue") {
+    const attachments = parseRemoteAttachments(v.attachments);
+    if (
+      typeof v.text !== "string" ||
+      v.text.length > 256_000 ||
+      v.text.includes("\0") ||
+      (!v.text.trim() && !attachments.length)
+    )
+      throw new Error("Invalid prompt");
+    return {
+      type: "queue",
+      commandId,
+      sessionId,
+      text: v.text,
+      ...(attachments.length ? { attachments } : {}),
+      ...(v.intent === "plan" ? { intent: "plan" as const } : {}),
+      ...(v.steer === true ? { steer: true } : {}),
+    };
+  }
+  if (v.type === "send" || v.type === "draft") {
+    const attachments = parseRemoteAttachments(v.attachments);
+    if (
+      typeof v.text !== "string" ||
+      v.text.length > 256_000 ||
+      v.text.includes("\0") ||
+      (!v.text.trim() &&
+        attachments.length === 0 &&
+        !(v.type === "send" && (v.draftBlockId !== undefined || v.queuedMessageId !== undefined)))
+    )
+      throw new Error("Invalid prompt");
+    if (
+      v.type === "send" &&
+      v.intent !== undefined &&
+      !["default", "plan", "build"].includes(String(v.intent))
+    )
+      throw new Error("Invalid turn intent");
+    if (
+      v.planBlockId !== undefined &&
+      (v.type !== "send" || v.intent !== "build")
+    )
+      throw new Error("Invalid plan build");
+    const said = {
+      commandId,
+      sessionId,
+      text: v.text,
+      ...(attachments.length ? { attachments } : {}),
+    };
+    if (v.type === "draft") return { type: "draft", ...said };
+    return {
+      type: "send",
+      ...said,
+      ...(v.intent
+        ? { intent: v.intent as "default" | "plan" | "build" }
+        : {}),
+      ...(v.draftBlockId !== undefined
+        ? { draftBlockId: text(v.draftBlockId, "draft block ID") }
+        : {}),
+      ...(v.planBlockId !== undefined
+        ? { planBlockId: text(v.planBlockId, "plan block ID") }
+        : {}),
+      ...(v.queuedMessageId !== undefined
+        ? { queuedMessageId: text(v.queuedMessageId, "message ID") }
+        : {}),
+    };
+  }
+  if (v.type === "removeDraft")
+    return {
+      type: "removeDraft",
+      commandId,
+      sessionId,
+      draftBlockId: text(v.draftBlockId, "draft block ID"),
+    };
+  const runId = text(v.runId, "run ID");
+  if (v.type === "cancel")
+    return { type: "cancel", commandId, sessionId, runId };
+  if (!Number.isSafeInteger(v.requestId) || Number(v.requestId) < 0)
+    throw new Error("Invalid request ID");
+  const requestId = Number(v.requestId);
+  if (v.type === "approve" && (v.decision === "allow" || v.decision === "deny"))
+    return {
+      type: "approve",
+      commandId,
+      sessionId,
+      runId,
+      requestId,
+      decision: v.decision,
+    };
+  if (v.type === "answer") {
+    const reply = v.reply as
+      { kind?: string; answers?: unknown; custom?: unknown } | undefined;
+    if (reply?.kind === "skipped")
+      return {
+        type: "answer",
+        commandId,
+        sessionId,
+        runId,
+        requestId,
+        reply: { kind: "skipped" },
+      };
+    if (
+      reply?.kind === "answered" &&
+      reply.answers &&
+      typeof reply.answers === "object" &&
+      !Array.isArray(reply.answers)
+    ) {
+      const entries = Object.entries(reply.answers);
+      if (
+        entries.length > 50 ||
+        entries.some(
+          ([key, value]) =>
+            key.length > 200 ||
+            !Array.isArray(value) ||
+            value.length > 50 ||
+            value.some((x) => typeof x !== "string" || x.length > 10_000),
+        )
+      )
+        throw new Error("Invalid question answers");
+      if (
+        reply.custom != null &&
+        (typeof reply.custom !== "object" ||
+          Array.isArray(reply.custom) ||
+          Object.values(reply.custom).some(
+            (x) => typeof x !== "string" || x.length > 10_000,
+          ))
+      )
+        throw new Error("Invalid custom answers");
+      return {
+        type: "answer",
+        commandId,
+        sessionId,
+        runId,
+        requestId,
+        reply: {
+          kind: "answered",
+          answers: Object.fromEntries(entries),
+          ...(reply.custom
+            ? { custom: reply.custom as Record<string, string> }
+            : {}),
+        },
+      };
+    }
+  }
+  throw new Error("Unsupported command");
+}
+
+const queued = (session: Session, id: string): QueuedMessage => {
+  const message = session.queuedMessages?.find((entry) => entry.id === id);
+  if (!message) throw new Error("This message is no longer waiting");
+  return message;
+};
+
+/** What waits does not follow a turn that failed or was stopped, until the person says so. */
+const held = (session: Session): Session =>
+  session.queuedMessages?.length
+    ? { ...session, queueStatus: "paused" }
+    : session;
+
+/** Agents get pictures as data and other files by their path. */
+const withPictures = (files: Attachment[]): Attachment[] =>
+  files.map((file) =>
+    isVisionImage(file.mimeType) && file.path && file.size <= 20 * 1024 * 1024
+      ? { ...file, data: readFileSync(file.path).toString("base64") }
+      : file,
+  );
+
+/**
+ * What the agent gets for a message: where each `@file` lives, and the text of
+ * the skills it names. The chat keeps what the person wrote.
+ */
+async function forAgent(
+  { id, harness, cwd }: Session,
+  text: string,
+): Promise<string> {
+  if (isNativeCommandPrompt(text, harness))
+    return nativeCommandPrompt(harness, text);
+  const named = await applyFileMentionsToTurn(text, cwd, async () =>
+    (await indexHostFiles(cwd)).map((relative) => ({
+      name: basename(relative),
+      path: join(cwd, relative),
+      relative,
+    })),
+  );
+  // One may have been written since the last message.
+  invalidateSkills();
+  return applySkillsToTurn(named, { harness, cwd, sessionId: id });
+}
+
+export class HostEngine {
+  private switchingProjects = new Set<string>();
+  private running = new Map<
+    string,
+    { runId: string; done: Promise<void>; cancelled: boolean; persistenceFailed: boolean }
+  >();
+  /** Running sessions, including streamed events not yet written to disk. */
+  private live = new Map<
+    string,
+    {
+      value: HostSession;
+      events: HarnessEvent[];
+      timer?: ReturnType<typeof setTimeout>;
+    }
+  >();
+  private retryTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** The waiting message a running turn is being given, by session. */
+  private steering = new Map<string, string>();
+  private closing = false;
+  /** What the latest turn of each chat changed. */
+  readonly turns: Turns;
+
+  constructor(
+    readonly store: HostStore,
+    private readonly providers: Partial<Record<RemoteProvider, HostProvider>>,
+  ) {
+    this.turns = new Turns(store.directory);
+    // Provider dispatch is not transactional with SQLite. Never replay a send
+    // automatically after a crash; its external effects may already exist.
+    for (const value of store.sessions()) {
+      if (value.status === "running") {
+        this.save(
+          this.settled(
+            value,
+            "interrupted",
+            "The machine or its host program started again, and this turn ended there. Look at what it did before you go on.",
+            value.updatedAt,
+          ),
+          { type: "interrupted" },
+        );
+      }
+      if (value.session.providerSessionId)
+        this.provider(value.session.harness).bind(
+          value.session.id,
+          value.session.providerSessionId,
+          value.session.cwd,
+        );
+    }
+  }
+
+  async openProject(path: string) {
+    if (!isAbsolute(path) || path.includes("\0"))
+      throw new Error("Choose an absolute directory path on the host");
+    const cwd = await realpath(path);
+    if (!(await stat(cwd)).isDirectory())
+      throw new Error("Project path is not a directory");
+    return this.store.addProject(cwd, basename(cwd));
+  }
+
+  /** How many chats have an agent at work. */
+  runningCount(): number {
+    return this.running.size;
+  }
+
+  async withIdleProject<T>(
+    projectId: string,
+    action: () => Promise<T>,
+  ): Promise<T> {
+    if (this.switchingProjects.has(projectId))
+      throw new Error("A branch switch is already in progress");
+    if (
+      this.store
+        .summaries(projectId)
+        .some((session) => session.status === "running")
+    )
+      throw new Error(
+        "Wait for running host sessions before switching branches",
+      );
+    this.switchingProjects.add(projectId);
+    try {
+      return await action();
+    } finally {
+      this.switchingProjects.delete(projectId);
+      for (const { id } of this.store.summaries(projectId)) this.sendQueued(id);
+    }
+  }
+
+  private provider(id: string): HostProvider {
+    const provider = this.providers[id as RemoteProvider];
+    if (!provider) throw new Error(`${id} is not available on this host`);
+    return provider;
+  }
+
+  private save(value: HostSession, event: unknown): HostSession {
+    return this.store.transaction(() =>
+      this.store.save(
+        { ...value, revision: value.revision + 1, updatedAt: Date.now() },
+        event,
+      ),
+    );
+  }
+
+  updateSession(id: string, patch: Parameters<HostStore["updateSession"]>[1]) {
+    this.flush(id);
+    const summary = this.store.updateSession(id, patch);
+    const live = this.live.get(id);
+    if (live) live.value = this.store.session(id);
+    return summary;
+  }
+
+  private flush(id: string): void {
+    const live = this.live.get(id);
+    if (!live) return;
+    clearTimeout(live.timer);
+    live.timer = undefined;
+    if (!live.events.length) return;
+    const events = live.events;
+    live.value = this.save(live.value, { type: "events", events });
+    live.events = [];
+  }
+
+  private scheduledFlush(id: string, provider: HostProvider): void {
+    try {
+      this.flush(id);
+    } catch (error) {
+      const active = this.running.get(id);
+      if (active) active.persistenceFailed = true;
+      console.error(
+        "Session persistence failed; stopping its provider:",
+        error instanceof Error ? error.message : "unknown error",
+      );
+      void provider.stop(id);
+    }
+  }
+
+  private retrySettlement(
+    id: string,
+    runId: string,
+    provider: HostProvider,
+  ): void {
+    if (this.closing || this.retryTimers.has(id)) return;
+    const timer = setTimeout(() => {
+      this.retryTimers.delete(id);
+      void (async () => {
+        try {
+          await provider.stop(id);
+          this.flush(id);
+          const latest = this.store.session(id);
+          if (latest.runId === runId && latest.status === "running")
+            this.save(
+              this.settled(
+                latest,
+                "interrupted",
+                "The machine could not save this chat, so the turn was stopped. Look at what it did before you go on.",
+                latest.updatedAt,
+              ),
+              { type: "interrupted", reason: "persistence failure" },
+            );
+          this.live.delete(id);
+          this.running.delete(id);
+          if (latest.session.providerSessionId)
+            provider.bind(
+              id,
+              latest.session.providerSessionId,
+              latest.session.cwd,
+            );
+        } catch (error) {
+          console.error(
+            "Retrying session persistence:",
+            error instanceof Error ? error.message : "unknown error",
+          );
+          this.retrySettlement(id, runId, provider);
+        }
+      })();
+    }, 1_000);
+    timer.unref?.();
+    this.retryTimers.set(id, timer);
+  }
+
+  command(raw: unknown): CommandReceipt {
+    if (this.closing) throw new Error("Host is stopping");
+    const command = parseCommand(raw);
+    const signature = createHash("sha256")
+      .update(JSON.stringify(command))
+      .digest("hex");
+    const previous = this.store.receipt(command.commandId, signature);
+    if (previous) return previous;
+    // Commands apply to the latest state, including batched stream output.
+    if (command.type !== "create") this.flush(command.sessionId);
+    let effect: ((saved: HostSession) => void) | undefined;
+    const { receipt, saved } = this.store.transaction(() => {
+      let value: HostSession;
+      if (command.type === "create") {
+        const project = this.store.project(command.projectId);
+        if (this.switchingProjects.has(project.id))
+          throw new Error("Wait for the branch switch to finish");
+        this.provider(command.harness);
+        if (command.sessionId && this.store.has(command.sessionId))
+          throw new Error("This chat is already on the machine");
+        const cwd = resolveHostWorktree(project.cwd, command.worktreeCwd);
+        const now = Date.now();
+        const { file, ...told } = command.preamble ?? {};
+        const id = command.sessionId ?? randomUUID();
+        if (file) keepPreamble(this.store, id, file);
+        value = {
+          projectId: project.id,
+          ...(told.developer || told.message ? { preamble: told } : {}),
+          autoWorktreeBranch: command.autoWorktreeBranch,
+          revision: 0,
+          status: "idle",
+          createdAt: now,
+          updatedAt: now,
+          session: {
+            id,
+            cwd,
+            harness: command.harness,
+            model: command.model,
+            runtimeMode: command.runtimeMode,
+            modelSettings: command.modelSettings ?? {},
+            title: "New remote session",
+            ...(command.autoWorktreeBranch
+              ? { branch: command.autoWorktreeBranch, worktreeCwd: cwd }
+              : {}),
+            blocks: [],
+          },
+        };
+      } else {
+        value = this.store.session(command.sessionId);
+        if (
+          (command.type === "send" || command.type === "compact") &&
+          this.switchingProjects.has(value.projectId)
+        )
+          throw new Error("Wait for the branch switch to finish");
+        const provider = this.provider(value.session.harness);
+        if (command.type === "configure") {
+          if (value.status === "running")
+            throw new Error(
+              "Wait for the current turn before changing settings",
+            );
+          value = {
+            ...value,
+            session: {
+              ...value.session,
+              model: command.model,
+              modelSettings: command.modelSettings,
+              runtimeMode: command.runtimeMode,
+            },
+          };
+        } else if (command.type === "rules") {
+          const { harness } = value.session;
+          const toolAccess = sanitizeToolAccess(command.toolAccess);
+          value = { ...value, session: { ...value.session, toolAccess } };
+          effect = () =>
+            provider.setToolAccess?.(
+              command.sessionId,
+              harnessToolAccess(harness, toolAccess),
+            );
+        } else if (command.type === "draft") {
+          if (
+            value.status === "running" ||
+            value.session.blocks.some((block) => block.draft)
+          )
+            throw new Error("This session cannot save another draft right now");
+          const attachments = resolveAttachments(
+            this.store,
+            command.attachments ?? [],
+          );
+          value = {
+            ...value,
+            session: {
+              ...value.session,
+              title: value.session.blocks.length
+                ? value.session.title
+                : titleFromPrompt(
+                    command.text,
+                    value.session.harness,
+                    attachments,
+                  ),
+              blocks: [
+                ...value.session.blocks,
+                {
+                  id: command.commandId,
+                  role: "user",
+                  text: command.text,
+                  ...(attachments.length ? { attachments } : {}),
+                  draft: true,
+                },
+              ],
+            },
+          };
+        } else if (command.type === "removeDraft") {
+          const draft = value.session.blocks.find(
+            (block) => block.id === command.draftBlockId && block.draft,
+          );
+          if (!draft) throw new Error("Draft not found");
+          value = {
+            ...value,
+            session: {
+              ...value.session,
+              blocks: value.session.blocks.filter(
+                (block) => block.id !== draft.id,
+              ),
+            },
+          };
+        } else if (command.type === "queue") {
+          const attachments = resolveAttachments(
+            this.store,
+            command.attachments ?? [],
+          );
+          const { session } = value;
+          value = {
+            ...value,
+            session: {
+              ...session,
+              queuedMessages: [
+                ...(session.queuedMessages ?? []),
+                {
+                  id: command.commandId,
+                  text: command.text,
+                  attachments,
+                  ...(command.intent ? { intent: command.intent } : {}),
+                },
+              ],
+              queueStatus:
+                session.queueStatus === "paused" ? "paused" : "active",
+            },
+          };
+          effect = () =>
+            command.steer
+              ? this.steerQueued(command.sessionId, command.commandId)
+              : this.sendQueued(command.sessionId);
+        } else if (command.type === "queueSteer") {
+          queued(value.session, command.messageId);
+          effect = () => this.steerQueued(command.sessionId, command.messageId);
+        } else if (command.type === "queueEdit") {
+          const message = queued(value.session, command.messageId);
+          if (this.steering.get(command.sessionId) === message.id)
+            throw new Error("The agent is taking this message now");
+          if (command.text !== undefined && !command.text.trim() && !message.attachments.length)
+            throw new Error("Invalid prompt");
+          value = {
+            ...value,
+            session:
+              command.text === undefined
+                ? dequeueQueuedMessage(value.session, message.id)
+                : {
+                    ...value.session,
+                    queuedMessages: value.session.queuedMessages!.map((entry) =>
+                      entry === message
+                        ? { ...entry, text: command.text!, error: undefined }
+                        : entry,
+                    ),
+                  },
+          };
+        } else if (command.type === "queueResume") {
+          value = {
+            ...value,
+            session: {
+              ...value.session,
+              usageLimit: undefined,
+              queueStatus: value.session.queuedMessages?.length
+                ? "active"
+                : undefined,
+              queuedMessages: value.session.queuedMessages?.map(
+                ({ error: _error, ...entry }) => entry,
+              ),
+            },
+          };
+          effect = () => this.sendQueued(command.sessionId);
+        } else if (command.type === "send" || command.type === "compact") {
+          if (value.status === "running")
+            throw new Error("This session is already running");
+          const waiting =
+            command.type === "send" && command.queuedMessageId
+              ? queued(value.session, command.queuedMessageId)
+              : undefined;
+          const prompt =
+            command.type === "compact"
+              ? "/compact"
+              : (waiting?.text ?? command.text);
+          const intent =
+            command.type === "send"
+              ? waiting
+                ? waiting.intent === "plan"
+                  ? "plan"
+                  : undefined
+                : command.intent
+              : undefined;
+          if (command.type === "compact" && !provider.compact)
+            throw new Error(
+              "Context compaction is unavailable for this provider",
+            );
+          const draft =
+            command.type === "send" && command.draftBlockId
+              ? value.session.blocks.find(
+                  (block) => block.id === command.draftBlockId && block.draft,
+                )
+              : undefined;
+          if (command.type === "send" && command.draftBlockId && !draft)
+            throw new Error("Draft not found");
+          const plan =
+            command.type === "send" && command.planBlockId
+              ? value.session.blocks.find(
+                  (block) =>
+                    block.id === command.planBlockId && block.role === "plan",
+                )
+              : undefined;
+          if (
+            command.type === "send" &&
+            command.planBlockId &&
+            (!plan ||
+              !plan.text.trim() ||
+              plan.streaming ||
+              plan.plan?.status === "building" ||
+              plan.plan?.status === "built")
+          )
+            throw new Error("Plan is not ready to build");
+          const attachments =
+            command.type === "send"
+              ? (waiting?.attachments ??
+                draft?.attachments ??
+                resolveAttachments(this.store, command.attachments ?? []))
+              : [];
+          const runId = randomUUID();
+          const firstTurn =
+            command.type === "send" &&
+            !value.session.blocks.some((block) => !block.draft);
+          const placeholderTitle =
+            value.session.title === "New remote session" ||
+            canReplaceSessionTitle(
+              value.session.title,
+              value.session.harness,
+              HARNESS_LABEL[value.session.harness],
+            );
+          const model = resolveModel(
+            value.session.harness,
+            value.session.model,
+          );
+          value = {
+            ...value,
+            status: "running",
+            runId,
+            // Nobody would see it work, or ask, in there.
+            archived: false,
+            session: {
+              ...(waiting
+                ? dequeueQueuedMessage(value.session, waiting.id)
+                : value.session),
+              busy: true,
+              pendingQuestion: undefined,
+              title:
+                firstTurn && placeholderTitle
+                  ? titleFromPrompt(
+                      prompt,
+                      value.session.harness,
+                      attachments,
+                    )
+                  : value.session.title,
+              blocks: [
+                ...value.session.blocks
+                  .filter((block) => !block.draft)
+                  .map((block) =>
+                    block === plan
+                      ? {
+                          ...block,
+                          plan: {
+                            ...(block.plan ?? { status: "ready" as const }),
+                            status: "building" as const,
+                            approvedText: block.text,
+                          },
+                        }
+                      : block,
+                  ),
+                {
+                  id: waiting?.id ?? command.commandId,
+                  role: "user",
+                  text: prompt,
+                  ...(attachments.length ? { attachments } : {}),
+                  startedAt: Date.now(),
+                  turnModel: {
+                    harness: value.session.harness,
+                    id: value.session.model,
+                    name:
+                      model.id === value.session.model
+                        ? model.name
+                        : value.session.model.replace(/^[^:]+:/, ""),
+                  },
+                },
+              ],
+            },
+          };
+          effect = (saved) => {
+            this.run(
+              saved,
+              command.type === "compact" ? null : prompt,
+              intent,
+              attachments,
+            );
+            if (firstTurn && command.type === "send") {
+              this.generateFirstTurnNames(
+                saved,
+                prompt,
+                placeholderTitle,
+              );
+            }
+          };
+        } else {
+          if (value.runId !== command.runId || value.status !== "running")
+            throw new Error(
+              "This request belongs to a finished or replaced turn",
+            );
+          if (command.type === "cancel") {
+            effect = () => {
+              const active = this.running.get(command.sessionId);
+              if (active) active.cancelled = true;
+              void provider
+                .cancel(command.sessionId)
+                .catch(() => provider.stop(command.sessionId));
+            };
+          } else if (command.type === "approve") {
+            const pending = value.session.blocks.some(
+              (block) =>
+                block.approval?.requestId === command.requestId &&
+                !block.approval.decided,
+            );
+            if (!pending) throw new Error("Approval is already resolved");
+            value = {
+              ...value,
+              session: applyHarnessEvent(value.session, {
+                type: "approval.resolved",
+                requestId: command.requestId,
+                decision: command.decision,
+              }),
+            };
+            effect = () =>
+              provider.approve(
+                command.sessionId,
+                command.requestId,
+                command.decision,
+              );
+          } else {
+            if (value.session.pendingQuestion?.requestId !== command.requestId)
+              throw new Error("Question is already resolved");
+            value = {
+              ...value,
+              session: { ...value.session, pendingQuestion: undefined },
+            };
+            effect = () =>
+              provider.answer(
+                command.sessionId,
+                command.requestId,
+                command.reply,
+              );
+          }
+        }
+      }
+      const saved = this.store.save(
+        {
+          ...value,
+          revision: value.revision + 1,
+          // Creation already initialized both timestamps from the same clock read.
+          updatedAt: command.type === "create" ? value.updatedAt : Date.now(),
+        },
+        { type: "command", command },
+      );
+      const result = {
+        commandId: command.commandId,
+        sessionId: saved.session.id,
+        revision: saved.revision,
+      };
+      this.store.recordReceipt(signature, result);
+      return { receipt: result, saved };
+    });
+    const live = this.live.get(saved.session.id);
+    if (live) live.value = saved;
+    // A receipt means durable host acceptance, not provider completion.
+    effect?.(saved);
+    return receipt;
+  }
+
+  /** Starts the next turn with the message that waits first, if one may go. */
+  private sendQueued(id: string): void {
+    if (this.closing || this.running.has(id)) return;
+    const { status, session, projectId } = this.store.session(id);
+    const head = session.queuedMessages?.[0];
+    if (
+      !head ||
+      status === "running" ||
+      this.steering.get(id) === head.id ||
+      this.switchingProjects.has(projectId) ||
+      !canDispatchQueuedHead(session)
+    )
+      return;
+    try {
+      this.command({
+        type: "send",
+        commandId: randomUUID(),
+        sessionId: id,
+        text: head.text,
+        queuedMessageId: head.id,
+      });
+    } catch (reason) {
+      const { session: now, ...rest } = this.store.session(id);
+      this.save(
+        {
+          ...rest,
+          session: {
+            ...held(now),
+            queuedMessages: now.queuedMessages?.map((entry) =>
+              entry.id === head.id
+                ? { ...entry, error: reason instanceof Error ? reason.message : String(reason) }
+                : entry,
+            ),
+          },
+        },
+        { type: "queue.failed" },
+      );
+    }
+  }
+
+  /** Gives a waiting message to the running turn. One it does not take stays in line. */
+  private steerQueued(id: string, messageId: string): void {
+    const { session } = this.store.session(id);
+    const provider = this.provider(session.harness);
+    const message = session.queuedMessages?.find((entry) => entry.id === messageId);
+    if (!message) return;
+    if (!this.running.has(id)) return this.sendQueued(id);
+    if (!provider.steer || message.intent || this.steering.has(id)) return;
+    this.steering.set(id, messageId);
+    const { steer } = provider;
+    void forAgent(session, message.text)
+      .then((text) =>
+        steer({
+          sessionId: id,
+          cwd: session.cwd,
+          model: session.model,
+          modelSettings: session.modelSettings,
+          text,
+          attachments: withPictures(message.attachments),
+        }),
+      )
+      .then(
+        () => {
+          this.flush(id);
+          const current = this.store.session(id);
+          const saved = this.save(
+            {
+              ...current,
+              session: {
+                ...dequeueQueuedMessage(current.session, messageId),
+                blocks: [
+                  ...current.session.blocks,
+                  {
+                    id: messageId,
+                    role: "user",
+                    text: message.text,
+                    sentAt: Date.now(),
+                    ...(message.attachments.length ? { attachments: message.attachments } : {}),
+                  },
+                ],
+              },
+            },
+            { type: "queue.steered", messageId },
+          );
+          const live = this.live.get(id);
+          if (live) live.value = saved;
+        },
+        (reason) =>
+          console.debug("[fibril] the turn did not take a message", reason),
+      )
+      .catch((reason) => console.error("Saving a message mid-turn failed:", reason))
+      .finally(() => {
+        this.steering.delete(id);
+        this.sendQueued(id);
+      });
+  }
+
+  private generateFirstTurnNames(
+    value: HostSession,
+    message: string,
+    generateTitle: boolean,
+  ): void {
+    const provider = this.provider(value.session.harness);
+    const { id, cwd, harness, title, model, modelSettings } = value.session;
+    const about = { sessionId: id, cwd, message, model, modelSettings };
+    if (generateTitle && provider.generateTitle) {
+      void provider
+        .generateTitle(about)
+        .then((generated) => {
+          if (!generated) return;
+          this.flush(id);
+          const current = this.store.session(id);
+          if (current.session.title !== title) return;
+          const saved = this.save(
+            {
+              ...current,
+              session: {
+                ...current.session,
+                title: formatSessionTitle(harness, generated.title),
+              },
+            },
+            { type: "session.generatedTitle" },
+          );
+          const live = this.live.get(id);
+          if (live) live.value = saved;
+        })
+        .catch((error) =>
+          console.debug("[fibril] remote session title", error),
+        );
+    }
+    const temporary = value.autoWorktreeBranch;
+    if (temporary && provider.generateBranchName) {
+      void provider
+        .generateBranchName(about)
+        .then(async (fragment) => {
+          const branch = fragment ? namedWorktreeBranch(fragment) : null;
+          if (!branch) return;
+          // A title/branch request may finish after the conversation was deleted.
+          const currentBeforeRename = this.store.session(id);
+          if (currentBeforeRename.autoWorktreeBranch !== temporary) return;
+          const project = this.store.project(value.projectId);
+          await renameHostWorktreeBranch(project.cwd, cwd, temporary, branch,
+            () => this.store.session(id).autoWorktreeBranch === temporary);
+          this.flush(id);
+          const current = this.store.session(id);
+          const saved = this.save(
+            {
+              ...current,
+              autoWorktreeBranch: undefined,
+              session: { ...current.session, branch },
+            },
+            { type: "session.generatedBranch", branch },
+          );
+          const live = this.live.get(id);
+          if (live) live.value = saved;
+        })
+        .catch((error) =>
+          console.debug("[fibril] remote worktree branch", error),
+        );
+    }
+  }
+
+  private run(
+    value: HostSession,
+    prompt: string | null,
+    intent?: "default" | "plan" | "build",
+    attachments: Session["blocks"][number]["attachments"] = [],
+  ): void {
+    const { session, runId } = value;
+    const provider = this.provider(session.harness);
+    const active = { runId: runId!, done: Promise.resolve(), cancelled: false, persistenceFailed: false };
+    this.running.set(session.id, active);
+    this.live.set(session.id, { value, events: [] });
+    active.done = Promise.resolve()
+      .then(async () => {
+        let error: string | undefined;
+        try {
+          await this.turns
+            .begin(session.id, session.cwd)
+            .catch((reason) => console.debug("[fibril] files before the turn", reason));
+          if (!this.closing && !active.cancelled) {
+            const input: HarnessSessionInput = {
+              sessionId: session.id,
+              cwd: session.cwd,
+              model: session.model,
+              modelSettings: session.modelSettings,
+              runtimeMode: session.runtimeMode,
+              toolAccess: harnessToolAccess(session.harness, session.toolAccess),
+              intent,
+              // Adapters use these when a conversation with the agent begins.
+              preambleFile: preambleFile(this.store, session.id),
+              developerInstructions: value.preamble?.developer,
+              onEvent: (event) => this.event(session.id, runId!, event),
+            };
+            if (prompt === null) await provider.compact!(input);
+            else {
+              const given = await forAgent(session, prompt);
+              await provider.send({
+                ...input,
+                text:
+                  value.preamble?.message && !session.providerSessionId
+                    ? withPreambleBlock(
+                        given,
+                        value.preamble.message,
+                        prompt.startsWith("/"),
+                      )
+                    : given,
+                attachments: attachments && withPictures(attachments),
+              });
+            }
+          }
+        } catch (reason) {
+          error = reason instanceof Error ? reason.message : String(reason);
+        }
+        // Keep the session running until the old process has stopped. Otherwise
+        // a follow-up can race cleanup and have its newly spawned child killed.
+        await provider.stop(session.id);
+        await this.turns
+          .finish(session.id)
+          .catch((reason) => console.debug("[fibril] files after the turn", reason));
+        this.flush(session.id);
+        this.live.delete(session.id);
+        const latest = this.store.session(session.id);
+        if (latest.runId === runId) {
+          // Stopped by the person: nothing to say, as in a chat on this computer.
+          const message = this.closing
+            ? "The machine stopped the host program, and this turn with it. Look at what it did before you go on."
+            : active.persistenceFailed
+              ? "The machine could not save this chat, so the turn was stopped. Look at what it did before you go on."
+              : active.cancelled
+                ? undefined
+                : error;
+          const cut = this.closing || active.persistenceFailed;
+          const next = this.settled(latest, cut ? "interrupted" : "idle", message);
+          this.save(
+            message || active.cancelled ? { ...next, session: held(next.session) } : next,
+            { type: "settled", error, cancelled: active.cancelled },
+          );
+        }
+        this.running.delete(session.id);
+        // stop/forget releases callbacks and native resources; bind only retained
+        // provider conversation identity for an explicit future follow-up.
+        const persisted = this.store.session(session.id).session;
+        if (persisted.providerSessionId)
+          provider.bind(session.id, persisted.providerSessionId, persisted.cwd);
+        this.sendQueued(session.id);
+      })
+      .catch((error) => {
+        clearTimeout(this.live.get(session.id)?.timer);
+        console.error(
+          "Session persistence failed; stopping its provider:",
+          error instanceof Error ? error.message : "unknown error",
+        );
+        void provider.stop(session.id);
+        this.retrySettlement(session.id, runId!, provider);
+      });
+  }
+
+  private event(id: string, runId: string, event: HarnessEvent): void {
+    const live = this.live.get(id);
+    if (!live || live.value.runId !== runId || live.value.status !== "running")
+      return;
+    const session = applyHarnessEvent(live.value.session, event);
+    if (session === live.value.session) return;
+    live.value = { ...live.value, session };
+    live.events.push(event);
+    if (!BATCHED.has(event.type))
+      this.scheduledFlush(id, this.provider(session.harness));
+    else
+      live.timer ??= setTimeout(
+        () => this.scheduledFlush(id, this.provider(session.harness)),
+        FLUSH_MS,
+      );
+  }
+
+  private settled(
+    value: HostSession,
+    status: "idle" | "interrupted",
+    message?: string,
+    endedAt = Date.now(),
+  ): HostSession {
+    const stopped = stopStreaming(value.session, endedAt);
+    const session = {
+      ...stopped,
+      blocks: stopped.blocks.map((block) =>
+        block.role === "plan" && block.plan?.status === "building"
+          ? {
+              ...block,
+              plan: {
+                ...block.plan,
+                status:
+                  status === "idle" && !message
+                    ? ("built" as const)
+                    : ("ready" as const),
+              },
+            }
+          : block,
+      ),
+    };
+    // Most agents say what went wrong themselves before the turn ends with it.
+    if (message && !(status === "idle" && lastTurnError(session.blocks)))
+      session.blocks.push({
+        id: randomUUID(),
+        role: "system",
+        text: message,
+        notice: status === "idle" ? "error" : "interrupt",
+        streaming: false,
+      });
+    return {
+      ...value,
+      status,
+      session: status === "interrupted" ? held(session) : session,
+    };
+  }
+
+  async close(): Promise<void> {
+    this.closing = true;
+    for (const timer of this.retryTimers.values()) clearTimeout(timer);
+    this.retryTimers.clear();
+    await Promise.all(
+      [...this.running.keys()].map((id) =>
+        this.provider(this.store.session(id).session.harness).stop(id),
+      ),
+    );
+    await Promise.all([...this.running.values()].map((active) => active.done));
+  }
+}

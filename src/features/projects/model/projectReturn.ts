@@ -20,10 +20,18 @@ export type ProjectReturnDecision =
   | { action: "reuse-blank"; sessionId: string }
   | { action: "create" };
 
+let machineChatIsNew: (session: Session) => boolean = () => false;
+/** Tells whether a chat on another machine has not begun there. */
+export function setMachineChatIsNew(check: typeof machineChatIsNew) {
+  machineChatIsNew = check;
+}
+
 export function isBlankSession(session: Session | undefined): boolean {
-  // Remote transcripts may not have loaded yet, and a shell can hold an
-  // unfinished create or composer text. Local blocks cannot prove it is blank.
-  if (!session || session.busy || isRemoteProjectPath(session.cwd)) return false;
+  if (!session || session.busy) return false;
+  // Its transcript may not have arrived yet, and its first message may be on
+  // the way. The blocks here cannot prove that it is blank.
+  if (isRemoteProjectPath(session.cwd) && !machineChatIsNew(session))
+    return false;
   return !session.blocks.some((block) => block.role === "user");
 }
 

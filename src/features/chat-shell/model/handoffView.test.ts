@@ -46,6 +46,17 @@ describe("a handoff in the chat", () => {
     expect(handoffSides(blocks, divider)).toMatchObject({ from: "Pi, Qwen4 35B", to: "Claude Code, Opus 5", toPlace: "hosted" });
   });
 
+  it("names one side when the same agent starts over from a recap", () => {
+    setHarnessModels("pi", [model("pi:rig/qwen", "Qwen4 35B", "network")]);
+    const divider: Block = { id: "f", role: "handoff", text: "x", handoff: { from: "pi", to: "pi", status: "ready" } };
+    const before = [asked("One", "pi", "pi:rig/qwen", "Qwen4 35B"), divider];
+    expect(handoffSides(before, divider)).toMatchObject({ same: true, to: "Pi, Qwen4 35B", toPlace: "network" });
+    // The model it is answered with counts, once it has been asked something.
+    const later = [...before, asked("Two", "pi", "pi:cloud/big", "Big")];
+    expect(handoffSides(later, divider)).toMatchObject({ same: true, to: "Pi, Big" });
+    resetHarnessModelOverlays();
+  });
+
   it("reads the recap's headings as rows", () => {
     expect(recapRows("## Session so far\nUser: hi\n\n## Files edited in this session\n- a.py\n- b.py")).toEqual([
       { label: "So far", text: "User: hi" },

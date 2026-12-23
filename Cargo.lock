@@ -1442,6 +1442,7 @@ dependencies = [
  "cairo-rs",
  "fibril-mobile-link",
  "gio",
+ "gtk",
  "hostname",
  "if-addrs",
  "igd-next",

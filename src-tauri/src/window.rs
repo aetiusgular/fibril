@@ -9,7 +9,10 @@ use serde::{Deserialize, Serialize};
 use tauri::window::Color;
 #[cfg(target_os = "windows")]
 use tauri::window::{Effect, EffectsBuilder};
-use tauri::{AppHandle, Emitter, EventTarget, Manager, WebviewWindow, WebviewWindowBuilder};
+use tauri::{
+    AppHandle, Emitter, EventTarget, LogicalPosition, LogicalSize, Manager, WebviewWindow,
+    WebviewWindowBuilder,
+};
 
 use crate::window_transfer::{WindowTransferState, MOVED_WINDOW_PREFIX};
 
@@ -89,8 +92,39 @@ pub async fn on_main_thread<T: Send + 'static>(
         .unwrap_or_else(|| Err("The window was not opened.".into()))
 }
 
+/// File > New Window. Beside an open window it starts with one empty chat and
+/// tabs of its own, kept like those of a moved window: the same chats in two
+/// windows would each go their own way. With none open it brings the last tabs
+/// back.
 pub fn open_new_window(app: &AppHandle) -> Result<(), String> {
-    open_session_window(app, true).map(|_| ())
+    if workspace_windows(app).is_empty() {
+        return open_session_window(app, true).map(|_| ());
+    }
+    let id = WINDOW_COUNTER.fetch_add(1, Ordering::Relaxed);
+    build_workspace_window(app, moved_label(id), true).map(|_| ())
+}
+
+/// How far a new window lies below and right of the one in front.
+const STEP: f64 = 28.0;
+
+/// Where a new window goes, and how large it is, going by the one in front.
+fn beside_front(app: &AppHandle) -> Option<(LogicalPosition<f64>, LogicalSize<f64>)> {
+    let shown: Vec<WebviewWindow> = workspace_windows(app)
+        .into_iter()
+        .filter(|window| {
+            window.is_visible().unwrap_or(false)
+                && !window.is_minimized().unwrap_or(false)
+                && !window.is_fullscreen().unwrap_or(false)
+        })
+        .collect();
+    let front = shown
+        .iter()
+        .find(|window| window.is_focused().unwrap_or(false))
+        .or_else(|| shown.first())?;
+    let scale = front.scale_factor().ok()?;
+    let at = front.outer_position().ok()?.to_logical::<f64>(scale);
+    let size = front.inner_size().ok()?.to_logical::<f64>(scale);
+    Some((LogicalPosition::new(at.x + STEP, at.y + STEP), size))
 }
 
 fn configure_session_window(config: &mut tauri::utils::config::WindowConfig, reveal: bool) {
@@ -140,6 +174,8 @@ fn build_workspace_window(
 
     configure_session_window(&mut config, reveal);
     config.label = label;
+    // Read before the new window exists and is itself the one in front.
+    let place = if reveal { beside_front(app) } else { None };
 
     let build = || {
         WebviewWindowBuilder::from_config(app, &config)
@@ -165,6 +201,12 @@ fn build_workspace_window(
         let _ = window.set_shadow(true);
     }
 
+    // After the build: a window's last place, kept by its label, is put back
+    // while it is made, and labels start again with every run.
+    if let Some((at, size)) = place {
+        let _ = window.set_size(size);
+        let _ = window.set_position(at);
+    }
     if reveal {
         let _ = window.set_focus();
     }

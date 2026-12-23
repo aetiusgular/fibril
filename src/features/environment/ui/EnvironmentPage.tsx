@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import type { RecentProject } from "../../projects/model/recents";
-import { projectName } from "../../../shared/lib/paths";
+import { projectLabel } from "../../workspace/model/tabGroups";
 import { HARNESSES, HARNESS_TITLE } from "../../sessions/model/session";
 import {
   ProjectChoice,
@@ -234,7 +234,7 @@ export function EnvironmentPage({
         {project ? (
           <>
             <h3 className="text-[13px] font-medium text-content">
-              {projectName(project)} only
+              {projectLabel(project)} only
             </h3>
             <p className={NOTE}>Also in its worktrees.</p>
             <VarList

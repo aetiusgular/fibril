@@ -129,6 +129,23 @@ it("shows recording failures instead of implying there were no changes", async (
   expect(container.querySelector("[data-session-review]")).toBeNull();
 });
 
+it("says nothing of its own while the chat's machine is away, and looks again when it is back", async () => {
+  const there = "remote://rig/home/me/repo";
+  const away = "The program on rig is not running. Open Settings, Machines and press Reconnect.";
+  probes.status.mockRejectedValue(away);
+  await render("s", false, undefined, true, there);
+  expect(container.textContent).toBe("");
+  vi.useFakeTimers();
+  probes.status.mockResolvedValue(status("calc.py"));
+  await act(async () => { notifyGitChanged(); await vi.advanceTimersByTimeAsync(300); });
+  expect(container.textContent).toContain("calc.py");
+  // What it said last holds while it is away again.
+  probes.status.mockRejectedValue(away);
+  await act(async () => { notifyGitChanged(); await vi.advanceTimersByTimeAsync(300); });
+  expect(container.textContent).toContain("calc.py");
+  expect(container.textContent).not.toContain("Couldn’t record changes");
+});
+
 it("ignores a late load from a different session", async () => {
   let complete!: (status: CheckpointStatus) => void;
   probes.status.mockReturnValueOnce(

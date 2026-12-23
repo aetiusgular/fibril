@@ -228,9 +228,10 @@ export function fileMentionsInText(
 export async function applyFileMentionsToTurn(
   text: string,
   cwd: string,
+  load: (cwd: string) => Promise<ProjectFile[]> = loadProjectFiles,
 ): Promise<string> {
   if (!looksMentioned(text)) return text;
-  const files = await loadProjectFiles(cwd).catch(() => []);
+  const files = await load(cwd).catch(() => []);
   if (files.length === 0) return text;
 
   const index = buildMentionIndex(files);

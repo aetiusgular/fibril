@@ -241,7 +241,7 @@ export function SessionChangesDiff({
   if (files.length === 0) {
     return (
       <p className="grid h-full place-items-center text-[13px] text-content/45">
-        No session changes
+        No changes in this chat
       </p>
     );
   }

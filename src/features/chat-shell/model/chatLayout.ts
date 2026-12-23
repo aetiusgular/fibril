@@ -7,7 +7,7 @@ import { BACKGROUND_DEFAULT, chatTheme, parseHex, projectMark } from "./chatThem
  * project colors. No imports from `settings`, which reads this file.
  */
 const LAYOUT_KEY = "fibril.chatLayout";
-const BACKGROUND_KEY = "fibril.background";
+export const BACKGROUND_KEY = "fibril.background";
 const PROJECT_COLORS_KEY = "fibril.projectColors";
 export const CHAT_SHELL_CHANGE = "fibril:shell-change";
 /** The light theme's own background when none is picked. */

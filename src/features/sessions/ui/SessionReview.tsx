@@ -134,12 +134,7 @@ export function SessionReview({
               </span>
             </div>
             <div className="flex items-center gap-1.5 font-sans text-[11px] font-semibold tabular-nums -mt-0.5">
-              <span className="text-diff-add-fg">
-                +{formatInteger(totals.additions)}
-              </span>
-              <span className="text-diff-del-fg">
-                -{formatInteger(totals.deletions)}
-              </span>
+              <ChangeCounts {...totals} />
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-0.5">
@@ -375,8 +370,21 @@ function DiffCounts({ file }: { file: CheckpointFile }) {
   }
   return (
     <span className="flex shrink-0 gap-2 font-sans text-[11px] font-semibold tabular-nums">
-      <span className="text-diff-add-fg">+{formatInteger(file.additions)}</span>
-      <span className="text-diff-del-fg">-{formatInteger(file.deletions)}</span>
+      <ChangeCounts additions={file.additions} deletions={file.deletions} />
     </span>
+  );
+}
+
+/** "+3 -1". A side with nothing says nothing, unless both have nothing. */
+function ChangeCounts({ additions, deletions }: { additions: number; deletions: number }) {
+  return (
+    <>
+      {additions > 0 || deletions === 0 ? (
+        <span className="text-diff-add-fg">+{formatInteger(additions)}</span>
+      ) : null}
+      {deletions > 0 ? (
+        <span className="text-diff-del-fg">-{formatInteger(deletions)}</span>
+      ) : null}
+    </>
   );
 }

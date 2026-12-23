@@ -8,7 +8,13 @@
 	<string>This app opens project folders you choose, including Documents.</string>
 	<key>NSDownloadsFolderUsageDescription</key>
 	<string>This app opens project folders you choose, including Downloads.</string>
+	<!-- Pages in a browser tab, some of which only speak http. The app's own requests keep to https. -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoadsInWebContent</key>
+		<true/>
+	</dict>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>This app uses the microphone for voice input. Audio is transcribed on this Mac and never sent anywhere.</string>
+	<string>For voice input, which is turned into text on this Mac and never sent anywhere, and for a website in a browser tab once you allow it there.</string>
 </dict>
 </plist>

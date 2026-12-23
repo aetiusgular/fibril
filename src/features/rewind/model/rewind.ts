@@ -313,6 +313,11 @@ export function forkBlocks(
 
 /** The fork's title: the source's, marked, and marked again if approximate. */
 export function forkTitle(title: string | undefined, approximate: boolean): string {
-  const base = (title ?? "").trim() || "Chat";
-  return `${base} (fork${approximate ? ", approximate" : ""})`;
+  const base = (title ?? "").trim().replace(/ \(approximate\)$/, "") || "Chat";
+  const again = /^Fork(?: (\d+))?: /.exec(base);
+  // The mark comes first, because the list of chats cuts a long title's end.
+  const name = again
+    ? `Fork ${Number(again[1] ?? 1) + 1}: ${base.slice(again[0].length)}`
+    : `Fork: ${base}`;
+  return approximate ? `${name} (approximate)` : name;
 }

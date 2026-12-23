@@ -41,7 +41,7 @@ export function ProjectPage({ path, project, chats, stateOf, tab, onTab, compose
   const name = project?.name ?? path.split("/").pop() ?? path;
   const wide = tab === "scheduled" || tab === "files";
   return (
-    <div data-project-page={project?.key ?? path} className="cs-scroll flex min-h-0 flex-1 flex-col overflow-y-auto bg-cs-canvas px-8 text-cs-text">
+    <div data-project-page={project?.key ?? path} className="cs-canvas cs-scroll flex min-h-0 flex-1 flex-col overflow-y-auto px-8 text-cs-text">
       <div className={`mx-auto flex w-full max-w-[860px] flex-col pt-4 ${wide ? "min-h-0 flex-1" : "pb-12"}`}>
         <header className="flex shrink-0 items-center gap-3">
           <ProjectIcon project={project} size={21} />
@@ -67,7 +67,8 @@ export function ProjectPage({ path, project, chats, stateOf, tab, onTab, compose
         </div>
         {tab === "chats" ? (
           <>
-            <div className="pt-7">{composer}</div>
+            {/* Its lists of files and skills open over the chats below. */}
+            <div className="relative z-10 pt-7">{composer}</div>
             <ProjectChats chats={chats} projectId={project?.key ?? projectKey(path)} stateOf={stateOf} lineOf={lineOf} onOpenChat={onOpenChat} />
           </>
         ) : tab === "instructions" ? instructions : tab === "scheduled" ? scheduled : files}
@@ -119,6 +120,7 @@ function ProjectChats({ chats, projectId, stateOf, lineOf, onOpenChat }: {
       <ul>
         {shown.map((chat) => {
           const state = stateOf(chat.id);
+          const said = state === "idle" || state === "done" ? lineOf(chat.id) : "";
           return (
             <li key={chat.id} className="border-b border-cs-line last:border-0">
               <button
@@ -128,8 +130,9 @@ function ProjectChats({ chats, projectId, stateOf, lineOf, onOpenChat }: {
                 <StateDot state={state} />
                 <span className="min-w-0">
                   <span className="block truncate text-sm font-medium leading-5">{sessionDisplayTitle(chat.title, chat.harness)}</span>
-                  <span className={`block truncate text-[13px] leading-[19px] first-letter:uppercase ${state === "needs" ? "text-cs-wait" : "text-cs-muted"}`}>
-                    {state === "idle" || state === "done" ? lineOf(chat.id) || stateLabel(state) || sessionModelLabel(chat.harness, chat.model) : stateLabel(state) || sessionModelLabel(chat.harness, chat.model)}
+                  {/* A state reads like a sentence. What was said stays as it was written: a path may start it. */}
+                  <span className={`block truncate text-[13px] leading-[19px] ${said ? "" : "first-letter:uppercase"} ${state === "needs" ? "text-cs-wait" : "text-cs-muted"}`}>
+                    {said || stateLabel(state) || sessionModelLabel(chat.harness, chat.model)}
                   </span>
                 </span>
                 <span className="flex min-w-0 items-center gap-1.5 font-mono text-xs text-cs-muted">

@@ -6,7 +6,7 @@
 // (research note AD; Mac test 0.8). Piping means the CLI and cargo no longer
 // see a terminal, so their colours and cargo's progress bar are off; stdin
 // stays the terminal's.
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import { constants } from "node:os";
 import { InvokeKeyFilter } from "./invoke-key-filter.mjs";
@@ -20,6 +20,10 @@ const cli = require.resolve("@tauri-apps/cli/tauri.js");
 // `src/interface/rust/desktop.rs:73-74`); one left running would otherwise
 // keep this wrapper alive with it.
 const DRAIN_MS = 1500;
+
+// The app carries the program for other machines. `tauri build` makes it in
+// `npm run build`; `tauri dev` starts cargo at once, so it is made here first.
+if (process.argv[2] === "dev") execFileSync(process.execPath, ["host/build.mjs"], { stdio: "inherit" });
 
 const child = spawn(
   process.execPath,

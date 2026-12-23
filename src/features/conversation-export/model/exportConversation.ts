@@ -1,4 +1,4 @@
-import { message, save } from "@tauri-apps/plugin-dialog";
+import { message, save } from "../../../platform/tauri/dialogs";
 import { writeTextFile } from "../../../platform/tauri/fs";
 import {
   flushSessionWrites,

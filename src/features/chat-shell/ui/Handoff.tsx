@@ -70,8 +70,12 @@ export function HandoffCard({ block, blocks, cwd, onOpenFile, onSendHistory }: {
     <div data-handoff-card={meta.status} className="flex flex-col gap-3 px-4 py-2 font-sans">
       <div role="separator" aria-label={preparing ? `Preparing a handoff to ${HARNESS_TITLE[meta.to]}` : `Continued with ${sides.to}`} className="flex items-center gap-3 text-[13px]">
         <span className="h-px min-w-4 flex-1 bg-cs-line" />
-        <span className="flex min-w-0 items-center gap-2 text-cs-muted"><PlaceIcon place={sides.fromPlace} /><span className="truncate">{sides.from}</span></span>
-        <Swap className="text-cs-faint" />
+        {sides.same ? null : (
+          <>
+            <span className="flex min-w-0 items-center gap-2 text-cs-muted"><PlaceIcon place={sides.fromPlace} /><span className="truncate">{sides.from}</span></span>
+            <Swap className="text-cs-faint" />
+          </>
+        )}
         <span className="flex min-w-0 items-center gap-2"><PlaceIcon place={sides.toPlace} /><span className="truncate font-medium">{sides.to}</span></span>
         <span className="h-px min-w-4 flex-1 bg-cs-line" />
       </div>
@@ -83,7 +87,7 @@ export function HandoffCard({ block, blocks, cwd, onOpenFile, onSendHistory }: {
             <ShellIcon name="down" size={12} className={`text-cs-faint transition-transform ${open ? "" : "-rotate-90"}`} />
             <span className="flex min-w-0 flex-1 flex-col @md:flex-row @md:items-center @md:justify-between @md:gap-3">
               <span className="font-medium">What {HARNESS_TITLE[meta.to]} was given</span>
-              <span className="text-xs text-cs-faint">Recap of the {HARNESS_TITLE[meta.from]} chat, {words} words</span>
+              <span className="text-xs text-cs-faint">{sides.same ? "Recap of the chat above" : `Recap of the ${HARNESS_TITLE[meta.from]} chat`}, {words} words</span>
             </span>
           </button>
           {open ? (

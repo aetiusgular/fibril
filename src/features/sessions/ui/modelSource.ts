@@ -18,6 +18,8 @@ import { refreshHarnessCatalogs } from "../../../integrations/harness/core/regis
 export type ModelSource = {
   /** Present only for non-local sources; local sources use global stores. */
   id?: string;
+  /** The machine these are on, when it is not this computer. */
+  machine?: string;
   modelsFor(harness: HarnessId): AgentModel[];
   resolve(harness: HarnessId, id?: string): AgentModel;
   find(id: string): AgentModel | undefined;

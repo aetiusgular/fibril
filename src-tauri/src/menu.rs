@@ -119,9 +119,15 @@ fn menu_item(
 
 pub fn dispatch(app: &AppHandle, id: &str) {
     match id {
-        "new_window" => {
-            let _ = crate::window::open_new_window(app);
-        }
+        "new_window" => match files_window_in_front(app) {
+            // The files window has these keys for a new folder, on every system.
+            Some(label) => {
+                let _ = app.emit_to(label, "new_folder", ());
+            }
+            None => {
+                let _ = crate::window::open_new_window(app);
+            }
+        },
         #[cfg(target_os = "macos")]
         "toggle_autosave" => {
             let enabled = !AUTOSAVE_ENABLED.fetch_xor(true, Ordering::Relaxed);
@@ -129,17 +135,9 @@ pub fn dispatch(app: &AppHandle, id: &str) {
             let _ = app.emit("toggle_autosave", enabled);
         }
         "quit" => crate::window::request_quit(app),
-        "close_other_tabs" | "next_tab" | "prev_tab" | "back_tab" | "forward_tab"
-        | "split_right" | "split_down" | "focus_left" | "focus_right" | "focus_up"
-        | "focus_down" | "sidebar_opacity" | "open_project" | "go_to_file" | "open_search"
-        | "open_inbox" | "open_notes" | "find_in_project" | "find" | "new_terminal"
-        | "new_terminal_tab" | "toggle_terminal" | "open_model_picker" | "open_settings"
-        | "check_for_updates" => {
-            let _ = app.emit(id, ());
-        }
-        // New Tab, Close Tab, Sidebar, Zoom, Reload, Command Palette, and Close All Tabs target
-        // one window: a broadcast would make every window act on a single menu click. New Tab and
-        // Close Tab also open or close a dock terminal when that window's dock has focus.
+        // All of these act in one window: a broadcast would make every window act on a single
+        // menu click. New Tab and Close Tab also open or close a dock terminal when that window's
+        // dock has focus.
         "new_tab"
         | "close_tab"
         | "toggle_sidebar"
@@ -149,9 +147,58 @@ pub fn dispatch(app: &AppHandle, id: &str) {
         | "zoom_reset"
         | "reload"
         | "open_command_palette"
-        | "close_all_tabs" => emit_to_focused(app, id),
+        | "close_all_tabs"
+        | "close_other_tabs"
+        | "next_tab"
+        | "prev_tab"
+        | "back_tab"
+        | "forward_tab"
+        | "split_right"
+        | "split_down"
+        | "focus_left"
+        | "focus_right"
+        | "focus_up"
+        | "focus_down"
+        | "sidebar_opacity"
+        | "open_project"
+        | "browse_files"
+        | "go_to_file"
+        | "open_search"
+        | "open_inbox"
+        | "open_notes"
+        | "find_in_project"
+        | "find"
+        | "new_terminal"
+        | "new_terminal_tab"
+        | "new_browser_tab"
+        | "toggle_terminal"
+        | "open_model_picker"
+        | "open_settings"
+        | "check_for_updates" => emit_to_focused(app, id),
         _ => {}
     }
+}
+
+/// The windows whose files window is open, by label. A page says so when it
+/// starts and at each change, so a reload leaves nothing behind.
+static FILES_OPEN: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+#[tauri::command]
+pub fn files_window_open(window: tauri::WebviewWindow, open: bool) {
+    let mut windows = FILES_OPEN.lock().unwrap_or_else(|held| held.into_inner());
+    windows.retain(|label| label != window.label());
+    if open {
+        windows.push(window.label().to_string());
+    }
+}
+
+fn files_window_in_front(app: &AppHandle) -> Option<String> {
+    let windows = FILES_OPEN.lock().unwrap_or_else(|held| held.into_inner());
+    crate::window::workspace_windows(app)
+        .into_iter()
+        .find(|window| window.is_focused().unwrap_or(false))
+        .map(|window| window.label().to_string())
+        .filter(|label| windows.contains(label))
 }
 
 /// Emit `id` to the focused window, falling back to a visible one, then any.
@@ -207,6 +254,14 @@ fn build(
         "App: Open Project",
         overrides,
     )?;
+    let browse_files = menu_item(
+        app,
+        "browse_files",
+        "Browse Files…",
+        "CmdOrCtrl+Shift+E",
+        "App: Browse Files",
+        overrides,
+    )?;
     let go_to_file = menu_item(
         app,
         "go_to_file",
@@ -257,6 +312,8 @@ fn build(
         "Terminal: New Tab",
         overrides,
     )?;
+    let new_browser_tab =
+        MenuItemBuilder::with_id("new_browser_tab", "New Browser Tab").build(app)?;
     let toggle_terminal = menu_item(
         app,
         "toggle_terminal",
@@ -395,8 +452,7 @@ fn build(
         "App: Switch Model",
         overrides,
     )?;
-    let sidebar_opacity =
-        MenuItemBuilder::with_id("sidebar_opacity", "Sidebar Appearance…").build(app)?;
+    let sidebar_opacity = MenuItemBuilder::with_id("sidebar_opacity", "Appearance…").build(app)?;
     // No accelerators here on purpose: the webview key handler owns
     // CmdOrCtrl + - 0, and a menu accelerator would fire the same command
     // a second time on top of it.
@@ -440,6 +496,7 @@ fn build(
     let file = SubmenuBuilder::with_id(app, "file", "File")
         .item(&new_window)
         .item(&open_project)
+        .item(&browse_files)
         .item(&open_search)
         .item(&go_to_file)
         .item(&command_palette)
@@ -450,6 +507,7 @@ fn build(
         .item(&new_tab)
         .item(&new_terminal)
         .item(&new_terminal_tab)
+        .item(&new_browser_tab)
         .item(&split_right)
         .item(&split_down)
         .item(&close_tab)

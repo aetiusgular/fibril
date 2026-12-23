@@ -10,9 +10,9 @@ import type { ProjectFile } from "../../../platform/tauri/fs";
 import { loadProjectFiles, peekProjectFiles, rankProjectFiles, recentOpenedFiles } from "../model/fileIndex";
 
 /** The top of the explorer in the chat layout: which project and branch, and one box for names and contents. */
-export function ExplorerHead({ cwd, name, query, onQuery, onCollapse, onRefresh, onMenu }: {
+export function ExplorerHead({ cwd, name, query, onQuery, onCollapse, onRefresh, onMenu, onBrowse }: {
   cwd: string; name: string; query: string; onQuery: (query: string) => void;
-  onCollapse: () => void; onRefresh: () => void; onMenu: (x: number, y: number) => void;
+  onCollapse: () => void; onRefresh: () => void; onMenu: (x: number, y: number) => void; onBrowse?: () => void;
 }) {
   const project = useShell()?.projectOf(cwd);
   const branches = useProjectBranches(cwd, true);
@@ -24,6 +24,7 @@ export function ExplorerHead({ cwd, name, query, onQuery, onCollapse, onRefresh,
         <span className="min-w-0 flex-1 truncate font-mono text-[12.5px] text-cs-faint">{branches?.current ?? ""}</span>
         <HeadButton icon="collapse" label="Close every folder" size={14} onClick={onCollapse} />
         <HeadButton icon="refresh" label="Read the folder again" size={14} onClick={onRefresh} />
+        {onBrowse ? <HeadButton icon="expand" label="Open in the files window" size={13} onClick={onBrowse} /> : null}
         <HeadButton icon="more" label="Folder actions" size={14} onClick={(event) => { const box = event.currentTarget.getBoundingClientRect(); onMenu(box.right - 228, box.bottom + 4); }} />
       </div>
       <label className="mt-2 flex h-8 items-center gap-2.5 rounded-lg border border-cs-line px-3 focus-within:border-cs-local">

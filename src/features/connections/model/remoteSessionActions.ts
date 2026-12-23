@@ -9,6 +9,8 @@ type RemoteActions = {
   compact: () => boolean;
   approve: (requestId: number, decision: ApprovalDecision) => void;
   answer: (requestId: number, reply: UserQuestionReply) => void;
+  /** Points a chat that has not started at another working folder of its project. */
+  workIn: (tree: { path: string }) => Promise<void>;
 };
 
 const actions = new Map<string, RemoteActions>();

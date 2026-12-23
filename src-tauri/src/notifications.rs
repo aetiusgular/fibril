@@ -80,6 +80,7 @@ pub fn open_notification_settings(app: AppHandle) -> Result<(), String> {
 mod platform {
     use std::cell::RefCell;
     use std::ptr::NonNull;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::mpsc;
     use std::time::Duration;
 
@@ -199,14 +200,31 @@ mod platform {
         .flatten()
     }
 
+    /// Questions that are still on the screen.
+    static ASKING: AtomicUsize = AtomicUsize::new(0);
+
+    /// macOS 27 reports "denied" from the moment the question appears until it
+    /// is answered (seen on 27.2.1: 0 before the request, 1 from 0.4 s on, for
+    /// as long as nobody pressed anything). Nobody has said no yet, so a
+    /// question that is still open reads as one.
+    fn while_asking(permission: Permission, asking: bool) -> Permission {
+        match permission {
+            Permission::Denied if asking => Permission::Prompt,
+            other => other,
+        }
+    }
+
     pub(super) async fn permission(_app: &AppHandle) -> Permission {
-        wait(query_permission(), None)
+        let permission = wait(query_permission(), None)
             .await
-            .unwrap_or(Permission::Denied)
+            .unwrap_or(Permission::Denied);
+        while_asking(permission, ASKING.load(Ordering::Relaxed) > 0)
     }
 
     pub(super) async fn request_permission(app: &AppHandle) -> Permission {
+        ASKING.fetch_add(1, Ordering::Relaxed);
         wait(start_request(), None).await;
+        ASKING.fetch_sub(1, Ordering::Relaxed);
         permission(app).await
     }
 
@@ -388,6 +406,13 @@ mod platform {
                 ),
                 Permission::Granted,
             );
+        }
+
+        #[test]
+        fn a_question_nobody_has_answered_is_not_a_no() {
+            assert_eq!(while_asking(Permission::Denied, true), Permission::Prompt);
+            assert_eq!(while_asking(Permission::Denied, false), Permission::Denied);
+            assert_eq!(while_asking(Permission::Granted, true), Permission::Granted);
         }
 
         #[test]

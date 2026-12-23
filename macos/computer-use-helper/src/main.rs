@@ -269,10 +269,7 @@ mod tests {
             out.contains("FIBRIL_APP_ID=com.opone111.fibril.dev"),
             "{out}"
         );
-        let (ok, out) = dry_run(&[
-            ("HELPER_DEBUG", "1"),
-            ("FIBRIL_APP_ID", "com.example.mine"),
-        ]);
+        let (ok, out) = dry_run(&[("HELPER_DEBUG", "1"), ("FIBRIL_APP_ID", "com.example.mine")]);
         assert!(
             ok && out.contains("FIBRIL_APP_ID=com.example.mine"),
             "{out}"
@@ -314,10 +311,7 @@ mod tests {
             out.contains(&format!("--sign {a} ")),
             "signs by the SHA-1: {out}"
         );
-        assert!(
-            out.contains("FIBRIL_APP_ID=com.opone111.fibril "),
-            "{out}"
-        );
+        assert!(out.contains("FIBRIL_APP_ID=com.opone111.fibril "), "{out}");
         assert!(
             out.contains("--identifier com.opone111.fibril.computer-use "),
             "{out}"
@@ -333,7 +327,9 @@ mod tests {
         let twice = dir.join("twice.txt");
         std::fs::write(
             &twice,
-            format!("  1) {a} \"Fibril Dev\"\n  2) {b} \"Fibril Dev\"\n     2 valid identities found\n"),
+            format!(
+                "  1) {a} \"Fibril Dev\"\n  2) {b} \"Fibril Dev\"\n     2 valid identities found\n"
+            ),
         )
         .unwrap();
         let (ok, out) = dry_run(&[

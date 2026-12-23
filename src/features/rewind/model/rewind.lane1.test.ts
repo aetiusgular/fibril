@@ -227,8 +227,11 @@ describe("forkBlocks and forkTitle", () => {
   });
 
   it("marks the title", () => {
-    expect(forkTitle("Fix it", false)).toBe("Fix it (fork)");
-    expect(forkTitle("", true)).toBe("Chat (fork, approximate)");
+    // In front, because a chat's row in the list cuts its title at the end.
+    expect(forkTitle("Fix it", false)).toBe("Fork: Fix it");
+    expect(forkTitle("", true)).toBe("Fork: Chat (approximate)");
+    expect(forkTitle("Fork: Fix it (approximate)", true)).toBe("Fork 2: Fix it (approximate)");
+    expect(forkTitle("Fork 2: Fix it", false)).toBe("Fork 3: Fix it");
   });
 });
 
@@ -256,7 +259,7 @@ describe("forkSessionAt", () => {
     );
     expect(result.approximate).toBe(false);
     expect(result.session.providerSessionId).toBe("thr_2");
-    expect(result.session.title).toBe("Fix the parser (fork)");
+    expect(result.session.title).toBe("Fork: Fix the parser");
     expect(result.session.blocks).toHaveLength(2);
   });
 

@@ -389,3 +389,69 @@ describe("native glass", () => {
     await vi.waitFor(() => expect(hasGlass()).toBe(true));
   });
 });
+
+describe("the chat layout's opacity slider", () => {
+  const sent = () => invoke.mock.calls.filter(([name]) => name === "set_window_glass_enabled").map(([, args]) => args);
+  const blurs = () => invoke.mock.calls.filter(([name]) => name === "set_window_background_blur").map(([, args]) => args.radius);
+  beforeEach(() => {
+    vi.resetModules();
+    localStorage.removeItem("fibril.chatLayout");
+    document.documentElement.classList.add("layout-chat", "layout-inset");
+    invoke.mockResolvedValue(true);
+  });
+
+  it.each(["mac", "linux", "windows"])("keeps the window solid at the top and see-through below it (%s)", async (system) => {
+    platform.isMac = system === "mac";
+    platform.isLinux = system === "linux";
+    const { applySidebarOpacity, syncNativeGlass } = await import("./appearance");
+    applySidebarOpacity(1);
+    syncNativeGlass("dark");
+    await vi.waitFor(() => expect(sent().at(-1)).toMatchObject({ enabled: false }));
+    expect(hasGlass()).toBe(false);
+    applySidebarOpacity(0.5);
+    syncNativeGlass("dark");
+    await vi.waitFor(() => expect(hasGlass()).toBe(true));
+    expect(sent().at(-1)).toMatchObject({ enabled: true });
+    syncNativeGlass("light");
+    expect(hasGlass()).toBe(false);
+  });
+
+  it("hands a Mac the whole window's tint", async () => {
+    platform.isMac = true;
+    const { applySidebarOpacity, syncNativeGlass } = await import("./appearance");
+    document.documentElement.style.setProperty("--window-background-opacity", "0.4");
+    applySidebarOpacity(0.5);
+    syncNativeGlass("dark");
+    // The share the page paints elsewhere: 1 - 0.6 x (1 - 0.5) x (1 - 0.5).
+    expect(sent().at(-1).opacity).toBeCloseTo(0.85, 6);
+    await vi.waitFor(() => expect(document.documentElement.classList.contains("has-native-glass-tint")).toBe(true));
+  });
+
+  it("turns the blur off without making the window solid", async () => {
+    platform.isMac = true;
+    const { applySidebarBlur, applySidebarOpacity, loadSidebarBlur, saveInsetGlass, syncNativeGlass } = await import("./appearance");
+    applySidebarOpacity(0.5);
+    saveInsetGlass(false);
+    applySidebarBlur(loadSidebarBlur());
+    expect(blurs().at(-1)).toBe(1);
+    syncNativeGlass("dark");
+    await vi.waitFor(() => expect(hasGlass()).toBe(true));
+    saveInsetGlass(true);
+    applySidebarBlur(loadSidebarBlur());
+    expect(blurs().at(-1)).toBe(60);
+  });
+
+  it("follows a change made in another window", async () => {
+    const { activateWindowAppearance, initAppearance } = await import("./appearance");
+    initAppearance();
+    activateWindowAppearance();
+    await vi.waitFor(() => expect(sent().at(-1)).toMatchObject({ enabled: false }));
+    localStorage.setItem("fibril.sidebarOpacity", "0.4");
+    window.dispatchEvent(new StorageEvent("storage", { key: "fibril.sidebarOpacity" }));
+    expect(document.documentElement.style.getPropertyValue("--sidebar-opacity")).toBe("0.4");
+    await vi.waitFor(() => expect(hasGlass()).toBe(true));
+    localStorage.setItem("fibril.background", "#102030");
+    window.dispatchEvent(new StorageEvent("storage", { key: "fibril.background" }));
+    expect(document.documentElement.style.getPropertyValue("--color-cs-canvas").toLowerCase()).toBe("#102030");
+  });
+});

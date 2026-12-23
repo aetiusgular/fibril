@@ -27,6 +27,11 @@ export function hasHeadlessChildBackend(): boolean {
   return backend !== undefined;
 }
 
+/** What runs the agents instead of the desktop app, in the host program. */
+export function headlessChildBackend(): ChildBackend | undefined {
+  return backend;
+}
+
 /** Provider-owned transcript files are read on the machine running the child. */
 export function readHarnessTextFile(path: string): Promise<string> {
   return invoke<string>(backend ? "harness_read_text_file" : "read_text_file", {

@@ -10,8 +10,10 @@ import {
   useSyncExternalStore,
   type CSSProperties,
   type PointerEvent as ReactPointerEvent,
+  type ReactNode,
 } from "react";
 import { Composer } from "./Composer";
+import type { RemoteFeatures } from "../../connections/model/protocol";
 import type { Worktree } from "../../source-control/model/worktrees";
 import {
   orchestrationCheckoutCwd,
@@ -197,6 +199,8 @@ export type SessionPaneProps = {
   onBranchChange: (sessionId: string) => void;
   onWorktreeChange?: (sessionId: string, tree: Worktree) => Promise<void>;
   onRemoteSnapshot?: (shellId: string, snapshot?: HostSession) => void;
+  /** A chat on another machine has begun there. */
+  onRemoteStarted?: (shellId: string) => void;
   onWorkspaceModeChange: (
     sessionId: string,
     mode: WorkspaceMode,
@@ -328,10 +332,12 @@ export type SessionPaneProps = {
 type Props = SessionPaneProps & {
   /** The session runtime is on another machine. */
   remoteSession?: boolean;
-  remoteFeatures?: { attachments: boolean; plan: boolean; draft: boolean };
+  remoteFeatures?: RemoteFeatures;
   /** An opened host conversation whose transcript has not arrived yet. */
   remoteSessionLoading?: boolean;
   remoteSessionStarted?: boolean;
+  /** A word on the machine this chat runs on, right above the message box. */
+  aboveComposer?: ReactNode;
   allowedModelHarnesses?: readonly HarnessId[];
 };
 
@@ -346,6 +352,7 @@ export const SessionPane = memo(function SessionPane(input: SessionPaneProps) {
         shell={props.session}
         visible={props.visible}
         onSnapshot={props.onRemoteSnapshot}
+        onStarted={props.onRemoteStarted}
         onOpenFile={props.onOpenFile}
         onOpenDiff={props.onOpenDiff}
         onOpenPlan={props.onOpenPlan}
@@ -360,6 +367,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
   remoteFeatures,
   remoteSessionLoading = false,
   remoteSessionStarted = false,
+  aboveComposer,
   allowedModelHarnesses,
   session,
   workspaceSwitchingSessionId,
@@ -750,13 +758,15 @@ const LocalSessionPane = memo(function LocalSessionPane({
     !session.inboxAsk &&
     !session.ephemeral &&
     !monoForSession(session.id);
+  const rulesAvailable =
+    sessionToolsAvailable || (remote && !!remoteFeatures?.rules);
   const changeToolAccess = useMemo(
     () =>
-      sessionToolsAvailable && onSessionToolsChange
+      rulesAvailable && onSessionToolsChange
         ? (toolAccess: ToolAccess) =>
             onSessionToolsChange(session.id, { toolAccess })
         : undefined,
-    [onSessionToolsChange, session.id, sessionToolsAvailable],
+    [onSessionToolsChange, session.id, rulesAvailable],
   );
   const approvalRules = useSessionApprovalRules(
     session.harness,
@@ -764,7 +774,6 @@ const LocalSessionPane = memo(function LocalSessionPane({
     changeToolAccess,
   );
   const reviewHidden =
-    remote ||
     !!session.inboxAsk ||
     !!session.worktreeRemoved ||
     monoTranscript.viewingOlderPage ||
@@ -1054,6 +1063,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
       // changed after it started. Changes apply to new chats only.
       children={
         <>
+          {aboveComposer}
           <ElsewhereLine sessionId={session.id} />
           <StaleInstructionsLine
             session={session}
@@ -1064,7 +1074,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
           />
         </>
       }
-      sessionUsed={sessionWasUsed(session)}
+      sessionUsed={sessionWasUsed(session) || remoteSessionStarted}
       privacySession={session}
       onPrivacyPatch={
         sessionToolsAvailable && onSessionToolsChange

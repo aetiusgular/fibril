@@ -27,7 +27,7 @@ export function ArtifactsPage({ active, chats, projectOf, onOpen }: {
   const projects = [...new Map(rows.flatMap((row) => (row.project ? [[row.project.key, row.project.name] as [string, string]] : []))).entries()];
   const now = Date.now();
   return (
-    <div data-artifacts-page className="@container cs-scroll flex min-h-0 flex-1 flex-col overflow-y-auto bg-cs-canvas px-8 text-cs-text">
+    <div data-artifacts-page className="cs-canvas @container cs-scroll flex min-h-0 flex-1 flex-col overflow-y-auto px-8 text-cs-text">
       <div className="mx-auto w-full max-w-[1020px] pb-12 pt-4">
         <header className="flex items-center gap-4">
           <h1 className="flex-1 text-[22px] font-medium leading-8 tracking-[-0.01em]">Artifacts</h1>

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import type { RecentProject } from "../../projects/model/recents";
-import { projectName } from "../../../shared/lib/paths";
+import { projectLabel } from "../../workspace/model/tabGroups";
 import {
   readProjectContext,
   subscribeProjectContext,
@@ -155,7 +155,7 @@ export function MemoryPage({
             className="flex flex-col gap-1.5"
           >
             <h3 className="text-[13px] font-medium text-content">
-              {projectName(project)} memory
+              {projectLabel(project)} memory
             </h3>
             {loaded && !loaded.entries.length ? (
               <p className={NOTE}>Nothing remembered yet.</p>

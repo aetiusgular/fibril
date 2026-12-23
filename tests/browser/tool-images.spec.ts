@@ -46,14 +46,15 @@ test("a tool call that returned images shows them as small thumbnails", async ({
 
   const thumbnail = strips.nth(0).locator("[data-tool-image]");
   await expect(thumbnail.locator("img")).toBeVisible();
-  const box = (await thumbnail.boundingBox())!;
-  expect(box.height).toBe(40);
-  // The strip sits under its own row, not beside it.
-  const row = (await page
-    .getByLabel(`Tool call: ${SHOT}`)
-    .first()
-    .boundingBox())!;
-  expect(box.y).toBeGreaterThanOrEqual(row.y + row.height - 1);
+  // The strip sits under its own row, not beside it. Both are measured in one
+  // go, because the list still slides into place while it opens.
+  const row = page.getByLabel(`Tool call: ${SHOT}`).first();
+  const { height, below } = await thumbnail.evaluate((element, above) => {
+    const box = element.getBoundingClientRect();
+    return { height: box.height, below: box.top - above!.getBoundingClientRect().bottom };
+  }, await row.elementHandle());
+  expect(height).toBe(40);
+  expect(below).toBeGreaterThanOrEqual(-1);
 
   // A thumbnail is a small drawing of the image, not the 640 px original.
   const drawn = await thumbnail.locator("img").evaluate((img) => ({

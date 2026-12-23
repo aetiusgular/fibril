@@ -239,7 +239,7 @@ function dropMacScreenshotTwins(files: File[]): File[] {
 }
 
 export async function pickAttachments(): Promise<Attachment[]> {
-  const paths = await pickFilePaths();
+  const paths = await pickFilePaths(undefined, { action: "Attach" });
   if (!paths?.length) return [];
   return attachmentsFromPaths(paths);
 }

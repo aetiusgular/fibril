@@ -2419,6 +2419,29 @@ fn parse_git_decorations(
     (is_head, refs)
 }
 
+/// Where a repository came from, so another machine can clone it.
+#[tauri::command(async)]
+pub fn git_origin(cwd: String) -> Option<String> {
+    let root = expand_home(&cwd);
+    let names = git_remote_names(&root);
+    let name = names
+        .iter()
+        .find(|name| *name == "origin")
+        .or_else(|| names.first())?;
+    shared_address(&git_stdout(&root, &["remote", "get-url", name])?)
+}
+
+/// Only addresses that mean the same elsewhere, and without a sign-in in them.
+fn shared_address(url: &str) -> Option<String> {
+    let url = url.trim();
+    if let Some(rest) = url.strip_prefix("https://") {
+        let (host, path) = rest.split_once('/')?;
+        let host = host.rsplit('@').next()?;
+        return Some(format!("https://{host}/{path}"));
+    }
+    (url.starts_with("git@") || url.starts_with("ssh://")).then(|| url.to_string())
+}
+
 fn git_remote_names(root: &Path) -> Vec<String> {
     git_run(root, &["remote"])
         .unwrap_or_default()
@@ -7343,6 +7366,29 @@ pub async fn git_review_patch(cwd: String) -> Result<GitReviewPatch, String> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn an_address_is_shared_without_the_sign_in_in_it() {
+        for (url, shared) in [
+            (
+                "https://github.com/me/kit.git\n",
+                Some("https://github.com/me/kit.git"),
+            ),
+            (
+                "https://me:ghp_secret@github.com/me/kit",
+                Some("https://github.com/me/kit"),
+            ),
+            (
+                "git@github.com:me/kit.git",
+                Some("git@github.com:me/kit.git"),
+            ),
+            ("/home/me/kit", None),
+            ("../kit", None),
+            ("http://localhost:3000/me/kit", None),
+        ] {
+            assert_eq!(super::shared_address(url).as_deref(), shared, "{url}");
+        }
+    }
 
     fn review_repo(label: &str) -> PathBuf {
         let root = std::env::temp_dir().join(format!("fibril-review-{label}-{}", Uuid::new_v4()));

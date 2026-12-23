@@ -1,9 +1,22 @@
-import type { Block, Session, RuntimeMode } from "../../sessions/model/session";
+import type {
+  Block,
+  Session,
+  RuntimeMode,
+  ToolAccess,
+} from "../../sessions/model/session";
 import type { UserQuestionReply } from "../../sessions/model/userQuestion";
 import type { AgentModel } from "../../sessions/model/models";
 import type { LinkedWorkItem } from "../../sessions/model/session";
 
 export const HOST_PROTOCOL_VERSION = 1;
+/** What a chat box offers for a chat on another machine. */
+export type RemoteFeatures = {
+  attachments: boolean;
+  plan: boolean;
+  draft: boolean;
+  /** The chat keeps what it may do without asking. */
+  rules?: boolean;
+};
 export const REMOTE_PROVIDERS = [
   "codex",
   "claude",
@@ -25,8 +38,27 @@ export type HostDescriptor = {
   providers: RemoteProvider[];
   capabilities: string[];
   platform?: "win32" | "darwin" | "linux";
+  /** Which build of the host program answers. */
+  program?: string;
 };
-export type HostProject = { id: string; cwd: string; name: string };
+export type HostProject = {
+  id: string;
+  cwd: string;
+  name: string;
+  /** The folder of one chat that has no project. */
+  chat?: boolean;
+  /** Holds a git repository. */
+  repo?: boolean;
+};
+/** Every chat on a machine. `tag` stands for exactly this answer. */
+export type HostOverview =
+  | { tag: string; same: true }
+  | {
+      tag: string;
+      same?: undefined;
+      projects: HostProject[];
+      sessions: HostSessionSummary[];
+    };
 export type HostDirectory = {
   path: string;
   parent: string | null;
@@ -58,6 +90,8 @@ export type HostSession = {
   autoWorktreeBranch?: string;
   /** Host-only: the revision at which each block last changed. */
   blockRevisions?: Record<string, number>;
+  /** Host-only: a system prompt file is kept beside the database. */
+  preamble?: Omit<HostPreamble, "file">;
 };
 export type HostSessionSummary = Omit<
   HostSession,
@@ -73,6 +107,13 @@ export type HostSessionSummary = Omit<
   createdAt?: number;
   linkedWorkItem?: LinkedWorkItem;
   needsInput?: boolean;
+  /** What the last turn ended with, when it failed. */
+  error?: string;
+  /** The first line of the last reply. */
+  lastLine?: string;
+  /** The blocks a card about this chat needs: its turn, the step it is on and what it asks. */
+  brief?: Block[];
+  question?: Session["pendingQuestion"];
   branch?: string;
   worktreeCwd?: string;
   repo?: string;
@@ -141,17 +182,25 @@ export function applySessionSync(
     },
   };
 }
+/**
+ * What a chat is told at its start, the way its agent takes it: as a file for
+ * its system prompt, as developer instructions, or ahead of the first message.
+ */
+export type HostPreamble = { file?: string; developer?: string; message?: string };
 export type HostCommand =
   | {
       type: "create";
       commandId: string;
       projectId: string;
+      /** The app's own ID for the chat, so it is the same chat on both sides. */
+      sessionId?: string;
       worktreeCwd?: string;
       autoWorktreeBranch?: string;
       harness: RemoteProvider;
       model: string;
       modelSettings?: Record<string, string>;
       runtimeMode: RuntimeMode;
+      preamble?: HostPreamble;
     }
   | {
       type: "configure";
@@ -160,6 +209,13 @@ export type HostCommand =
       model: string;
       modelSettings: Record<string, string>;
       runtimeMode: RuntimeMode;
+    }
+  | {
+      /** What this chat may do without asking, or not at all. It holds at once. */
+      type: "rules";
+      commandId: string;
+      sessionId: string;
+      toolAccess: ToolAccess;
     }
   | { type: "compact"; commandId: string; sessionId: string }
   | {
@@ -171,7 +227,30 @@ export type HostCommand =
       intent?: "default" | "plan" | "build";
       draftBlockId?: string;
       planBlockId?: string;
+      /** Sends the message that waits under this ID, whatever `text` says. */
+      queuedMessageId?: string;
     }
+  | {
+      /** A message for when the running turn ends, or for that turn itself. */
+      type: "queue";
+      commandId: string;
+      sessionId: string;
+      text: string;
+      attachments?: RemoteAttachment[];
+      intent?: "default" | "plan";
+      /** Hands it to the agent now where the agent takes one mid-turn. */
+      steer?: boolean;
+    }
+  | { type: "queueSteer"; commandId: string; sessionId: string; messageId: string }
+  | {
+      type: "queueEdit";
+      commandId: string;
+      sessionId: string;
+      messageId: string;
+      /** Without a text the message is taken out. */
+      text?: string;
+    }
+  | { type: "queueResume"; commandId: string; sessionId: string }
   | {
       type: "draft";
       commandId: string;
@@ -221,6 +300,8 @@ export type SshSetup = {
   id: string;
   message: string;
   prompt?: { id: string; message: string; confirm: boolean } | null;
+  /** What the server says before it lets anyone in, when it names a page to open. */
+  page?: string | null;
   done: boolean;
   error?: string | null;
   machine?: RemoteMachine | null;

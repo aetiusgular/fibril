@@ -35,7 +35,8 @@ import {
   rankProjectFiles,
   recentOpenedFiles,
 } from "../../files/model/fileIndex";
-import { prettyCwd, projectName } from "../../../shared/lib/paths";
+import { prettyCwd } from "../../../shared/lib/paths";
+import { projectLabel } from "../../workspace/model/tabGroups";
 import { IS_MAC } from "../../../platform/tauri/platform";
 import { isLocalProject, type RecentProject } from "../../projects/model/recents";
 import {
@@ -608,7 +609,7 @@ function rowCopy(
     return {
       icon: <HarnessIcon harness={hit.harness} className="size-3.5" />,
       title: <MatchText text={hit.title} positions={hit.positions} active />,
-      meta: projectName(hit.cwd),
+      meta: projectLabel(hit.cwd),
     };
   }
   if (hit.kind === "message") {

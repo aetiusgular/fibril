@@ -33,7 +33,7 @@ export function FileHead({ path, relative, status, failed, views, view, onView, 
     else onMore?.(id);
   };
   return (
-    <header data-file-head className="flex h-[38px] shrink-0 items-center gap-2 border-b border-cs-line bg-cs-canvas pl-4 pr-2 font-sans text-cs-text">
+    <header data-file-head className="cs-canvas flex h-[38px] shrink-0 items-center gap-2 border-b border-cs-line pl-4 pr-2 font-sans text-cs-text">
       <span title={path} className="cs-selectable min-w-0 flex-1 truncate font-mono text-[13px] text-cs-muted">{relative}</span>
       <span role="status" title={status} className={`max-w-64 shrink-0 truncate text-xs ${failed && !note ? "text-cs-bad" : "text-cs-faint"}`}>{note || status}</span>
       {button ? <HeadButton icon={button.icon} label={button.label} size={14} onClick={button.onClick} /> : null}

@@ -35,6 +35,11 @@ it("closes a turn that took in a message under its last reply", () => {
   expect(reply.compareDocumentPosition(rows()[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
+it("names the model of the turn a message joined, where the message does not", () => {
+  show(turn(true).map(({ turnModel, ...block }) => (block.id === "s1" ? block : { ...block, ...(turnModel ? { turnModel } : {}) }) as Block));
+  expect(rows().map((row) => row.getAttribute("aria-label"))).toEqual(["Qwen4 35B worked for 42s"]);
+});
+
 it("still lets you copy what was said before the message came in", () => {
   const blocks = turn(true);
   blocks.splice(1, 0, { id: "p", role: "assistant", text: "On it." });

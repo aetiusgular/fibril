@@ -17,8 +17,10 @@ import {
 } from "../../../shared/lib/drag";
 import { FileTree } from "./FileTree";
 
-const { iconRender, directories, clipboardFiles, copied, dragDrop } =
+const { iconRender, directories, clipboardFiles, copied, dragDrop, removed, disk } =
   vi.hoisted(() => ({
+    removed: [] as { command: string; path: string }[],
+    disk: { trash: true },
     iconRender: vi.fn(),
     directories: new Map<string, FsEntry[]>(),
     clipboardFiles: [] as string[],
@@ -35,6 +37,11 @@ vi.mock("@tauri-apps/api/core", () => ({
     if (command === "copy_path") {
       copied.push({ from: args.from, destParent: args.destParent });
       return `${args.destParent}/${args.from.split("/").pop()}`;
+    }
+    if (command === "trash_paths" && !disk.trash) throw "This disk has no Trash.";
+    if (command === "trash_paths" || command === "delete_path") {
+      removed.push({ command, path: args.path ?? args.paths[0] });
+      return null;
     }
     throw new Error(`Unexpected command: ${command}`);
   }),
@@ -132,6 +139,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
   clipboardFiles.length = 0;
   copied.length = 0;
+  removed.length = 0;
+  disk.trash = true;
 });
 
 describe("FileTree render isolation", () => {
@@ -581,5 +590,34 @@ describe("FileTree in the chat layout", () => {
     expect(row("first.ts").closest("[hidden]")).not.toBeNull();
     await press(box, { key: "Escape" });
     expect(row("first.ts").closest("[hidden]")).toBeNull();
+  });
+});
+
+describe("FileTree removes files", () => {
+  const confirm = vi.fn(() => false);
+  beforeEach(() => {
+    confirm.mockReset();
+    vi.stubGlobal("confirm", confirm);
+    saveSelected(cwd, `${cwd}/first.ts`);
+  });
+
+  it("moves a file to the Trash without a question", async () => {
+    props.onFileDeleted = vi.fn();
+    await act(async () => render());
+    await press(row("first.ts"), { key: "Delete" });
+    expect(removed).toEqual([{ command: "trash_paths", path: `${cwd}/first.ts` }]);
+    expect(confirm).not.toHaveBeenCalled();
+    expect(props.onFileDeleted).toHaveBeenCalledWith(`${cwd}/first.ts`);
+  });
+
+  it("asks before it deletes for good, where there is no Trash", async () => {
+    disk.trash = false;
+    await act(async () => render());
+    await press(row("first.ts"), { key: "Delete" });
+    expect(confirm).toHaveBeenCalledWith("“first.ts” could not go to the Trash. Delete “first.ts” for good?");
+    expect(removed).toEqual([]);
+    confirm.mockReturnValue(true);
+    await press(row("first.ts"), { key: "Delete" });
+    expect(removed).toEqual([{ command: "delete_path", path: `${cwd}/first.ts` }]);
   });
 });

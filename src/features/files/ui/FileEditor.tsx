@@ -1,4 +1,5 @@
 import { acceptCompletion, completionStatus } from "@codemirror/autocomplete";
+import { fileProblem } from "../model/fileProblem";
 import { indentLess, indentMore } from "@codemirror/commands";
 import {
   foldGutter,
@@ -505,16 +506,14 @@ export function FileEditor({
   }
 
   if (loadState.status === "error") {
+    const problem = fileProblem(path, loadState.message);
     return (
       <div className="grid h-full place-items-center p-6">
         <div className="max-w-md text-center">
-          <AlertCircle className="mx-auto mb-3 size-5 text-red-400" />
-          <p className="text-[13px] text-content">
-            Couldn’t open {basename(path)}
-          </p>
-          <p className="mt-1 text-[12px] leading-5 text-content/50">
-            {loadState.message}
-          </p>
+          <AlertCircle className={`mx-auto mb-3 size-5 ${problem.gone ? "text-content/40" : "text-red-400"}`} />
+          <p className="text-[13px] text-content">{problem.title}</p>
+          <p className="mt-1 text-[12px] leading-5 text-content/50">{problem.text}</p>
+          <p className="mt-1 truncate font-mono text-[11px] text-content/40">{relativePath}</p>
           <button
             type="button"
             onClick={() => setReloadKey((value) => value + 1)}
@@ -618,7 +617,7 @@ export function FileEditor({
             : "");
     const editing = view === "source" || view === "edit" || view === "changes";
     return (
-      <div className="flex h-full min-h-0 min-w-0 flex-col bg-cs-canvas">
+      <div className="flex h-full min-h-0 min-w-0 flex-col">
         <FileHead
           path={path}
           relative={relativePath}

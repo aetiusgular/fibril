@@ -312,3 +312,28 @@ it("uses the terminal-specific font stack", async () => {
     document.documentElement.style.removeProperty("--font-terminal");
   }
 });
+
+it.each([["dark", "#141517", "#4da3f5"], ["light", "#ffffff", "#4078f2"]])("gives a selection a color that is not mixed with nothing (%s)", async (scheme, canvas, accent) => {
+  const { host, root } = setup();
+  const page = document.documentElement;
+  page.classList.toggle("theme-light", scheme === "light");
+  page.style.setProperty("--color-cs-canvas", canvas);
+  page.style.setProperty("--color-accent", accent);
+  try {
+    await act(async () => root.render(createElement(TerminalView, { id: `colors-${scheme}`, cwd: "/tmp", active: true })));
+    const theme = xterm.options[0].theme!;
+    const brightness = (hex: string) => [1, 3, 5].reduce((sum, at) => sum + parseInt(hex.slice(at, at + 2), 16), 0) / 3;
+    for (const color of [theme.selectionBackground!, theme.selectionInactiveBackground!]) {
+      // Anything with an alpha is laid over black by xterm.
+      expect(color).toMatch(/^#[\da-f]{6}$/);
+      const apart = brightness(color) - brightness(canvas);
+      expect(scheme === "light" ? apart : -apart).toBeLessThan(-8);
+    }
+    expect(theme.selectionBackground).not.toBe(theme.selectionInactiveBackground);
+  } finally {
+    act(() => root.unmount());
+    host.remove();
+    page.classList.remove("theme-light");
+    page.style.cssText = "";
+  }
+});

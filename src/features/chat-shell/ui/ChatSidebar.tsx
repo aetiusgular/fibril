@@ -1,6 +1,10 @@
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ExplorerMenu, type ExplorerMenuItem } from "../../files/ui/ExplorerMenu";
 import { MOD } from "../../../platform/tauri/platform";
+import { prettyCwd } from "../../../shared/lib/paths";
+import { useMachineAway } from "../../connections/model/connections";
+import { parseRemotePath } from "../../connections/model/remoteProjects";
+import { machineName } from "../../connections/model/runsOn";
 import type { SessionSummary } from "../../sessions/data/sessionStore";
 import { sessionDisplayTitle } from "../../sessions/model/session";
 import { groupChats, shortAge, type ChatGroupBy, type ChatState } from "../model/chatGroups";
@@ -17,6 +21,8 @@ export type ShellProject = {
   repo: boolean;
   /** A picture picked for it, in place of the folder or repo icon. */
   logo?: string | null;
+  /** The machine it is on, where that is not this computer. */
+  machine?: string;
 };
 export type ShellPage = "chat" | "new" | "search" | "agents" | "artifacts" | "scheduled";
 
@@ -66,12 +72,26 @@ export type ChatSidebarProps = {
   onArchiveChat: (id: string) => void;
   onDeleteChat: (id: string) => void;
   onSettings: () => void;
+  /** Takes the place above the foot where a line of news can go. */
+  newsRef?: (place: HTMLDivElement | null) => void;
 };
 
 const ROW =
   "group/row flex h-[30px] w-full shrink-0 cursor-default items-center rounded-[7px] px-2.5 text-left text-[13px] leading-[18px] outline-none focus-visible:ring-1 focus-visible:ring-cs-local";
 const row = (on: boolean) =>
   `${ROW} ${on ? "bg-cs-selected font-medium text-cs-text" : "text-cs-text/85 hover:bg-cs-selected/55"}`;
+
+const machineOf = (cwd: string) => parseRemotePath(cwd)?.environmentId;
+/** Marks what is on another machine. The row's title says which. */
+function OnMachine({ machine }: { machine: string }) {
+  const away = useMachineAway(machine);
+  const says = `On ${machineName(machine)}${away ? ", which can’t be reached right now" : ""}`;
+  return (
+    <span role="img" aria-label={says} title={says} className={`grid shrink-0 place-items-center ${away ? "text-cs-wait" : "text-cs-faint"}`}>
+      <ShellIcon name="machine" size={12} />
+    </span>
+  );
+}
 
 function NavRow({ icon, label, end, wait, on, onClick }: {
   icon: ShellIconName; label: string; end?: string; wait?: boolean; on: boolean; onClick: () => void;
@@ -174,7 +194,7 @@ function ChatSidebarView(props: ChatSidebarProps) {
                 key={project.key}
                 type="button"
                 data-project-row={project.key}
-                title={project.path}
+                title={prettyCwd(project.path)}
                 aria-current={on ? "page" : undefined}
                 onClick={() => props.onOpenProject(project.path)}
                 onContextMenu={(event) => {
@@ -185,6 +205,7 @@ function ChatSidebarView(props: ChatSidebarProps) {
               >
                 <ProjectIcon project={project} />
                 <span className="min-w-0 flex-1 truncate">{project.name}</span>
+                {project.machine ? <OnMachine machine={project.machine} /> : null}
               </button>
             );
           })}
@@ -233,7 +254,7 @@ function ChatSidebarView(props: ChatSidebarProps) {
                     key={entry.id}
                     type="button"
                     data-chat-row={entry.id}
-                    title={project ? `${title}, in ${project.name}` : title}
+                    title={`${title}${project ? `, in ${project.name}` : ""}${machineOf(entry.cwd) ? `, on ${machineName(machineOf(entry.cwd)!)}` : ""}`}
                     aria-current={on ? "page" : undefined}
                     onClick={() => props.onOpenChat(entry.id)}
                     onPointerEnter={() => props.onPrefetchChat?.(entry.id)}
@@ -246,6 +267,7 @@ function ChatSidebarView(props: ChatSidebarProps) {
                   >
                     <span aria-hidden className="cs-project-mark h-3.5 w-[3px] shrink-0 rounded-sm" style={{ background: project?.color ?? "transparent" }} />
                     <span className="min-w-0 flex-1 truncate">{title}</span>
+                    {machineOf(entry.cwd) ? <OnMachine machine={machineOf(entry.cwd)!} /> : null}
                     {state === "idle" ? (
                       <span className="shrink-0 text-xs font-normal tabular-nums text-cs-faint">{shortAge(entry.updatedAt, now)}</span>
                     ) : (
@@ -262,6 +284,8 @@ function ChatSidebarView(props: ChatSidebarProps) {
           {more ? <div ref={loadMore} aria-hidden className="h-px" /> : null}
         </section>
       </div>
+      {/* News that can wait, such as updates for the harnesses. */}
+      <div ref={props.newsRef} className="shrink-0 px-2" />
       <footer className="flex h-12 shrink-0 items-center gap-2.5 border-t border-cs-line pl-[18px] pr-2">
         <div className="flex min-w-0 flex-1 items-center gap-2.5">{props.usage}</div>
         <HeadButton icon="gear" label={`Settings (${MOD},)`} onClick={props.onSettings} />

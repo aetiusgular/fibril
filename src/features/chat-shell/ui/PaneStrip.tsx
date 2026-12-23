@@ -46,6 +46,8 @@ export type PaneStripProps = {
 /** The narrowest a tab gets, in pixels: its mark and the start of its name. */
 const TAB_MIN = 88;
 const ACTIVE_MIN = 128;
+/** Narrower than this, a tab that is not open has no room for a close button beside its name. */
+const SMALL_TAB = 108;
 
 export function PaneStrip(props: PaneStripProps) {
   const { tabs, pane, collapsed } = props;
@@ -171,6 +173,7 @@ function TabButton({ tab, active, focused, project, drop, onSelect, onClose, onK
     <div
       data-strip-tab={tab.id}
       data-tauri-drag-region="false"
+      onPointerEnter={(event) => { event.currentTarget.toggleAttribute("data-small", event.currentTarget.offsetWidth < SMALL_TAB); }}
       onPointerDown={(event) => {
         if (event.button === 0 && !(event.target as Element).closest("[data-tab-close]")) onDragStart(event);
       }}
@@ -195,7 +198,7 @@ function TabButton({ tab, active, focused, project, drop, onSelect, onClose, onK
         onClick={onSelect}
         onDoubleClick={tab.preview ? onKeep : undefined}
         className={`flex h-full min-w-0 flex-1 cursor-default items-center gap-2 pl-3 text-[13px] leading-[18px] outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-cs-local ${
-          active ? `pr-8 font-medium ${focused ? "text-cs-text" : "text-cs-text/80"}` : `${tab.dirty ? "pr-8" : "pr-3"} text-cs-muted hover:text-cs-text`
+          active ? `pr-8 font-medium ${focused ? "text-cs-text" : "text-cs-text/80"}` : `${tab.dirty ? "pr-8" : tab.closable ? "pr-3 group-focus-within/tab:pr-8 group-hover/tab:pr-8 group-data-[small]/tab:!pr-3" : "pr-3"} text-cs-muted hover:text-cs-text`
         }`}
       >
         {tab.icon ? <ShellIcon name={tab.icon} size={14} /> : <StateDot state={tab.state} />}
@@ -208,7 +211,8 @@ function TabButton({ tab, active, focused, project, drop, onSelect, onClose, onK
           aria-label={`Close ${tab.title}${tab.dirty ? ", unsaved changes" : ""}`}
           onClick={onClose}
           className={`absolute right-2 grid size-5 cursor-default place-items-center rounded text-cs-faint outline-none hover:bg-cs-selected hover:text-cs-text focus-visible:opacity-100 ${
-            active || tab.dirty ? "" : "bg-cs-side opacity-0 group-hover/tab:opacity-100"
+            // On a small tab it would be under the pointer that only wants the tab.
+            active || tab.dirty ? "" : "opacity-0 group-hover/tab:opacity-100 group-data-[small]/tab:hidden"
           }`}
         >
           {tab.dirty ? <span className="size-2 rounded-full bg-cs-muted" /> : <ShellIcon name="x" size={12} />}
@@ -226,7 +230,7 @@ function ProjectStack({ tabs, project, lastSeen, short, onOpen, onMenu }: {
   const top = stackTop(tabs, lastSeen);
   const color = project?.color ?? "var(--color-cs-faint)";
   const width = short ? 42 : 172;
-  const tint = `color-mix(in srgb, ${color} 22%, var(--color-cs-raised))`;
+  const tint = `color-mix(in srgb, ${color} 22%, var(--cs-solid-raised))`;
   const ink = `color-mix(in srgb, ${color} 45%, var(--color-cs-text))`;
   const note = stateLabel(top.state);
   const cards = Math.min(tabs.length, 3);
@@ -245,13 +249,13 @@ function ProjectStack({ tabs, project, lastSeen, short, onOpen, onMenu }: {
       className="group/stack relative h-[42px] shrink-0 cursor-default outline-none"
       style={{ width: width + 8 }}
     >
-      {cards > 2 ? <span aria-hidden className="absolute left-2 top-[3px] h-[30px] rounded-[7px] border border-cs-line bg-cs-side transition-transform duration-150 group-hover/stack:translate-x-0.5" style={{ width }} /> : null}
-      {cards > 1 ? <span aria-hidden className="absolute left-1 top-1.5 h-[30px] rounded-[7px] border border-cs-line bg-cs-raised transition-transform duration-150 group-hover/stack:translate-x-px" style={{ width }} /> : null}
+      {cards > 2 ? <span aria-hidden className="absolute left-2 top-[3px] h-[30px] rounded-[7px] border border-cs-line bg-(--cs-solid-side) transition-transform duration-150 group-hover/stack:translate-x-0.5" style={{ width }} /> : null}
+      {cards > 1 ? <span aria-hidden className="absolute left-1 top-1.5 h-[30px] rounded-[7px] border border-cs-line bg-(--cs-solid-raised) transition-transform duration-150 group-hover/stack:translate-x-px" style={{ width }} /> : null}
       <span
         className={`absolute left-0 top-[9px] flex h-8 items-center rounded-[7px] border border-cs-line group-focus-visible/stack:ring-1 group-focus-visible/stack:ring-cs-local ${
           short ? "justify-center gap-1.5" : "gap-2 pl-2.5 pr-2"
         }`}
-        style={{ width, background: short ? tint : "color-mix(in srgb, var(--color-cs-raised) 60%, var(--color-cs-selected))", borderBottom: `2px solid var(--cs-run-line, ${color})` }}
+        style={{ width, background: short ? tint : "color-mix(in srgb, var(--color-cs-text) 4%, var(--cs-solid-raised))", borderBottom: `2px solid var(--cs-run-line, ${color})` }}
       >
         <StateDot state={top.state} />
         {short ? null : <span className="min-w-0 flex-1 truncate text-left text-[13px] leading-[18px] text-cs-text/85">{top.title}</span>}

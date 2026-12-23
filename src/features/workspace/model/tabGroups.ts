@@ -348,6 +348,11 @@ export function resolveTabGroupLabel(
   return overrides?.[project]?.trim() || fallback;
 }
 
+/** A project as the person knows it: the name they gave it, else its folder's. */
+export function projectLabel(path: string): string {
+  return resolveTabGroupLabel(projectKey(path), loadTabGroupLabels(), projectName(path));
+}
+
 export function resolveTabGroupColorIndex(
   project: string,
   overrides?: Record<string, number>,

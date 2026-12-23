@@ -12,6 +12,10 @@ export type RemoteProject = {
   projectId: string;
   /** The folder's path on the host. */
   cwd: string;
+  /** The folder of one chat that has no project. */
+  chat?: boolean;
+  /** Holds a git repository, as the machine said last. */
+  repo?: boolean;
 };
 
 const KEY = "fibril.remote-projects.v2";
@@ -47,12 +51,19 @@ export function parseRemotePath(
   };
 }
 
+// Lists ask for every row, so the text is only read again when it changed.
+let read: { text: string; projects: Record<string, RemoteProject> } | undefined;
 function readAll(): Record<string, RemoteProject> {
   try {
-    const value: unknown = JSON.parse(localStorage.getItem(KEY) ?? "{}");
-    return value && typeof value === "object"
-      ? (value as Record<string, RemoteProject>)
-      : {};
+    const text = localStorage.getItem(KEY) ?? "{}";
+    if (read?.text === text) return read.projects;
+    const value: unknown = JSON.parse(text);
+    const projects =
+      value && typeof value === "object"
+        ? (value as Record<string, RemoteProject>)
+        : {};
+    read = { text, projects };
+    return projects;
   } catch {
     return {};
   }
@@ -92,27 +103,55 @@ export function remoteProjectFor(path: string): RemoteProject | undefined {
   );
 }
 
-export function rememberRemoteProject(
+const toRemote = (environmentId: string, project: HostProject): RemoteProject => ({
+  key: remoteProjectKey(environmentId, project.cwd),
+  environmentId,
+  projectId: project.id,
+  cwd: project.cwd,
+  ...(project.chat ? { chat: true } : {}),
+  ...(project.repo ? { repo: true } : {}),
+});
+
+/** Takes note of folders on a machine, so chats in them can be opened here. */
+export function rememberRemoteProjects(
   environmentId: string,
-  project: HostProject,
-): RemoteProject {
-  const remote: RemoteProject = {
-    key: remoteProjectKey(environmentId, project.cwd),
-    environmentId,
-    projectId: project.id,
-    cwd: project.cwd,
-  };
+  projects: readonly HostProject[],
+): void {
+  const all = readAll();
+  const next = { ...all };
+  let changed = false;
+  for (const project of projects) {
+    const remote = toRemote(environmentId, project);
+    const known = all[remote.key];
+    if (
+      known?.projectId === remote.projectId &&
+      !!known.chat === !!remote.chat &&
+      !!known.repo === !!remote.repo
+    )
+      continue;
+    next[remote.key] = remote;
+    changed = true;
+  }
+  if (!changed) return;
   try {
-    localStorage.setItem(
-      KEY,
-      JSON.stringify({ ...readAll(), [remote.key]: remote }),
-    );
+    localStorage.setItem(KEY, JSON.stringify(next));
   } catch {
     /* the rail entry still works for this session */
   }
   window.dispatchEvent(new Event(REMOTE_PROJECTS_CHANGED));
-  return remote;
 }
+
+export function rememberRemoteProject(
+  environmentId: string,
+  project: HostProject,
+): RemoteProject {
+  rememberRemoteProjects(environmentId, [project]);
+  return toRemote(environmentId, project);
+}
+
+/** A chat on a machine that has no project: it works in a folder of its own there. */
+export const isRemoteChatHome = (path: string): boolean =>
+  !!remoteProjectFor(path)?.chat;
 
 export function remoteProjectsOn(environmentId: string): RemoteProject[] {
   return Object.values(readAll()).filter(

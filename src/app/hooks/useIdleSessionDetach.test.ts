@@ -2,6 +2,7 @@
 import {
   act,
   createElement,
+  StrictMode,
   useState,
   type Dispatch,
   type SetStateAction,
@@ -120,7 +121,7 @@ type WorkspaceState = {
   liveAgentsEnabled: boolean;
 };
 
-function mountWorkspace(initial: Partial<WorkspaceState> = {}) {
+function mountWorkspace(initial: Partial<WorkspaceState> = {}, strict = false) {
   let props: WorkspaceState = {
     sessions: [
       chat("lead", { busy: true }),
@@ -178,12 +179,16 @@ function mountWorkspace(initial: Partial<WorkspaceState> = {}) {
     return null;
   }
 
-  act(() => root!.render(createElement(Workspace, props)));
+  const view = () => {
+    const workspace = createElement(Workspace, props);
+    return strict ? createElement(StrictMode, null, workspace) : workspace;
+  };
+  act(() => root!.render(view()));
   const update = (patch: Partial<WorkspaceState>) => {
     props = { ...props, ...patch };
     act(() => {
       if (patch.sessions) snapshot.setSessions(patch.sessions);
-      root!.render(createElement(Workspace, props));
+      root!.render(view());
     });
   };
   return {
@@ -235,6 +240,40 @@ it("keeps the resident conversation mounted independently of ordinary tabs", asy
   ]);
   expect(workspace.persistSession).not.toHaveBeenCalled();
   expect(mocks.forgetHarnessSession).not.toHaveBeenCalled();
+});
+
+describe("a chat that is shown without a tab", () => {
+  const blank = (id: string): Session => ({ ...newSession("claude", "/repo"), id });
+  const state = () => ({
+    sessions: [blank("draft"), chat("other"), chat("closed")],
+    tabs: [newTab("other")],
+    orchestrationRuns: [],
+    busySessionIds: new Set<string>(),
+    activeSessionId: "other",
+  });
+
+  it("stays while the project page holds it, and the list is not written again and again", async () => {
+    const workspace = mountWorkspace(state());
+    workspace.skipForgetSessionIds.add("draft");
+    await advance();
+    const kept = workspace.snapshot().sessions;
+    expect(kept.map((session) => session.id)).toEqual(["draft", "other"]);
+    await advance();
+    await advance();
+    // The same list, not an equal one: a new one would draw the whole app again.
+    expect(workspace.snapshot().sessions).toBe(kept);
+
+    workspace.skipForgetSessionIds.delete("draft");
+    workspace.update({ tabs: [newTab("other")] });
+    await advance();
+    expect(workspace.snapshot().sessions.map((session) => session.id)).toEqual(["other"]);
+  });
+
+  it("goes in development too, where React mounts everything twice", async () => {
+    const workspace = mountWorkspace(state(), true);
+    await advance();
+    expect(workspace.snapshot().sessions.map((session) => session.id)).toEqual(["other"]);
+  });
 });
 
 describe("orchestration worker detachment", () => {

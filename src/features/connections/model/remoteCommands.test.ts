@@ -172,7 +172,7 @@ it("refuses what the host cannot do and explains outdated hosts", async () => {
   remoteRequest.mockRejectedValueOnce("Unsupported remote operation");
   await expect(
     runRemoteCommand("list_dir", { path: "remote://env/home/me" }),
-  ).rejects.toThrow("Update the host program");
+  ).rejects.toThrow("Update this machine’s program");
   expect(remoteRequest).toHaveBeenCalledTimes(1);
 });
 

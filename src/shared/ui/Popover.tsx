@@ -318,6 +318,8 @@ function WebPopover({
       const el =
         target instanceof Element ? target : (target.parentElement ?? null);
       if (ignore && el?.closest(ignore)) return;
+      // Choosing a file for something in this popover is not leaving it.
+      if (!inDialog && el?.closest("[data-files-window]")) return;
       dismissRef.current?.("outside");
     };
     const onKey = (event: KeyboardEvent) => {
@@ -332,7 +334,7 @@ function WebPopover({
       window.removeEventListener("pointerdown", onPointerDown);
       window.removeEventListener("keydown", onKey, true);
     };
-  }, [onDismiss, dismissOnEscape, ignore]);
+  }, [onDismiss, dismissOnEscape, ignore, inDialog]);
 
   // The first pass measures the surface off to the side; the layout effect
   // lands it before the browser paints.

@@ -1,6 +1,8 @@
 import { setRemoteCommandRunner } from "../../../platform/tauri/fs";
 import { remoteMachineFor, remoteRequest } from "./connections";
-import { parseRemotePath, remotePath } from "./remoteProjects";
+import { parseRemotePath, remotePath, remoteProjectFor } from "./remoteProjects";
+import type { HostWorktree } from "./protocol";
+import { setMachineWorktrees } from "../../source-control/model/worktrees";
 
 /** File commands a connected machine answers exactly as this computer does
  * (see host/workspace-commands.ts). */
@@ -47,6 +49,11 @@ const HOST_COMMANDS = new Set([
   "git_stash",
   "git_worktrees",
   "search_project",
+  "session_checkpoint_status",
+  "session_checkpoint_file_diff",
+  "session_checkpoint_undo",
+  "session_checkpoint_keep",
+  "list_agent_skills",
 ]);
 /** Arguments that hold paths; everything else is passed through untouched. */
 const PATH_ARGS = ["path", "cwd", "parent", "from", "destParent", "paths"];
@@ -62,7 +69,7 @@ const ENTRY_RESULTS = new Set(["list_dir", "list_project_files", "stat_files"]);
 
 const UNAVAILABLE = "This isn’t available for projects on another machine yet.";
 const OUTDATED =
-  "Update the host program in Connections settings to use this project’s files.";
+  "Update this machine’s program under Settings, Machines to use the files there.";
 
 /** Runs a file command whose paths are `remote://` paths on the machine that
  * owns them, translating paths both ways so callers never see host paths. */
@@ -105,8 +112,11 @@ export async function runRemoteCommand(
       args: hostArgs,
     });
   } catch (reason) {
-    if (/Unsupported (host method|remote operation|workspace command)/i.test(String(reason)))
+    if (/Unsupported (host method|remote operation|workspace command)/i.test(String(reason))) {
+      // Asked after each reply. An older program recorded nothing to show.
+      if (command === "session_checkpoint_status") return { files: [] };
       throw new Error(OUTDATED);
+    }
     throw reason;
   }
   const fromHost = (path: string) => remotePath(env, path);
@@ -131,6 +141,14 @@ export async function runRemoteCommand(
         path: fromHost(`${root}/${file.path}`),
       })),
     };
+  }
+  if (command === "session_checkpoint_file_diff") {
+    const diff = result as { path: string };
+    return { ...diff, path: fromHost(diff.path) };
+  }
+  if (command.startsWith("session_checkpoint_")) {
+    const { files } = result as { files: { path: string }[] };
+    return { files: files.map((file) => ({ ...file, path: fromHost(file.path) })) };
   }
   if (command === "git_file_diff" && result && typeof result === "object") {
     const diff = result as { path: string };
@@ -188,3 +206,16 @@ export async function runRemoteCommand(
 }
 
 setRemoteCommandRunner(runRemoteCommand);
+
+setMachineWorktrees(async (cwd, branch, base, existing) => {
+  const project = remoteProjectFor(cwd);
+  const machine = project && (await remoteMachineFor(project.environmentId));
+  if (!project || !machine)
+    throw new Error("This project’s machine isn’t connected on this computer.");
+  const tree = await remoteRequest<HostWorktree>(
+    machine.id,
+    "git.worktreeCreate",
+    { projectId: project.projectId, cwd: project.cwd, branch, base, existing },
+  );
+  return { ...tree, path: remotePath(project.environmentId, tree.path) };
+});

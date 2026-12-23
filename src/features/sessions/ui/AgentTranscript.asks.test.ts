@@ -40,6 +40,14 @@ for (const [what, question] of [["an edit", edit("a", asks)], ["a command", comm
     expect(cards("edit")).toEqual([expect.stringContaining("waiting")]);
     expect(cards("command")).toEqual([expect.stringContaining("waiting")]);
   });
+  it(`does not count the time of a file to be read behind ${what}`, () => {
+    const next: Block = { ...read, id: "next", text: "Read b.js", tool: { ...read.tool!, callId: "next", title: "Read b.js", status: "in_progress", startedAt: Date.now() - 9_000, preview: { kind: "read", path: "/r/b.js" } } };
+    show([question, next], "claude");
+    const line = [...container.querySelectorAll<HTMLElement>("button[aria-expanded]")].find((button) => button.textContent?.includes("b.js"))!;
+    expect(line.textContent).toContain("waiting");
+    expect(line.textContent).not.toMatch(/\d+(\.\d)?s/);
+    expect(line.querySelector("[data-shimmer]")).toBeNull();
+  });
   it(`folds many steps behind ${what} into one line`, () => {
     show([question, edit("b"), edit("c"), command("d")]);
     expect(container.textContent).toContain("3 more steps wait for your answer");

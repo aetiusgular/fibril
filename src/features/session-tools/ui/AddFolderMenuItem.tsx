@@ -1,7 +1,7 @@
 import { pickFolders } from "../../../platform/tauri/fs";
 import { FolderPlus } from "../../../shared/ui/icons";
 
-/** Plus-menu row that opens the system folder picker. */
+/** Plus-menu row that opens the folder picker. */
 export function AddFolderMenuItem({
   onOpen,
   onPicked,
@@ -17,7 +17,7 @@ export function AddFolderMenuItem({
       onMouseDown={(event) => event.preventDefault()}
       onClick={() => {
         onOpen();
-        void pickFolders("Add folders").then(onPicked, () => onPicked([]));
+        void pickFolders("Add folders", { action: "Add" }).then(onPicked, () => onPicked([]));
       }}
       className="flex w-full items-start gap-2.5 rounded-lg px-2 py-2 text-left text-content hover:bg-content/10"
     >

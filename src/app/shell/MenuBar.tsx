@@ -1,3 +1,4 @@
+import { browseFiles } from "../../features/files-window/model/request";
 import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -153,6 +154,9 @@ export function MenuBar({
         case "open_project":
           onPickProject?.();
           break;
+        case "browse_files":
+          browseFiles();
+          break;
         case "open_search":
           onSearch?.();
           break;
@@ -267,6 +271,12 @@ export function MenuBar({
             id: "open_project",
             label: "Open Project…",
             shortcut: shortcut("App: Open Project", `${MOD}O`),
+          },
+          {
+            kind: "item",
+            id: "browse_files",
+            label: "Browse Files…",
+            shortcut: shortcut("App: Browse Files", `${MOD}${SHIFT}E`),
           },
           {
             kind: "item",

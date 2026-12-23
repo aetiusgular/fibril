@@ -139,8 +139,11 @@ describe("Tool access in the composer plus menu", () => {
     },
   );
 
-  it("is not offered for a host session or without a change handler", async () => {
+  it("is offered only where a rule can be kept, here or on the chat's machine", async () => {
+    // The pane passes a handler for a machine whose program keeps rules.
     await renderComposer({ remoteSession: true, onToolAccessChange: vi.fn() });
+    expect(await plusMenuEntry()).toBeDefined();
+    await renderComposer({ remoteSession: true });
     expect(await plusMenuEntry()).toBeUndefined();
     await renderComposer({});
     expect(await plusMenuEntry()).toBeUndefined();

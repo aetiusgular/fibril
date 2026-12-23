@@ -162,7 +162,7 @@ export function AccessPicker({
         data-access-picker-trigger
         title={`${hintOf(value)}${agentAsks ? " It decides itself when to ask." : ""}${unsandboxed ? " This agent has no sandbox: commands run with your full rights." : ""}${allowed.length ? ` Runs without asking in this chat: ${allowed.join(", ")}.` : ""}${profile ? ` Codex profile ${profile}.` : ""}${busy && !shell ? " Changes apply to the next turn." : ""}`}
         data-unsandboxed={unsandboxed || undefined}
-        aria-label={RUNTIME_MODE_LABEL[value]}
+        aria-label={label}
         aria-expanded={open}
         aria-haspopup="listbox"
         onMouseDown={(e) => e.preventDefault()}

@@ -24,6 +24,8 @@ import { FloatingMonoChat } from "./ui/FloatingMonoChat";
 import { homeDir } from "../../platform/tauri/fs";
 import { setHomeDir } from "../../shared/lib/paths";
 import { installNativeContextMenuGuard } from "../../shared/lib/nativeContextMenu";
+import { installPlainFields } from "../../shared/lib/plainFields";
+import { installWindowDefaults } from "../../platform/tauri/windowDefaults";
 import "../../styles/index.css";
 
 let appearanceKey = "";
@@ -57,6 +59,8 @@ function applyFloatingAppearance() {
 applyFloatingAppearance();
 watchSystemColorScheme();
 installNativeContextMenuGuard();
+installPlainFields();
+installWindowDefaults();
 window.addEventListener("storage", applyFloatingAppearance);
 void homeDir()
   .then(setHomeDir)

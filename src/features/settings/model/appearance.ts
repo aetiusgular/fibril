@@ -1,4 +1,5 @@
 import {
+  BACKGROUND_KEY,
   chatScheme,
   chatTokens,
   loadChatLayout,
@@ -151,7 +152,8 @@ export const THEME_DARK_LIGHTNESS_DEFAULT = 9;
 
 export const SIDEBAR_OPACITY_MIN = 0.15;
 export const SIDEBAR_OPACITY_MAX = 1;
-export const SIDEBAR_OPACITY_DEFAULT = 0.85;
+/** Text stays readable over anything, until the person asks to see through. */
+export const SIDEBAR_OPACITY_DEFAULT = 1;
 
 export const SIDEBAR_BLUR_MIN = 1;
 export const SIDEBAR_BLUR_MAX = 64;
@@ -416,10 +418,16 @@ const THEME_KEYS = new Set([
   THEME_SATURATION_KEY,
   THEME_DARK_LIGHTNESS_KEY,
   SCHEME_KEY,
+  OPACITY_KEY,
+  BLUR_KEY,
+  INSET_GLASS_KEY,
+  BACKGROUND_KEY,
 ]);
 
 function applyStoredTheme() {
   applyAccentColor(loadAccentColor());
+  applySidebarOpacity(loadSidebarOpacity());
+  applySidebarBlur(loadSidebarBlur());
   applyThemeTint(loadThemeHue(), loadThemeSaturation());
   applyThemeDarkLightness(loadThemeDarkLightness());
   applyWorkspaceTheme(loadWorkspaceTheme());
@@ -436,8 +444,6 @@ export function initAppearance() {
   window.addEventListener("storage", (event) => {
     if (event.key === null || THEME_KEYS.has(event.key)) applyStoredTheme();
   });
-  applySidebarOpacity(loadSidebarOpacity());
-  applySidebarBlur(loadSidebarBlur());
   applyBodyGlass(loadBodyGlass());
   applyChatBackground(loadChatBackgroundPath());
   applyChatBackgroundEmptyOpacity(loadChatBackgroundEmptyOpacity());
@@ -540,21 +546,25 @@ function opaqueWindowBackground(): Rgb {
   );
 }
 
+/** Where the opacity slider stands in this window. */
+function opacityNow(): number {
+  const shown = getComputedStyle(document.documentElement).getPropertyValue("--sidebar-opacity");
+  return clamp(Number.parseFloat(shown) || SIDEBAR_OPACITY_DEFAULT, SIDEBAR_OPACITY_MIN, SIDEBAR_OPACITY_MAX);
+}
+
 /** Compose both shared CSS tints into the native fill, including the shell's
  * base tint, so the steady page and a newly exposed resize edge match. */
 function nativeWindowOpacity(): number {
   if (insetLayoutActive() && !loadChatLayout()) return INSET_GLASS_OPACITY;
   const style = getComputedStyle(document.documentElement);
-  const glass = clamp(
-    Number.parseFloat(style.getPropertyValue("--sidebar-opacity")) ||
-      SIDEBAR_OPACITY_DEFAULT,
-    SIDEBAR_OPACITY_MIN,
-    SIDEBAR_OPACITY_MAX,
-  );
+  const glass = opacityNow();
   const storedBase = Number.parseFloat(
     style.getPropertyValue("--window-background-opacity"),
   );
   const base = Number.isFinite(storedBase) ? clamp(storedBase, 0, 1) : 0.4;
+  // The whole tint of the chat layout's window: its page paints none of its own
+  // (`.cs-window` in chatShell.css).
+  if (insetLayoutActive() && loadChatLayout()) return 1 - (1 - base) * (1 - glass) ** 2;
   return base + glass * (1 - base);
 }
 
@@ -578,10 +588,14 @@ export function syncNativeGlass(scheme: ColorScheme) {
   // The inset layout stays opaque on Linux, where compositor blur is not
   // guaranteed. Honor its saved glass choice before the shell's CSS class
   // arrives too: launch and theme refreshes must not fall back to classic glass.
+  // The chat layout goes by its slider alone: solid at the top of it, so that a
+  // window nothing shows through costs nothing, and see-through anywhere below.
   const inset = insetLayoutActive() || loadInsetLayout();
   const enabled =
     scheme === "dark" &&
-    (inset
+    (inset && loadChatLayout()
+      ? opacityNow() < 1
+      : inset
       ? !IS_LINUX && loadInsetGlass()
       : !IS_LINUX || loadBodyGlass());
   const root = document.documentElement;
@@ -685,7 +699,8 @@ export function saveSidebarBlur(value: number) {
 export function applySidebarBlur(value: number) {
   const next = Math.round(clamp(value, SIDEBAR_BLUR_MIN, SIDEBAR_BLUR_MAX));
   void invoke("set_window_background_blur", {
-    radius: insetLayoutActive() ? INSET_BLUR_RADIUS : next,
+    // The chat layout can do without: its switch turns the blur off, not the glass.
+    radius: !insetLayoutActive() ? next : loadChatLayout() && !loadInsetGlass() ? SIDEBAR_BLUR_MIN : INSET_BLUR_RADIUS,
   });
   return next;
 }

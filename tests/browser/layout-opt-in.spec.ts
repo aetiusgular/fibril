@@ -58,6 +58,8 @@ test("opens the first project from a collapsed projectless sidebar", async ({
   await page.addInitScript(() => {
     localStorage.setItem("fibril.insetLayout", "1");
     localStorage.setItem("fibril.sessionSidebarOpen", "0");
+    // The folder is chosen in the system's own window, which answers below.
+    localStorage.setItem("fibril.filesSystemChooser", "1");
   });
   await page.goto("/tests/browser/workspace-performance.html?empty");
   const sidebar = page.locator(".inset-sidebar");

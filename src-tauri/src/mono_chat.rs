@@ -175,7 +175,7 @@ struct MonoChatState(Mutex<Inner>);
 pub fn init(app: &AppHandle) -> tauri::Result<()> {
     app.manage(MonoChatState::default());
     let mut tray = TrayIconBuilder::with_id(TRAY)
-        .tooltip("Chat with a Mono")
+        .tooltip(env!("FIBRIL_PRODUCT_NAME"))
         .menu(&menu(app, &[], &[])?)
         .icon_as_template(true)
         .on_menu_event(|app, event| {
@@ -274,17 +274,13 @@ fn menu(
     monos: &[MonoEntry],
     mascots: &[menu_bar::MenuMascot],
 ) -> tauri::Result<Menu<tauri::Wry>> {
-    let header = MenuItemBuilder::with_id("mono-chat-header", "Monos")
-        .enabled(false)
-        .build(app)?;
-    let mut builder = MenuBuilder::new(app).item(&header).separator();
-    if monos.is_empty() {
-        let empty =
-            MenuItemBuilder::with_id("mono-chat-empty", "Create a Mono in the app to chat here")
-                .enabled(false)
-                .build(app)?;
-        builder = builder.item(&empty);
-    } else {
+    let mut builder = MenuBuilder::new(app);
+    // The chat layout has no Monos, so its menu starts with the actions.
+    if !monos.is_empty() {
+        let header = MenuItemBuilder::with_id("mono-chat-header", menu_bar::HEADER)
+            .enabled(false)
+            .build(app)?;
+        builder = builder.item(&header).separator();
         for mono in monos {
             let mut item = IconMenuItemBuilder::with_id(format!("{SELECT}{}", mono.id), &mono.name);
             if let Some(icon) = menu_bar::icon_for(&mono.id, mascots) {
@@ -296,10 +292,11 @@ fn menu(
             builder = builder.item(&item);
         }
     }
-    for action in &menu_bar::ACTIONS {
-        builder = builder
-            .separator()
-            .item(&MenuItemBuilder::with_id(action.id, action.title).build(app)?);
+    for (index, action) in menu_bar::ACTIONS.iter().enumerate() {
+        if index > 0 || !monos.is_empty() {
+            builder = builder.separator();
+        }
+        builder = builder.item(&MenuItemBuilder::with_id(action.id, action.title).build(app)?);
     }
     builder.build()
 }

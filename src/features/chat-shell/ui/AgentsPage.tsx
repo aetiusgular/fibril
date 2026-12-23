@@ -17,11 +17,16 @@ const COLUMNS: Column[] = [
 ];
 
 /** Every running agent in every project. A question can be answered from its card. */
-export function AgentsPage({ sessions, stateOf, projectOf, projects, onOpen, onApproval }: {
+export function AgentsPage({ sessions, stateOf, projectOf, projects, lineOf, full, onFill, onOpen, onApproval }: {
   sessions: readonly Session[];
   stateOf: (id: string) => ChatState;
   projectOf: (cwd: string) => ShellProject | null;
   projects: readonly ShellProject[];
+  /** What a chat's last reply said, in a line. */
+  lineOf: (id: string) => string;
+  /** The page has the whole window. */
+  full: boolean;
+  onFill: () => void;
   onOpen: (id: string) => void;
   onApproval: (sessionId: string, requestId: number, decision: "allow" | "deny", options?: ApprovalOptions) => void;
 }) {
@@ -37,17 +42,18 @@ export function AgentsPage({ sessions, stateOf, projectOf, projects, onOpen, onA
     const done = new Set(sessions.filter((entry) => ["done", "failed"].includes(stateOf(entry.id))).map((entry) => entry.id));
     return liveAgentsFromSessions([...sessions], done);
   }, [sessions, stateOf]);
+  const lineFor = (agent: (typeof agents)[number]) => (!agent.done ? agent.activity : stateOf(agent.id) === "failed" ? "Stopped with an error" : lineOf(agent.id) || agent.activity);
   const shown = agents.filter((agent) => {
     const own = projectOf(agent.cwd);
     return (
       (!project || own?.key === project) &&
       (!harness || agent.harness === harness) &&
-      (!query || `${agent.title} ${agent.activity} ${own?.name ?? ""}`.toLowerCase().includes(query.toLowerCase()))
+      (!query || `${agent.title} ${lineFor(agent)} ${own?.name ?? ""}`.toLowerCase().includes(query.toLowerCase()))
     );
   });
   const harnesses = [...new Set(agents.map((agent) => agent.harness))];
   return (
-    <div data-agents-page className="cs-scroll flex min-h-0 flex-1 flex-col overflow-y-auto bg-cs-canvas px-12 pb-10 pt-4 text-cs-text">
+    <div data-agents-page className="cs-canvas cs-scroll flex min-h-0 flex-1 flex-col overflow-y-auto px-12 pb-10 pt-4 text-cs-text">
       <header className="flex shrink-0 items-center gap-4 pb-6">
         <h1 className="flex-1 text-[22px] font-medium tracking-[-0.01em]">Agents</h1>
         <Filter label="Project" value={project} all="All projects" options={projects.map((entry) => [entry.key, entry.name])} onChange={setProject} />
@@ -62,6 +68,7 @@ export function AgentsPage({ sessions, stateOf, projectOf, projects, onOpen, onA
             className="h-7 w-44 rounded-md bg-cs-raised px-2.5 text-[13px] outline-none placeholder:text-cs-faint"
           />
         )}
+        <HeadButton icon="expand" label={full ? "Show the sidebar" : "Fill the window"} active={full} onClick={onFill} />
       </header>
       <div className="grid min-w-[720px] grid-cols-3 gap-6">
         {COLUMNS.map((column) => {
@@ -83,7 +90,7 @@ export function AgentsPage({ sessions, stateOf, projectOf, projects, onOpen, onA
                   <article
                     key={agent.id} data-agent-card={agent.id}
                     className={`relative flex flex-col gap-1 rounded-[10px] border p-3.5 ${
-                      column.id === "needs" ? "border-cs-wait/45 bg-[color-mix(in_srgb,var(--color-cs-wait)_9%,var(--color-cs-canvas))]" : "border-cs-line bg-cs-side hover:bg-cs-raised"
+                      column.id === "needs" ? "border-cs-wait/45 bg-[color-mix(in_srgb,var(--color-cs-wait)_9%,var(--cs-under,var(--color-cs-canvas)))]" : "border-cs-line bg-cs-side hover:bg-cs-raised"
                     }`}
                   >
                     <button type="button" onClick={() => onOpen(agent.id)} className="cursor-default text-left text-sm font-medium leading-[22px] outline-none after:absolute after:inset-0 after:rounded-[10px] focus-visible:after:ring-1 focus-visible:after:ring-cs-local">
@@ -92,7 +99,7 @@ export function AgentsPage({ sessions, stateOf, projectOf, projects, onOpen, onA
                     {ask && session ? (
                       <AskBrief block={ask} session={session} onApproval={onApproval} onOpen={() => onOpen(agent.id)} />
                     ) : (
-                      <p className="line-clamp-2 break-words text-[13px] leading-5 text-cs-muted">{agent.done && stateOf(agent.id) === "failed" ? "Stopped with an error" : agent.activity}</p>
+                      <p className="line-clamp-2 break-words text-[13px] leading-5 text-cs-muted">{lineFor(agent)}</p>
                     )}
                     <footer className="flex min-w-0 items-center gap-2 pt-1 text-xs text-cs-faint">
                       {own ? (

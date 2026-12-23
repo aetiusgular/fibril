@@ -40,6 +40,7 @@ import {
   saveNoteImagesFromPaths,
   type NoteImageAsset,
 } from "../noteImages";
+import { dropLandsIn } from "../../../shared/lib/dragPoint";
 import { projectKey, projectName } from "../../../shared/lib/paths";
 import { IS_MAC } from "../../../platform/tauri/platform";
 import { looksLikeProject, type RecentProject } from "../../projects/model/recents";
@@ -772,13 +773,7 @@ function NoteEditor({
       const zone = dropZoneRef.current;
       if (!zone) return false;
       const point = toClientPoint(x, y);
-      const rect = zone.getBoundingClientRect();
-      return (
-        point.x >= rect.left &&
-        point.x <= rect.right &&
-        point.y >= rect.top &&
-        point.y <= rect.bottom
-      );
+      return dropLandsIn(zone, point.x, point.y);
     };
 
     void getCurrentWebview()

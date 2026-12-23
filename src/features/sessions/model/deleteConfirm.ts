@@ -19,6 +19,8 @@ export async function confirmDeleteChats(count: number): Promise<boolean> {
     return await ask(deleteChatsQuestion(count), {
       title: "Fibril",
       kind: "warning",
+      okLabel: "Delete",
+      cancelLabel: "Keep",
     });
   } catch {
     return false;

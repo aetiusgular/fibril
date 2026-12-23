@@ -73,3 +73,18 @@ it("asks for a folder where there is no project to run in", async () => {
   expect(box.textContent).toContain("Open a folder");
   expect(box.querySelector('input[aria-label="Schedule a task"]')).toBeNull();
 });
+
+it("takes no task for a project on another machine, and says why", async () => {
+  store.tasks = [];
+  const there: ShellProject = { ...project("build-kit"), path: "remote://rig/home/node/build-kit", key: "remote://rig/home/node/build-kit", machine: "rig" };
+  const draw = (path?: string) => act(async () => root.render(createElement(ProjectSchedule, {
+    path, projects: [there, ...projects], projectOf: () => there, sayOf: () => "", onLaunch: () => undefined, onOpenChat: () => undefined, onEdit: () => undefined, onAddProject: () => undefined,
+  })));
+  await draw(there.path);
+  expect(box.querySelector("form")).toBeNull();
+  expect(box.textContent).toContain("started by this computer");
+
+  // On the page of all projects it cannot be picked either.
+  await draw();
+  expect([...box.querySelectorAll('select[aria-label="Project"] option')].map((option) => option.textContent)).toEqual(["gate-kit", "search-kit"]);
+});

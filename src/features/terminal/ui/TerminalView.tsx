@@ -28,6 +28,10 @@ import {
   type TerminalFitMode,
 } from "../model/terminalLayout";
 import { IS_MAC } from "../../../platform/tauri/platform";
+import {
+  parseRemotePath,
+  remotePath,
+} from "../../connections/model/remoteProjects";
 import "@xterm/xterm/css/xterm.css";
 
 type Props = {
@@ -101,16 +105,21 @@ const ANSI_LIGHT = {
   brightWhite: "#ffffff",
 };
 
+const mixHex = (top: string, under: string, share: number) =>
+  `#${[1, 3, 5].map((at) => Math.round(parseInt(top.slice(at, at + 2), 16) * share + parseInt(under.slice(at, at + 2), 16) * (1 - share)).toString(16).padStart(2, "0")).join("")}`;
+
 function terminalTheme(light: boolean) {
+  // xterm lays a selection's color over its own background, which is see-through
+  // here, and would end in black. So it gets one without anything to mix.
+  const accent = cssHexColor("var(--color-accent)", light ? "#4078f2" : "#4da3f5");
+  const ground = cssHexColor("var(--color-cs-canvas)", light ? "#ffffff" : "#141517");
   return {
     background: "#00000000",
     foreground: cssColor("var(--color-content)", light ? "#2e2e2e" : "#e8eef2"),
     cursor: cssColor("var(--color-accent)", light ? "#4078f2" : "#4da3f5"),
     cursorAccent: light ? "#ffffff" : "#000000",
-    selectionBackground: light ? "rgba(0,0,0,0.18)" : "rgba(255,255,255,0.18)",
-    selectionInactiveBackground: light
-      ? "rgba(0,0,0,0.08)"
-      : "rgba(255,255,255,0.08)",
+    selectionBackground: mixHex(accent, ground, light ? 0.3 : 0.45),
+    selectionInactiveBackground: mixHex(accent, ground, light ? 0.18 : 0.28),
     ...(light ? ANSI_LIGHT : ANSI_DARK),
   };
 }
@@ -253,9 +262,14 @@ export function TerminalView({ id, cwd, active, onMetaChange }: Props) {
             const scanned = scanOscCwd(text, oscBuffer);
             oscBuffer = scanned.rest;
             if (scanned.cwd) {
-              const patch: TerminalMetaPatch = { cwd: scanned.cwd };
+              // A shell on another machine names a folder of that machine.
+              const there = parseRemotePath(cwd);
+              const folder = there
+                ? remotePath(there.environmentId, scanned.cwd)
+                : scanned.cwd;
+              const patch: TerminalMetaPatch = { cwd: folder };
               if (!runningProcessRef.current) {
-                patch.title = defaultTerminalTitle(scanned.cwd);
+                patch.title = defaultTerminalTitle(folder);
               }
               onMeta(patch);
             }

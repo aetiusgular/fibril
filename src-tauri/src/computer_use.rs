@@ -338,7 +338,7 @@ fn sync_tray(app: &AppHandle) {
         return;
     };
     let mut builder = TrayIconBuilder::with_id(TRAY_ID)
-        .tooltip("Fibril computer use is running".to_string())
+        .tooltip("Fibril computer use is running")
         .menu(&menu)
         .on_menu_event(|app, event| {
             if event.id().as_ref() == TRAY_STOP {

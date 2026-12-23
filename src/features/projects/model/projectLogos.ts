@@ -1,5 +1,5 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
-import { open } from "@tauri-apps/plugin-dialog";
+import { open } from "../../../platform/tauri/dialogs";
 import { projectKey } from "../../../shared/lib/paths";
 import {
   loadTabGroupLogos,
