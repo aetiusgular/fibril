@@ -23,3 +23,9 @@ export function pictureAt(images: readonly SessionToolImage[], index: number): {
   }
   return own;
 }
+
+/** What to call a picture that is saved: as the file it was read from, or after what it shows. */
+export function pictureFileName(name: string): string {
+  const file = /([^/\\\s]+)\.(?:png|jpe?g|gif|webp|bmp)$/i.exec(name)?.[1] ?? name;
+  return `${file.replace(/[^\w.-]+/g, "-").replace(/^[-.]+|[-.]+$/g, "").slice(0, 60) || "picture"}.png`;
+}

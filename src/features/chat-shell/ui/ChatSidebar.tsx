@@ -7,6 +7,8 @@ import { parseRemotePath } from "../../connections/model/remoteProjects";
 import { machineName } from "../../connections/model/runsOn";
 import type { SessionSummary } from "../../sessions/data/sessionStore";
 import { sessionDisplayTitle } from "../../sessions/model/session";
+import { formatReminderTime, reminderTime } from "../../sessions/model/sessionReminders";
+import { sessionReminderPresets } from "../../sessions/ui/sessionReminderPresets";
 import { groupChats, shortAge, type ChatGroupBy, type ChatState } from "../model/chatGroups";
 import { ProjectIcon } from "./ProjectIcon";
 import { ShellIcon, type ShellIconName } from "./ShellIcon";
@@ -70,6 +72,11 @@ export type ChatSidebarProps = {
   onRenameChat: (id: string, title: string) => void;
   onPinChat: (id: string, pinned: boolean) => void;
   onArchiveChat: (id: string) => void;
+  onSaveChat: (id: string) => void;
+  /** When you are to be reminded of a chat, if you are. */
+  remindAt?: (id: string) => number | undefined;
+  /** Sets a reminder for a chat, or takes it away. */
+  onRemindChat: (id: string, at: number | null) => void;
   /** Shows the chats that were archived. */
   onArchived: () => void;
   onDeleteChat: (id: string) => void;
@@ -91,6 +98,15 @@ function OnMachine({ machine }: { machine: string }) {
   return (
     <span role="img" aria-label={says} title={says} className={`grid shrink-0 place-items-center ${away ? "text-cs-wait" : "text-cs-faint"}`}>
       <ShellIcon name="machine" size={12} />
+    </span>
+  );
+}
+
+function Reminder({ at }: { at: number }) {
+  const says = `Reminder on ${formatReminderTime(at)}`;
+  return (
+    <span role="img" aria-label={says} title={says} className="grid shrink-0 place-items-center text-cs-faint">
+      <ShellIcon name="clock" size={12} />
     </span>
   );
 }
@@ -151,11 +167,33 @@ function ChatSidebarView(props: ChatSidebarProps) {
     return () => seen.disconnect();
   }, [more, shown]);
 
+  // The open chat is in view once, however it was opened.
+  const list = useRef<HTMLDivElement>(null);
+  const open = props.page === "chat" ? props.activeChatId : undefined;
+  const broughtTo = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!open || broughtTo.current === open) return;
+    const at = groups.flatMap((group) => group.rows).findIndex((entry) => entry.id === open);
+    if (at < 0) return;
+    if (at >= shown) return setShown(at + PAGE);
+    broughtTo.current = open;
+    list.current?.querySelector(`[data-chat-row="${CSS.escape(open)}"]`)?.scrollIntoView({ block: "nearest" });
+  }, [open, groups, shown]);
+
   const chat = menu?.kind === "chat" ? chats.find((entry) => entry.id === menu.id) : undefined;
+  const reminder = chat && props.remindAt?.(chat.id);
   const chatItems: ExplorerMenuItem[] = [
     { kind: "item", id: "rename", label: "Rename" },
     { kind: "item", id: "pin", label: chat?.pinned ? "Unpin" : "Pin" },
     { kind: "item", id: "archive", label: "Archive" },
+    { kind: "sep" },
+    { kind: "item", id: "save", label: "Save as Markdown…" },
+    // Reminders are kept on this computer and know only the chats that are here.
+    ...(!chat || machineOf(chat.cwd)
+      ? []
+      : reminder
+        ? [{ kind: "item" as const, id: "forget", label: "Cancel reminder", description: formatReminderTime(reminder) }]
+        : [{ kind: "item" as const, id: "remind", label: "Remind me", submenu: sessionReminderPresets() }]),
     { kind: "sep" },
     { kind: "item", id: "delete", label: "Delete", danger: true },
   ];
@@ -183,7 +221,7 @@ function ChatSidebarView(props: ChatSidebarProps) {
         <NavRow icon="artifact" label="Artifacts" on={props.page === "artifacts"} onClick={props.onArtifacts} />
         <NavRow icon="clock" label="Scheduled" on={props.page === "scheduled"} onClick={props.onScheduled} />
       </nav>
-      <div className="cs-scroll min-h-0 flex-1 overflow-y-auto overflow-x-hidden pb-3">
+      <div ref={list} className="cs-scroll min-h-0 flex-1 overflow-y-auto overflow-x-hidden pb-3">
         <section aria-label="Projects" className="flex flex-col gap-px px-2 pt-[18px]">
           <div className="flex h-6 items-center pl-2.5 pr-1.5">
             <h2 className="flex-1 text-xs font-medium text-cs-faint">Projects</h2>
@@ -270,6 +308,7 @@ function ChatSidebarView(props: ChatSidebarProps) {
                     <span aria-hidden className="cs-project-mark h-3.5 w-[3px] shrink-0 rounded-sm" style={{ background: project?.color ?? "transparent" }} />
                     <span className="min-w-0 flex-1 truncate">{title}</span>
                     {machineOf(entry.cwd) ? <OnMachine machine={machineOf(entry.cwd)!} /> : null}
+                    {props.remindAt?.(entry.id) ? <Reminder at={props.remindAt(entry.id)!} /> : null}
                     {state === "idle" ? (
                       <span className="shrink-0 text-xs font-normal tabular-nums text-cs-faint">{shortAge(entry.updatedAt, now)}</span>
                     ) : (
@@ -294,7 +333,7 @@ function ChatSidebarView(props: ChatSidebarProps) {
       </footer>
       {menu?.kind === "chat" && chat ? (
         <ExplorerMenu
-          x={menu.x} y={menu.y} width={180} items={chatItems}
+          x={menu.x} y={menu.y} width={200} items={chatItems}
           ariaLabel={`Actions for ${chat.title}`}
           onClose={() => setMenu(null)}
           onPick={(id) => {
@@ -302,6 +341,12 @@ function ChatSidebarView(props: ChatSidebarProps) {
             if (id === "rename") setRenaming(chat.id);
             else if (id === "pin") props.onPinChat(chat.id, !chat.pinned);
             else if (id === "archive") props.onArchiveChat(chat.id);
+            else if (id === "save") props.onSaveChat(chat.id);
+            else if (id === "forget") props.onRemindChat(chat.id, null);
+            else if (id.startsWith("reminder:")) {
+              const at = reminderTime(id);
+              if (at !== null) props.onRemindChat(chat.id, at);
+            }
             else if (id === "delete") props.onDeleteChat(chat.id);
           }}
         />

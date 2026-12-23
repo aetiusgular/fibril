@@ -60,7 +60,7 @@ import { TaskListPreview } from "./TaskListPreview";
 import { ToolCallDetailView } from "./ToolCallDetailView";
 import { HandoffCard } from "../../chat-shell/ui/Handoff";
 import { FailureNote, NoteChat, RetryTurn } from "../../chat-shell/ui/FailureNote";
-import { FoldLine, WorkTrail } from "../../chat-shell/ui/WorkTrail";
+import { FoldLine, StatusLines, WorkTrail } from "../../chat-shell/ui/WorkTrail";
 import { pinToEnd } from "../model/transcriptEnd";
 import { groupTitle, workTime } from "../../chat-shell/model/work";
 import { useShell } from "../../chat-shell/ui/ShellContext";
@@ -177,6 +177,7 @@ import {
   type ActivityPhaseKind,
   type ToolCallState,
   type TurnItem,
+  isStatusStep,
 } from "../model/transcriptActivity";
 import { lastUserTurnBlock } from "../model/editLastTurn";
 import {
@@ -1715,6 +1716,9 @@ function AgentTranscriptComponent({
                 entry.type === "block" ? [] : entry.blocks,
               )
             : [];
+          // Word from the app is there to be read, and has nothing behind it.
+          const onlyWord =
+            foldedSteps.length === 1 && isStatusStep(foldedSteps[0]);
           const startedWork = items.some(
             (item) => item.type !== "block" || item.block.role !== "user",
           );
@@ -1762,7 +1766,11 @@ function AgentTranscriptComponent({
                 !habit &&
                 (!live || startedWork) ? (
                 // The chat layout says what was done, not who took how long.
-                fold ? (
+                fold && onlyWord ? (
+                  <div className="px-4 py-1.5">
+                    <StatusLines steps={foldedSteps} live={false} />
+                  </div>
+                ) : fold ? (
                   <div className="px-4 py-1">
                     <FoldLine
                       steps={foldedSteps}
@@ -1820,7 +1828,10 @@ function AgentTranscriptComponent({
                     if (itemIndex !== fold.start) return [];
                     return [
                       foldLineRow,
-                      <TurnRow key="work-details" folded={!workOpen}>
+                      <TurnRow
+                        key="work-details"
+                        folded={!workOpen || onlyWord}
+                      >
                         {() =>
                           foldWork.map(({ entry, index }, offset) => (
                             <div
@@ -2225,13 +2236,20 @@ function LiveFoldTitle({
   }
   // Yielding with a command still going is not the end of the turn. The clock
   // keeps running and the line says what it is waiting on.
+  // A long name of a model must not push the clock out of a narrow pane.
+  const clock = formatWorkingDuration(
+    elapsedMs,
+    modelName && modelName.length > 28
+      ? `${modelName.slice(0, 26).trimEnd()}…`
+      : modelName,
+  );
   const text = paused
     ? (waitingLabel ?? "Waiting for approval")
     : background?.length
-      ? `${formatWorkingDuration(elapsedMs, modelName)} · ${backgroundLabel(background)}`
+      ? `${clock} · ${backgroundLabel(background)}`
       : doing
-        ? `${formatWorkingDuration(elapsedMs, modelName)} · ${doing}`
-        : formatWorkingDuration(elapsedMs, modelName);
+        ? `${clock} · ${doing}`
+        : clock;
   const shimmer = (
     <Shimmer className="min-w-0 truncate font-sans text-sm" duration={1}>
       {text}
@@ -2726,6 +2744,7 @@ const TranscriptBlock = memo(function TranscriptBlock({
         onSaveNote={onSaveNote}
         onSendDraft={onSendDraft}
         onRemoveDraft={onRemoveDraft}
+        onOpenFile={onOpenFile}
         turnRewind={turnRewind}
       />
     );
@@ -2881,6 +2900,7 @@ function UserMessageBlock({
   onSaveNote,
   onSendDraft,
   onRemoveDraft,
+  onOpenFile,
   turnRewind,
 }: {
   block: Block;
@@ -2900,6 +2920,7 @@ function UserMessageBlock({
   onSaveNote?: (text: string) => void | Promise<void>;
   onSendDraft?: (block: Block) => boolean | void;
   onRemoveDraft?: (block: Block) => boolean | void;
+  onOpenFile?: (path: string) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
   const [overflows, setOverflows] = useState(false);
@@ -3124,7 +3145,7 @@ function UserMessageBlock({
                   className={`flex flex-wrap gap-1.5 ${text || card || note ? "mb-2" : ""}`}
                 >
                   {bubbleAttachments.map((file) => (
-                    <AttachmentChip key={file.id} attachment={file} />
+                    <AttachmentChip key={file.id} attachment={file} onOpen={onOpenFile} />
                   ))}
                 </div>
               ) : null}

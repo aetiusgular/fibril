@@ -100,3 +100,78 @@ it("shows a found message without its Markdown marks, unless they were asked for
   await type("`needle");
   expect(rows()).toEqual(["Wrote `needle.md` with **two** linesNotes"]);
 });
+
+it("finds files in every project, the one in front first, and says which project each is in", async () => {
+  const file = (path: string, relative: string) => ({ path, relative, name: relative.split("/").pop()! });
+  const lists: Record<string, unknown[]> = {
+    "/work/shop": [file("/work/shop/gate.md", "gate.md")],
+    "/work/kit": [file("/work/kit/src/gate.py", "src/gate.py")],
+    "remote://rig/work/far": [file("remote://rig/work/far/gate.txt", "gate.txt")],
+  };
+  probe.files.mockImplementation(async (cwd: string) => lists[cwd]);
+  probe.content.mockImplementation(async ({ cwd }: { cwd: string }) => {
+    if (cwd.startsWith("remote:")) throw new Error("away");
+    return { matches: [{ path: `${cwd}/notes.md`, relative: "notes.md", line: 2, column: 1, preview: `gate of ${cwd}` }], truncated: false };
+  });
+  const opened = vi.fn();
+  await show({
+    cwd: "/work/shop", elsewhere: ["/work/kit", "remote://rig/work/far"], onOpenFile: opened,
+    placeOf: (cwd) => ({ "/work/shop": "Shop", "/work/kit": "Kit" })[cwd] ?? "Far, on rig",
+  });
+  // Nothing is read of the others before something is asked for.
+  expect(probe.files.mock.calls.map(([cwd]) => cwd)).toEqual(["/work/shop"]);
+  await type("gate");
+  expect(rows()).toEqual([
+    "gate.mdShopgate.md", "gate.pyKitsrc/gate.py", "gate.txtFar, on riggate.txt",
+    "gate of /work/shopShopnotes.md:2", "gate of /work/kitKitnotes.md:2",
+  ]);
+  await act(async () => [...host.querySelectorAll<HTMLElement>("[role=option]")][4].click());
+  expect(opened).toHaveBeenCalledWith("/work/kit/notes.md", { line: 2, column: 1 }, { exact: true });
+});
+
+it("looks in everything again each time it is opened", async () => {
+  const pressed = () => host.querySelector('[aria-pressed="true"]')?.textContent;
+  await show({ focusToken: 1 });
+  await act(async () => [...host.querySelectorAll("button")].find((button) => button.textContent === "Files")!.click());
+  expect(pressed()).toBe("Files");
+  await show({ focusToken: 2 });
+  expect(pressed()).toBe("All");
+});
+
+it("keeps the keys in the field when an empty place is pressed", async () => {
+  await show({});
+  const press = (target: Element) => {
+    const event = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
+    target.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  await type("nothing like this");
+  expect(press([...host.querySelectorAll("p")].at(-1)!.parentElement!)).toBe(true);
+  expect(press(host.querySelector("input")!)).toBe(false);
+});
+
+it("puts the file with just that name before what was said about it", async () => {
+  probe.files.mockResolvedValue([
+    { path: "/work/kit/docs/todo.md", relative: "docs/todo.md", name: "todo.md" },
+    { path: "/work/kit/docs/todo.md.bak", relative: "docs/todo.md.bak", name: "todo.md.bak" },
+  ]);
+  const session = { id: "s", cwd: "/work/kit", harness: "pi", title: "Notes", blocks: [{ id: "b", role: "user", text: "Read todo.md and say ok" }] };
+  await show({ cwd: "/work/kit", sessions: [session] as never });
+  await type("todo.md");
+  expect(rows()[0]).toContain("docs/todo.md");
+  expect(rows()[0]).not.toContain(".bak");
+  expect(rows()[1]).toContain("Read todo.md and say ok");
+  // Part of a name is no reason to put files first.
+  await type("todo");
+  expect(rows()[0]).toContain("Read todo.md and say ok");
+});
+
+it("starts and ends a piece of a message with whole words", async () => {
+  const text = `${"Some words before. ".repeat(20)}The statement --short docs/chart.png is what matters here ${"and more after it ".repeat(20)}`;
+  await show({ sessions: [{ id: "s", cwd: "/work/kit", harness: "pi", title: "Notes", blocks: [{ id: "b", role: "user", text }] }] as never });
+  await type("chart.png");
+  const shown = rows()[0].replace(/Notes$/, "");
+  const words = new Set(text.split(" "));
+  expect(shown).toMatch(/^… .* …$/);
+  expect(shown.slice(2, -2).split(" ").filter((word) => !words.has(word))).toEqual([]);
+});

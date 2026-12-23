@@ -215,12 +215,13 @@ export function showDeckTabBeside(deck: Deck, tabId: string, besideId: string, e
   };
 }
 
-export function resizeDeckSplit(deck: Deck, splitId: string, index: number, share: number): Deck {
+/** `least`: the smallest share a pane keeps, where the two together have room for it. */
+export function resizeDeckSplit(deck: Deck, splitId: string, index: number, share: number, least = MIN_PANE_SHARE): Deck {
   const change = (node: DeckNode): DeckNode => {
     if (node.kind === "pane") return node;
     if (node.id !== splitId) return { ...node, children: node.children.map(change) };
     const pair = node.sizes[index] + node.sizes[index + 1];
-    const first = Math.min(Math.max(share, Math.min(MIN_PANE_SHARE, pair / 2)), pair - Math.min(MIN_PANE_SHARE, pair / 2));
+    const first = Math.min(Math.max(share, Math.min(least, pair / 2)), pair - Math.min(least, pair / 2));
     const sizes = [...node.sizes];
     sizes[index] = first;
     sizes[index + 1] = pair - first;

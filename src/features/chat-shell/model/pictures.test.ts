@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { chatToHandTo, registerChatBox, sendToChatBox } from "./chatAttach";
-import { pictureAt, pictureName } from "./pictures";
+import { pictureAt, pictureFileName, pictureName } from "./pictures";
 
 describe("what a picture shows", () => {
   it("names the page when the step named one", () => {
@@ -39,4 +39,11 @@ describe("handing something to a chat box", () => {
     expect(chatToHandTo([open[0], open[2]])).toBe("c");
     expect(chatToHandTo([])).toBeUndefined();
   });
+});
+
+it("saves a picture under the name of the file it was read from, or after what it shows", () => {
+  expect(pictureFileName("Read docs/chart.png")).toBe("chart.png");
+  expect(pictureFileName("Read /work/out/Screen shot.JPG")).toBe("shot.png");
+  expect(pictureFileName("localhost:3000/menu")).toBe("localhost-3000-menu.png");
+  expect(pictureFileName("…")).toBe("picture.png");
 });

@@ -3000,6 +3000,8 @@ fn file_mentions_pi_coding_agent(path: &Path) -> bool {
         || text.contains("@earendil-works/pi")
         || text.contains("@mariozechner/pi-coding-agent")
         || text.contains("PI_CODING_AGENT")
+        // The shell script that Pi's own installer puts on the PATH.
+        || text.contains("PI_MANAGED_INSTALL_ROOT")
 }
 
 fn help_mentions_rpc_mode(path: &Path) -> bool {
@@ -4372,6 +4374,14 @@ mod tests {
         )
         .unwrap();
         assert!(is_pi_coding_agent(&shim));
+
+        // Pi's own installer leaves a script that starts the release in use.
+        std::fs::write(
+            &shim,
+            b"#!/bin/sh\nexport PI_MANAGED_INSTALL_ROOT=$pi_agent_dir/install\nexec \"$pi_release_bin\" \"$@\"\n",
+        )
+        .unwrap();
+        assert!(file_mentions_pi_coding_agent(&shim));
 
         let other = dir.join("pi");
         std::fs::write(&other, b"#!/bin/sh\necho 3.14159\n").unwrap();

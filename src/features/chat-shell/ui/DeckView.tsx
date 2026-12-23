@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import {
-  deckPanes, deckRects, dropDeckTab, edgeAt, focusedPane, moveDeckTab, resizeDeckSplit,
+  deckPanes, deckRects, dropDeckTab, edgeAt, focusedPane, MIN_PANE_SHARE, moveDeckTab, resizeDeckSplit,
   type Deck, type DeckEdge, type DeckPane, type Rect,
 } from "../model/deck";
 import { ExplorerMenu, type ExplorerMenuItem } from "../../files/ui/ExplorerMenu";
@@ -12,6 +12,8 @@ import { ShellIcon } from "./ShellIcon";
 const STRIP = 43;
 /** Below this, in pixels, a pane shows the chat box without its extra rows. */
 const LOW = 260;
+/** What dragging a line leaves of a pane, in pixels: its tabs and a message box. */
+const LEAST = { width: 240, height: 150 };
 const pct = (value: number) => `${value * 100}%`;
 
 type Drag = { tab: StripTab; x: number; y: number };
@@ -353,7 +355,8 @@ function Divider({ divider, deck, box, onDeck }: {
       if (!r) return;
       const { span: s, before: b } = live.current;
       const at = row ? ((event.clientX - r.left) / r.width - s.x) / s.w : ((event.clientY - r.top) / r.height - s.y) / s.h;
-      onDeck((current) => resizeDeckSplit(current, splitId, index, at - b));
+      const least = row ? LEAST.width / (r.width * s.w) : LEAST.height / (r.height * s.h);
+      onDeck((current) => resizeDeckSplit(current, splitId, index, at - b, Math.max(MIN_PANE_SHARE, least)));
     };
     const up = () => setActive(false);
     window.addEventListener("pointermove", move);

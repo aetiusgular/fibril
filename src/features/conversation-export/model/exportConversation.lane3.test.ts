@@ -60,3 +60,17 @@ it("reports an unsaved conversation and a failed write, and says so from the men
     }),
   ).toEqual({ status: "error", message: "Permission denied" });
 });
+
+it("calls the chat what the list calls it, without the harness in front", async () => {
+  const names: string[] = [];
+  const write = vi.fn(async () => undefined);
+  await exportConversation("s1", {
+    flush: async () => undefined,
+    load: async () => ({ ...stored, harness: "opencode" as const, title: "opencode · Add a file" }),
+    pickPath: async (name) => (names.push(name), "/tmp/x.md"),
+    write,
+    now: () => NOW,
+  });
+  expect(names).toEqual(["Add a file 2026-10-12.md"]);
+  expect(write).toHaveBeenCalledWith("/tmp/x.md", expect.stringMatching(/^# Add a file\n/));
+});

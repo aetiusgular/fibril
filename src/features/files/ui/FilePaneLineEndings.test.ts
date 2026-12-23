@@ -257,11 +257,16 @@ describe("file editor line endings", () => {
       releaseFirstWrite = resolve;
     });
     const writes: Record<string, unknown>[] = [];
+    // Two files here, so the disk keeps what is written to each.
+    const written = new Map<unknown, unknown>();
     invoke.mockImplementation(async (command, args) => {
       if (command === "write_text_file") {
         writes.push(args!);
         if (writes.length === 1) await firstWrite;
+        written.set(args!.path, args!.content);
       }
+      if (command === "read_text_file" && written.has(args!.path))
+        return written.get(args!.path) as string;
       return defaultInvoke(command, args);
     });
 

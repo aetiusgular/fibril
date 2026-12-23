@@ -122,6 +122,8 @@ const PI_MARKERS = [
   "@earendil-works/pi",
   "@mariozechner/pi-coding-agent",
   "pi_coding_agent",
+  // The shell script that Pi's own installer puts on the PATH.
+  "pi_managed_install_root",
 ];
 
 const PI_PACKAGE_NAMES = new Set([

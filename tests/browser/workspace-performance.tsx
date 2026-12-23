@@ -227,6 +227,7 @@ if (!nativeInvoke)
         currentWebview: { label: "main" },
       },
       transformCallback: () => 0,
+      convertFileSrc: (path: string) => path,
       invoke: fixtureInvoke,
     },
   });

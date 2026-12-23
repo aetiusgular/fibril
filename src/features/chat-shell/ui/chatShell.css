@@ -168,8 +168,11 @@ html.layout-chat.cs-text-large .agent-markdown, html.layout-chat.cs-text-large .
 .cs-rich ul[data-type="taskList"] li > label { flex: none; height: 27px; display: grid; place-items: center; }
 .cs-rich ul[data-type="taskList"] li > div { flex: 1; min-width: 0; }
 .cs-rich ul[data-type="taskList"] li[data-checked="true"] > div > p { color: var(--color-cs-muted); }
-.cs-rich input[type="checkbox"] { appearance: none; width: 17px; height: 17px; margin: 0; border: 1.5px solid var(--color-cs-faint); border-radius: 5px; background: transparent; }
-.cs-rich input[type="checkbox"]:checked { border-color: var(--color-cs-text); background: var(--color-cs-text) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 17 17' fill='none' stroke='%23141517' stroke-width='1.8'%3E%3Cpath d='M4.5 8.5l3 3 5-6'/%3E%3C/svg%3E") center / 15px no-repeat; }
+/* A checklist's box, in the editor and in an answer or a preview. */
+.cs-rich input[type="checkbox"], html.layout-chat .agent-markdown li > input[type="checkbox"] { appearance: none; position: relative; width: 17px; height: 17px; margin: 0; border: 1.5px solid var(--color-cs-faint); border-radius: 5px; background: transparent; }
+html.layout-chat .agent-markdown li > input[type="checkbox"] { width: 15px; height: 15px; margin-inline: 1px 8px; border-radius: 4px; vertical-align: -3px; }
+.cs-rich input[type="checkbox"]:checked, html.layout-chat .agent-markdown li > input[type="checkbox"]:checked { border-color: var(--color-cs-text); background: var(--color-cs-text); }
+:is(.cs-rich, html.layout-chat .agent-markdown) input[type="checkbox"]:checked::before { content: ""; position: absolute; inset: 0; background: var(--color-cs-canvas); mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 17 17' fill='none' stroke='%23000' stroke-width='1.8'%3E%3Cpath d='M4.5 8.5l3 3 5-6'/%3E%3C/svg%3E") center / 100% no-repeat; }
 .cs-rich input[type="checkbox"]:focus-visible { outline: 2px solid var(--color-cs-local); outline-offset: 1px; }
 .cs-rich blockquote { border-left: 3px solid var(--color-cs-line); padding-left: 16px; color: var(--color-cs-muted); }
 .cs-rich blockquote > :last-child, .cs-rich td > :last-child, .cs-rich th > :last-child { margin: 0; }

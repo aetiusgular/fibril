@@ -51,6 +51,8 @@ import {
   findRemoteModel,
   remoteModelControls,
   sameModelSettings,
+  savePickedThere,
+  startingModel,
 } from "../model/remoteModels";
 import {
   isRemoteProvider,
@@ -553,32 +555,34 @@ function ConnectedRemoteSession({
     () => (descriptor?.providers ?? []).filter(isRemoteProvider),
     [descriptor],
   );
-  // A new session starts with the tab's model when the host offers it, and
-  // otherwise with the host's first model. Settings follow the host's entry:
-  // the same id can differ between machines, such as `claude:opus` offering a
-  // 1M context only on an account that has it.
+  // A new session starts with a model that the machine has. Settings follow the
+  // host's entry: the same id can differ between machines, such as
+  // `claude:opus` offering a 1M context only on an account that has it.
+  const picked = useRef(false);
+  const fitted = (current: Configuration, list: HostModelCatalog): Configuration => {
+    const there = providers.length
+      ? providers
+      : Object.keys(list.models).filter(isRemoteProvider);
+    const harness = there.includes(current.harness)
+      ? current.harness
+      : there.includes("pi")
+        ? "pi"
+        : there[0];
+    const models = list.models[harness] ?? [];
+    const model =
+      (picked.current ? findRemoteModel(models, current.model) : undefined) ??
+      startingModel(machine.environmentId, harness, models, current.model);
+    if (!model) return current;
+    const settings = carryModelSettings(model.settings ?? [], current.settings);
+    return current.harness === harness &&
+      current.model === model.id &&
+      sameModelSettings(settings, current.settings)
+      ? current
+      : { ...current, harness, model: model.id, settings };
+  };
   useEffect(() => {
     if (!online || sessionId || !catalog || !providers.length) return;
-    const harness = providers.includes(draft.harness)
-      ? draft.harness
-      : providers[0];
-    const models = catalog.models[harness] ?? [];
-    const model =
-      findRemoteModel(models, draft.model) ??
-      (harness === draft.harness ? undefined : models[0]) ??
-      models[0];
-    if (!model) return;
-    setDraft((current) => {
-      const settings = carryModelSettings(
-        model.settings ?? [],
-        current.settings,
-      );
-      return current.harness === harness &&
-        current.model === model.id &&
-        sameModelSettings(settings, current.settings)
-        ? current
-        : { ...current, harness, model: model.id, settings };
-    });
+    setDraft((current) => fitted(current, catalog));
   }, [online, catalog, providers, sessionId, draft.harness, draft.model]);
 
   const saved: Configuration | undefined = hostSession && {
@@ -595,15 +599,17 @@ function ConnectedRemoteSession({
     else setDraft(update);
   };
 
-  const selectedTurnModel = (): NonNullable<Block["turnModel"]> => ({
-    harness: configuration.harness,
-    id: configuration.model,
+  const turnModelOf = (
+    { harness, model }: Configuration,
+    list = catalog,
+  ): NonNullable<Block["turnModel"]> => ({
+    harness,
+    id: model,
     name:
-      findRemoteModel(
-        catalog?.models[configuration.harness] ?? [],
-        configuration.model,
-      )?.name ?? configuration.model.replace(/^[^:]+:/, ""),
+      findRemoteModel(list?.models[harness] ?? [], model)?.name ??
+      model.replace(/^[^:]+:/, ""),
   });
+  const selectedTurnModel = () => turnModelOf(configuration);
   const optimisticTurn = (
     text: string,
     attachments: Attachment[] = [],
@@ -836,7 +842,23 @@ function ConnectedRemoteSession({
 
   const startSession = async (turn: OptimisticTurn) => {
     const version = bindingVersion.current;
+    let begin = draft;
     try {
+      // Until the machine has said what it has, the draft may name a model that
+      // only this computer knows.
+      if (!catalog) {
+        const list = await remoteRequest<HostModelCatalog>(
+          machine.id,
+          "models.list",
+          { projectId: project.projectId },
+        ).catch(() => undefined);
+        if (version !== bindingVersion.current) return;
+        if (list) {
+          begin = fitted(draft, list);
+          turn = { ...turn, turnModel: turnModelOf(begin, list) };
+          if (alive.current) setStarting(turn);
+        }
+      }
       const uploaded = await uploadRemoteAttachments(
         machine.id,
         turn.attachments,
@@ -877,7 +899,7 @@ function ConnectedRemoteSession({
         ? { type: "draft", commandId: turn.commandId, sessionId: "", text: turn.text, attachments: uploaded }
         : message("", turn.text, turn.commandId, uploaded, turn.intent, turn.draftBlockId, turn.planBlockId);
       const told = await machinePreamble(
-        { ...shell, harness: draft.harness, model: draft.model },
+        { ...shell, harness: begin.harness, model: begin.model },
         project.key,
       ).catch(() => undefined);
       if (version !== bindingVersion.current) return;
@@ -888,10 +910,10 @@ function ConnectedRemoteSession({
         sessionId: shell.id,
         ...(worktreeCwd !== project.cwd ? { worktreeCwd } : {}),
         ...(autoWorktreeBranch ? { autoWorktreeBranch } : {}),
-        harness: draft.harness,
-        model: draft.model,
-        modelSettings: draft.settings,
-        runtimeMode: draft.mode,
+        harness: begin.harness,
+        model: begin.model,
+        modelSettings: begin.settings,
+        runtimeMode: begin.mode,
         ...(told ? { preamble: told } : {}),
       }, turn, followup);
       if (version !== bindingVersion.current) return;
@@ -1038,7 +1060,7 @@ function ConnectedRemoteSession({
     preparingRef.current = true;
     setStarting(turn);
     if (!hostSession) {
-      if (sessionId || !draft.model) {
+      if (sessionId || (catalog && !draft.model)) {
         preparingRef.current = false;
         setStarting(undefined);
         return false;
@@ -1095,7 +1117,10 @@ function ConnectedRemoteSession({
           ...(listed ?? {
             id,
             harness,
-            name: id ? id.replace(/^[a-z]+:/, "") : "Loading models…",
+            name:
+              id && (sessionId || catalog || catalogError)
+                ? id.replace(/^[a-z]+:/, "")
+                : "Loading models…",
             nativeId: id.replace(/^[a-z]+:/, ""),
           }),
           settings: controls.settings,
@@ -1426,6 +1451,8 @@ function ConnectedRemoteSession({
     onCompactContext: compact,
     onModelChange: (_, harness, model) => {
       if (!isRemoteProvider(harness)) return;
+      picked.current = true;
+      savePickedThere(machine.environmentId, harness, model);
       updateConfiguration((current) => ({
         ...current,
         harness,

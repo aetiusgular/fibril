@@ -99,9 +99,9 @@ export function FoldLine({ steps, title, time, note, live = false, open, onToggl
 }
 
 /** What the app says about the turn, such as what it waits for. */
-function StatusLines({ steps, live }: { steps: Block[]; live: boolean }) {
+export function StatusLines({ steps, live }: { steps: Block[]; live: boolean }) {
   return (
-    <div className="flex min-w-0 items-start gap-2 text-sm leading-5 text-cs-muted">
+    <div className="flex min-w-0 items-start gap-2 font-sans text-sm leading-5 text-cs-muted">
       <ShellIcon name="list" size={14} className="mt-[3px] shrink-0 opacity-80" />
       <div className="min-w-0 flex-1 break-words">
         {steps.map((step, index) => (

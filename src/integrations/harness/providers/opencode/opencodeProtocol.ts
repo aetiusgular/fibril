@@ -1,4 +1,5 @@
 import type {
+  ApprovalTool,
   Attachment,
   RuntimeMode,
   ToolPreview,
@@ -11,6 +12,7 @@ import {
   promptText,
 } from "../../../../features/sessions/model/attachments";
 import { isTaskListToolName } from "../../../../features/sessions/model/taskList";
+import { isToolKey } from "../../../../features/tool-access/model/toolAccess";
 import { extractToolPreview } from "../../core/preview";
 import { titleCaseSlug } from "../../core/providerNames";
 import type { HarnessEvent } from "../../core/types";
@@ -213,15 +215,33 @@ export function isOpenCodeNotFound(cause: unknown): boolean {
   return false;
 }
 
+/** Looking around changes nothing, so it does not ask. */
+const LOOKS = ["question", "read", "glob", "grep", "list", "skill", "todowrite"];
+
+/** `never`: tools this chat rules out. OpenCode then leaves them out itself. */
 export function buildOpenCodePermissionRules(
   runtimeMode: RuntimeMode,
+  never: readonly string[] = [],
 ): OpenCodePermissionRule[] {
+  const denied = never.map((permission) => ({
+    permission,
+    pattern: "*",
+    action: "deny" as const,
+  }));
   if (runtimeMode === "full-access") {
-    return [{ permission: "*", pattern: "*", action: "allow" }];
+    return [{ permission: "*", pattern: "*", action: "allow" }, ...denied];
   }
   const rules: OpenCodePermissionRule[] = [
     { permission: "*", pattern: "*", action: "ask" },
-    { permission: "question", pattern: "*", action: "allow" },
+    ...LOOKS.map((permission) => ({
+      permission,
+      pattern: "*",
+      action: "allow" as const,
+    })),
+    // OpenCode asks for files of secrets by itself; the rule above would hide that.
+    { permission: "read", pattern: "*.env", action: "ask" },
+    { permission: "read", pattern: "*.env.*", action: "ask" },
+    { permission: "read", pattern: "*.env.example", action: "allow" },
   ];
   if (runtimeMode === "auto-accept-edits" || runtimeMode === "auto") {
     rules.push({ permission: "edit", pattern: "*", action: "allow" });
@@ -229,14 +249,38 @@ export function buildOpenCodePermissionRules(
   if (runtimeMode === "auto") {
     rules.push({ permission: "read", pattern: "*", action: "allow" });
   }
-  return rules;
+  return [...rules, ...denied];
+}
+
+/** The second generation renamed the shell and the subagents. */
+const V2_NAME: Record<string, string> = { bash: "shell", task: "subagent" };
+const V1_NAME: Record<string, string> = { shell: "bash", subagent: "task" };
+
+/**
+ * Asked on top of a tool, for one place, one loop or one file of secrets. A
+ * rule for the whole chat would open every other one too, so there is none.
+ */
+const ONE_BY_ONE = new Set(["external_directory", "doom_loop", "read", "tool"]);
+const TOOL_LABEL: Record<string, string> = {
+  bash: "Commands",
+  edit: "File edits",
+  task: "Subagents",
+  webfetch: "Web pages",
+  websearch: "Web search",
+};
+
+/** The tool a chat can keep a rule for when OpenCode asks for this. */
+export function openCodeTool(permission: string): ApprovalTool | undefined {
+  const key = V1_NAME[permission] ?? permission;
+  if (ONE_BY_ONE.has(key) || !isToolKey(key)) return undefined;
+  return { key, label: TOOL_LABEL[key] ?? key };
 }
 
 export function toOpenCodeV2PermissionRules(
   rules: OpenCodePermissionRule[],
 ): OpenCodeV2PermissionRule[] {
   return rules.map((rule) => ({
-    action: rule.permission,
+    action: V2_NAME[rule.permission] ?? rule.permission,
     resource: rule.pattern,
     effect: rule.action,
   }));

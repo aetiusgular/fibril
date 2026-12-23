@@ -88,3 +88,31 @@ it("does not say it is thinking while it waits for your answer", () => {
   expect(container.textContent).toContain("Pi wants to change a file");
   expect(container.textContent).not.toMatch(/Thinking/);
 });
+
+it("shows word from the app in full, with nothing to unfold behind it", () => {
+  const word = "Pi no longer has this conversation, so it goes on from what is written here.";
+  act(() => root.render(createElement(ShellContext.Provider, { value: {} as ShellContextValue }, createElement(AgentTranscript, {
+    blocks: [{ id: "u", role: "user", text: "And now?", startedAt: START, durationMs: 5_000, turnModel: model }, { id: "w", role: "system", text: word }, { id: "a", role: "assistant", text: "Plum." }],
+    harness: "pi", visible: true,
+  }))));
+  expect(container.textContent!.split(word)).toHaveLength(2);
+  expect([...container.querySelectorAll("button[aria-expanded]")].filter((button) => button.textContent!.includes("Pi no longer"))).toEqual([]);
+});
+
+it("keeps the clock in view beside a long name of a model", () => {
+  const long = { ...model, name: "Mistral 5 Nano Preview 95B-A7B Q8_0+MXFP4 (local, trial)" };
+  show([{ id: "u", role: "user", text: "go", startedAt: Date.now() - 12_000, turnModel: long }], true);
+  expect(container.textContent).toContain("Mistral 5 Nano Preview 95B… working for 12s");
+});
+
+it("opens a file that was sent with a message", () => {
+  const onOpenFile = vi.fn();
+  act(() => root.render(createElement(AgentTranscript, {
+    blocks: [{ id: "u", role: "user", text: "Look at this", attachments: [{ id: "f", kind: "file", name: "plan.md", path: "/work/plan.md", mimeType: "text/markdown", size: 12 }, { id: "d", kind: "file", name: "src", path: "/work/src", mimeType: "inode/directory", size: 0 }] } as Block],
+    harness: "pi", visible: true, onOpenFile,
+  })));
+  const named = (name: string) => [...container.querySelectorAll("button")].find((button) => button.textContent === name);
+  act(() => named("plan.md")!.click());
+  expect(onOpenFile).toHaveBeenCalledWith("/work/plan.md");
+  expect(named("src")).toBeUndefined();
+});

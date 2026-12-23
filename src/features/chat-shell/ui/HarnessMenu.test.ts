@@ -100,6 +100,17 @@ it("leaves the shortcut to the pane in front and to a program in the terminal", 
   terminal.remove();
 });
 
+it("stays shut in a chat that lies behind a page", () => {
+  show({ hotkeys: true });
+  box.setAttribute("aria-hidden", "true");
+  press();
+  act(() => void window.dispatchEvent(new Event("open_model_picker")));
+  expect(menu()).toBeNull();
+  box.removeAttribute("aria-hidden");
+  press();
+  expect(menu()).not.toBeNull();
+});
+
 it("names the machine a chat is on, and offers nothing that only works here", () => {
   const there: ModelSource = { ...source, machine: "buildbox", modelsFor: (harness) => [{ id: "pi:q", harness, nativeId: "q", name: "Qwen4 35B", place: "local" }] };
   act(() => root.render(createElement(ModelSourceContext.Provider, { value: there }, createElement(HarnessMenu, {

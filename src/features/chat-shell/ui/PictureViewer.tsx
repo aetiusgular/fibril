@@ -6,7 +6,7 @@ import { LAYER } from "../../../shared/lib/layers";
 import type { SessionToolImage } from "../../tool-images/model/sessionToolImages";
 import { useToolImage, useToolImageThumbnail } from "../../tool-images/ui/useToolImage";
 import { sendToChatBox } from "../model/chatAttach";
-import { pictureAt } from "../model/pictures";
+import { pictureAt, pictureFileName } from "../model/pictures";
 import { useShell } from "./ShellContext";
 import { ShellIcon, type ShellIconName } from "./ShellIcon";
 
@@ -39,7 +39,7 @@ export function PictureViewer({ sessionId, images, index, onSelect, onClose }: {
   }, [marking, onClose, step]);
   const download = async () => {
     try {
-      const to = await save({ title: "Save picture", defaultPath: `${about.name.replace(/[^\w.-]+/g, "-").slice(0, 60) || "picture"}.png`, filters: [{ name: "PNG", extensions: ["png"] }], picture: image.ref.path });
+      const to = await save({ title: "Save picture", defaultPath: pictureFileName(about.name), filters: [{ name: "PNG", extensions: ["png"] }], picture: image.ref.path });
       if (!to) return;
       await invoke("chat_picture_save", { from: image.ref.path, to });
       setNote("Saved");

@@ -6,6 +6,8 @@ export type ExportableSession = {
   harness: HarnessId;
   model: string;
   cwd: string;
+  /** The machine it is on, where that is not this computer. */
+  machine?: string;
   blocks: readonly Block[];
 };
 
@@ -52,6 +54,7 @@ export function conversationToMarkdown(
   out.push(`# ${oneLine(session.title) || "Untitled conversation"}`, "");
   out.push(`- Exported: ${now.toISOString()}`);
   out.push(`- Project: \`${oneLine(session.cwd).replace(/`/g, "'")}\``);
+  if (session.machine) out.push(`- Machine: ${oneLine(session.machine)}`);
   out.push(
     `- Started on: ${HARNESS_NAMES[session.harness] ?? session.harness}, ${oneLine(session.model) || "default model"}`,
   );

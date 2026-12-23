@@ -4,6 +4,7 @@ import {
   flushSessionWrites,
   getSession,
 } from "../../sessions/data/sessionStore";
+import { sessionDisplayTitle } from "../../sessions/model/session";
 import {
   conversationToMarkdown,
   exportFileName,
@@ -43,9 +44,10 @@ export async function exportConversation(
     if (!session) {
       return { status: "error", message: "This conversation is not saved yet." };
     }
-    const path = await pickPath(exportFileName(session.title, now));
+    const title = sessionDisplayTitle(session.title, session.harness);
+    const path = await pickPath(exportFileName(title, now));
     if (!path) return { status: "cancelled" };
-    await write(path, conversationToMarkdown(session, { now }));
+    await write(path, conversationToMarkdown({ ...session, title }, { now }));
     return { status: "saved", path };
   } catch (cause) {
     return {
@@ -57,7 +59,7 @@ export async function exportConversation(
 
 async function pickExportPath(defaultName: string): Promise<string | null> {
   const chosen = await save({
-    title: "Export conversation",
+    title: "Save as Markdown",
     defaultPath: defaultName,
     filters: [{ name: "Markdown", extensions: ["md"] }],
   });

@@ -359,6 +359,26 @@ it("marks the model Pi itself starts with, which is not always the first by name
   expectStopped();
 });
 
+it("shows the effort Pi itself starts with, when its model can think at all", async () => {
+  const says = (model: object, thinkingLevel: string) => mocks.writeChild.mockImplementation(async (id, line) => {
+    const request = JSON.parse(line);
+    const list = [{ ...builtin, reasoning: true }, { ...extension, reasoning: true }, { provider: "plain", id: "small", name: "Small" }];
+    if (request.type !== "get_state") return reply(id, line, list);
+    const onLine = mocks.watchChild.mock.calls.findLast(([child]) => child === id)![1];
+    onLine(JSON.stringify({ type: "response", id: request.id, command: "get_state", success: true, data: { model, thinkingLevel } }));
+  });
+  const levels = async () => {
+    const result = discoverPiModels("/workspace");
+    await vi.runAllTimersAsync();
+    return (await result).flatMap((model) => (model.settings ?? []).filter(({ id }) => id === "thinking").map(({ value }) => value));
+  };
+  says({ provider: "antigravity", id: "shared-id" }, "low");
+  expect(await levels()).toEqual(["low", "low"]);
+  // "off" of a model without it says nothing about the others.
+  says({ provider: "plain", id: "small" }, "off");
+  expect(await levels()).toEqual(["medium", "medium"]);
+});
+
 it("still lists the models when Pi does not say which one it starts with", async () => {
   mocks.writeChild.mockImplementation(async (id, line) => {
     if (JSON.parse(line).type !== "get_state") reply(id, line, [builtin]);

@@ -39,6 +39,7 @@ import { prettyCwd } from "../../../shared/lib/paths";
 import { projectLabel } from "../../workspace/model/tabGroups";
 import { IS_MAC } from "../../../platform/tauri/platform";
 import { looksLikeProject, type RecentProject } from "../../projects/model/recents";
+import type { ProjectFile } from "../../../platform/tauri/fs";
 import { searchMachineChats } from "../../connections/model/machineSearch";
 import {
   cancelProjectSearch,
@@ -76,9 +77,15 @@ type Props = {
   onOpenProject: (path: string) => void;
   /** Chats in the archive are found too, and marked. */
   includeArchived?: boolean;
-  /** Names the project a chat is in, and its machine. */
+  /** Names the project a chat or a file is in, and its machine. */
   placeOf?: (cwd: string) => string;
+  /** Other projects whose files are looked through as well. */
+  elsewhere?: readonly string[];
 };
+
+/** Other projects are read this many at a time. */
+const AT_ONCE = 3;
+const NOWHERE: readonly string[] = [];
 
 export function SearchView({
   tabbed = false,
@@ -97,9 +104,9 @@ export function SearchView({
   onOpenProject,
   includeArchived = false,
   placeOf = projectLabel,
+  elsewhere = NOWHERE,
 }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
-  const activeProjectSearchId = useRef<string | null>(null);
   const activeSessionOwner = useRef<string | null>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -107,7 +114,7 @@ export function SearchView({
   const [query, setQuery] = useState("");
   const [scope, setScope] = useState<SearchScope>("all");
   const [active, setActive] = useState(0);
-  const [files, setFiles] = useState(() => peekProjectFiles(cwd) ?? []);
+  const [files, setFiles] = useState<Record<string, ProjectFile[]>>({});
   const [contentHits, setContentHits] = useState<AppSearchHit[]>([]);
   const [remoteHits, setRemoteHits] = useState<AppSearchHit[]>([]);
   const [machineHits, setMachineHits] = useState<AppSearchHit[]>([]);
@@ -116,8 +123,16 @@ export function SearchView({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const inProject = looksLikeProject(cwd);
+  // The project in front, then the others.
+  const folderKey = [cwd, ...elsewhere.filter((path) => path !== cwd)]
+    .filter(looksLikeProject)
+    .join("\n");
+  const folders = useMemo(
+    () => (folderKey ? folderKey.split("\n") : []),
+    [folderKey],
+  );
   const trimmed = query.trim();
+  const asked = !!trimmed;
   const truncated = contentTruncated || sessionTruncated;
 
   useEffect(() => {
@@ -132,6 +147,11 @@ export function SearchView({
     setSessionTruncated(false);
     setError(null);
   }, [open, tabbed]);
+
+  // A filter from last time would hide what is looked for now.
+  useEffect(() => {
+    if (open) setScope("all");
+  }, [open, focusToken]);
 
   useEffect(() => {
     if (!open) return;
@@ -155,22 +175,26 @@ export function SearchView({
     return () => window.removeEventListener("keydown", onKey, true);
   }, [open]);
 
+  // The other projects are only read once something is asked for.
   useEffect(() => {
     if (!open) return;
-    if (!looksLikeProject(cwd)) {
-      setFiles([]);
-      return;
-    }
-    const cached = peekProjectFiles(cwd);
-    if (cached) setFiles(cached);
     let cancelled = false;
-    void loadProjectFiles(cwd).then((next) => {
-      if (!cancelled) setFiles(next);
+    const wanted = asked ? folders : folders.filter((folder) => folder === cwd);
+    const take = (folder: string, next: ProjectFile[]) =>
+      setFiles((all) => (all[folder] === next ? all : { ...all, [folder]: next }));
+    for (const folder of wanted) {
+      const cached = peekProjectFiles(folder);
+      if (cached) take(folder, cached);
+    }
+    void inTurns(wanted, async (folder) => {
+      const next = await loadProjectFiles(folder).catch(() => null);
+      if (!cancelled && next) take(folder, next);
+      return !cancelled;
     });
     return () => {
       cancelled = true;
     };
-  }, [cwd, open]);
+  }, [asked, cwd, folders, open]);
 
   const conversationRows = useMemo(
     () => conversationRowsFrom(history, sessions),
@@ -178,12 +202,16 @@ export function SearchView({
   );
   const fileHits = useMemo(
     () =>
-      trimmed && inProject
-        ? hitsFromFileRanks(
-            rankProjectFiles(files, trimmed, recentOpenedFiles(cwd), 40),
+      trimmed
+        ? folders.flatMap((folder) =>
+            hitsFromFileRanks(
+              rankProjectFiles(files[folder] ?? [], trimmed, recentOpenedFiles(folder), 40),
+              folder,
+              folder === cwd ? 12 : 0,
+            ),
           )
         : [],
-    [cwd, files, inProject, trimmed],
+    [cwd, files, folders, trimmed],
   );
   const titleHits = useMemo(
     () => (trimmed ? searchConversationTitles(conversationRows, trimmed) : []),
@@ -224,6 +252,8 @@ export function SearchView({
     }
 
     let cancelled = false;
+    /** The searches through files under way, and the project of each. */
+    const running = new Map<string, string>();
     const timer = window.setTimeout(() => {
       const jobs: Promise<void>[] = [];
       const wantSessions = scope === "all" || scope === "conversations";
@@ -270,34 +300,32 @@ export function SearchView({
         setSessionTruncated(false);
       }
 
-      if (wantFiles && looksLikeProject(cwd)) {
-        const searchId = crypto.randomUUID();
-        activeProjectSearchId.current = searchId;
+      if (wantFiles && folders.length) {
         setLoading(true);
+        setError(null);
+        const found = new Map<string, AppSearchHit[]>();
         jobs.push(
-          searchProject({
-            cwd,
-            query: trimmed,
-            searchId,
-          })
-            .then((result) => {
-              if (cancelled) return;
-              setContentHits(hitsFromContentMatches(result.matches));
-              setContentTruncated(result.truncated);
-              setError(null);
-            })
-            .catch((err: unknown) => {
-              if (cancelled) return;
-              setContentHits([]);
-              setContentTruncated(false);
-              setError(err instanceof Error ? err.message : String(err));
-            })
-            .finally(() => {
-              if (activeProjectSearchId.current === searchId) {
-                activeProjectSearchId.current = null;
-              }
-            }),
+          inTurns(folders, async (folder) => {
+            const searchId = crypto.randomUUID();
+            running.set(searchId, folder);
+            try {
+              const result = await searchProject({ cwd: folder, query: trimmed, searchId });
+              if (cancelled) return false;
+              found.set(folder, hitsFromContentMatches(result.matches, folder));
+              if (result.truncated) setContentTruncated(true);
+            } catch (err) {
+              if (cancelled) return false;
+              found.set(folder, []);
+              // One project that cannot be read must not hide the others.
+              if (folder === cwd) setError(err instanceof Error ? err.message : String(err));
+            } finally {
+              running.delete(searchId);
+            }
+            setContentHits(folders.flatMap((entry) => found.get(entry) ?? []));
+            return true;
+          }),
         );
+        setContentTruncated(false);
       } else {
         setContentHits([]);
         setContentTruncated(false);
@@ -316,13 +344,10 @@ export function SearchView({
       if (searchOwner) {
         void cancelSessionSearch(searchOwner).catch(() => undefined);
       }
-      const searchId = activeProjectSearchId.current;
-      activeProjectSearchId.current = null;
-      if (searchId) {
-        void cancelProjectSearch(cwd, searchId).catch(() => undefined);
-      }
+      for (const [searchId, folder] of running)
+        void cancelProjectSearch(folder, searchId).catch(() => undefined);
     };
-  }, [cwd, includeArchived, open, scope, trimmed]);
+  }, [cwd, folders, includeArchived, open, scope, trimmed]);
 
   const hits = useMemo(() => {
     if (!trimmed) return [];
@@ -339,6 +364,7 @@ export function SearchView({
         ),
         scope,
       ),
+      trimmed,
     );
   }, [
     contentHits,
@@ -451,7 +477,10 @@ export function SearchView({
         {!tabbed && !IS_MAC ? <WindowControls /> : null}
       </div>
 
-      <div className="flex h-9 shrink-0 items-center gap-px border-b border-stroke px-3">
+      <div
+        onMouseDown={keepTyping}
+        className="flex h-9 shrink-0 items-center gap-px border-b border-stroke px-3"
+      >
         {SCOPES.map((item) => {
           const selected = scope === item.id;
           return (
@@ -459,8 +488,6 @@ export function SearchView({
               key={item.id}
               type="button"
               aria-pressed={selected}
-              // The arrow keys and Enter stay with the field.
-              onMouseDown={(event) => event.preventDefault()}
               onClick={() => setScope(item.id)}
               className={`rounded-md px-2 py-1 text-[12px] ${
                 selected
@@ -476,6 +503,7 @@ export function SearchView({
 
       <div
         ref={lockOverscroll}
+        onMouseDown={keepTyping}
         className={
           empty
             ? "flex min-h-0 flex-1 items-center justify-center overflow-y-auto overscroll-none"
@@ -499,6 +527,7 @@ export function SearchView({
               active={active}
               query={trimmed}
               placeOf={placeOf}
+              several={elsewhere.length > 0}
               onActive={setActive}
               onOpen={openHit}
             />
@@ -507,6 +536,19 @@ export function SearchView({
       </div>
     </div>
   );
+}
+
+/** Letters, the arrow keys and Enter stay with the field, wherever you press. */
+const keepTyping = (event: ReactMouseEvent) => event.preventDefault();
+
+/** Runs a job for each, a few at a time and in order, until one says stop. */
+async function inTurns<T>(items: readonly T[], job: (item: T) => Promise<boolean>): Promise<void> {
+  let next = 0;
+  let going = true;
+  const work = async () => {
+    while (going && next < items.length) going = (await job(items[next++])) && going;
+  };
+  await Promise.all(Array.from({ length: Math.min(AT_ONCE, items.length) }, work));
 }
 
 const EMPTY_DOT_COLS = 27;
@@ -549,6 +591,7 @@ function ResultList({
   active,
   query,
   placeOf,
+  several,
   onActive,
   onOpen,
 }: {
@@ -556,6 +599,8 @@ function ResultList({
   active: number;
   query: string;
   placeOf: (cwd: string) => string;
+  /** Files come from more than one project, so each says from which. */
+  several: boolean;
   onActive: (index: number) => void;
   onOpen: (hit: AppSearchHit) => void;
 }) {
@@ -600,7 +645,7 @@ function ResultList({
     >
       {hits.map((hit, index) => {
         const highlighted = index === active;
-        const row = rowCopy(hit, query, placeOf);
+        const row = rowCopy(hit, query, placeOf, several);
         return (
           <button
             key={hit.id}
@@ -608,7 +653,6 @@ function ResultList({
             type="button"
             role="option"
             aria-selected={highlighted}
-            onMouseDown={(event) => event.preventDefault()}
             onMouseEnter={() => onRowEnter(index)}
             onClick={() => onOpen(hit)}
             className={`flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[13px] leading-none ${
@@ -619,6 +663,11 @@ function ResultList({
               {row.icon}
             </span>
             <span className="min-w-0 flex-1 truncate leading-label">{row.title}</span>
+            {row.place ? (
+              <span className="min-w-0 max-w-[30%] shrink-0 truncate text-[12px] leading-label text-content/40">
+                {row.place}
+              </span>
+            ) : null}
             {row.meta ? (
               <span
                 className={`min-w-0 max-w-[45%] truncate leading-label text-content/40 ${row.path ? "font-mono text-[11px]" : "text-[12px]"}`}
@@ -642,10 +691,12 @@ function rowCopy(
   hit: AppSearchHit,
   query: string,
   placeOf: (cwd: string) => string,
+  several: boolean,
 ): {
   icon: ReactNode;
   title: ReactNode;
   meta: string;
+  place?: string;
   path?: boolean;
   archived?: boolean;
 } {
@@ -665,7 +716,7 @@ function rowCopy(
           strokeWidth={1.75}
         />
       ),
-      title: <Highlight text={withoutMarks(hit.preview, query) || hit.title} query={query} />,
+      title: <Highlight text={wholeWords(withoutMarks(hit.preview, query), query) || hit.title} query={query} />,
       meta: hit.title,
       archived: hit.archived,
     };
@@ -677,6 +728,7 @@ function rowCopy(
         <MatchText text={hit.name} positions={namePositions(hit)} active />
       ),
       meta: hit.relative,
+      place: several ? placeOf(hit.cwd) : undefined,
       path: true,
     };
   }
@@ -685,6 +737,7 @@ function rowCopy(
       icon: <FileTypeIcon name={hit.name} isDir={false} size={16} />,
       title: <Highlight text={hit.preview} query={query} />,
       meta: `${hit.relative}:${hit.line}`,
+      place: several ? placeOf(hit.cwd) : undefined,
       path: true,
     };
   }
@@ -704,6 +757,17 @@ function rowCopy(
 
 /** A message in one line: its bold and code marks only stay when they are part of what was asked for. */
 const withoutMarks = (text: string, query: string) => (/\*\*|`/.test(query) ? text : text.replace(/\*\*|`/g, ""));
+
+/** A piece cut out of a text starts and ends with a whole word, and keeps what was asked for. */
+function wholeWords(text: string, query: string): string {
+  const at = text.toLowerCase().indexOf(query.toLowerCase());
+  if (at < 0) return text;
+  const first = text.startsWith("…") ? text.indexOf(" ") : -1;
+  const last = text.endsWith("…") ? text.lastIndexOf(" ") : -1;
+  const from = first > 0 && first < at ? first + 1 : 0;
+  const to = last >= at + query.length ? last : text.length;
+  return `${from ? "… " : ""}${text.slice(from, to)}${to < text.length ? " …" : ""}`;
+}
 
 function Highlight({ text, query }: { text: string; query: string }) {
   const needle = query.trim();

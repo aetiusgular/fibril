@@ -50,6 +50,8 @@ export type MessageHit = {
 export type FileHit = {
   id: string;
   kind: "file";
+  /** The project it was found in. */
+  cwd: string;
   path: string;
   relative: string;
   name: string;
@@ -60,6 +62,8 @@ export type FileHit = {
 export type ContentHit = {
   id: string;
   kind: "content";
+  /** The project it was found in. */
+  cwd: string;
   path: string;
   relative: string;
   name: string;
@@ -283,24 +287,28 @@ export function searchRecentProjects(
   return hits.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
 }
 
-export function hitsFromFileRanks(files: RankedFile[]): FileHit[] {
+/** `bonus` puts the files of the project in front before the same names elsewhere. */
+export function hitsFromFileRanks(files: RankedFile[], cwd = "", bonus = 0): FileHit[] {
   return files.map((file) => ({
     id: `file:${file.path}`,
     kind: "file",
+    cwd,
     path: file.path,
     relative: file.relative,
     name: file.name,
-    score: file.score,
+    score: file.score + bonus,
     positions: file.positions,
   }));
 }
 
 export function hitsFromContentMatches(
   matches: ProjectSearchMatch[],
+  cwd = "",
 ): ContentHit[] {
   return matches.map((match) => ({
     id: `content:${match.path}:${match.line}:${match.column}`,
     kind: "content",
+    cwd,
     path: match.path,
     relative: match.relative,
     name: match.relative.split("/").pop() ?? match.relative,
@@ -457,11 +465,15 @@ export function groupHits(
   };
 }
 
-export function flattenGrouped(grouped: GroupedHits): AppSearchHit[] {
+/** The files of just the name that was asked for come before all else. */
+export function flattenGrouped(grouped: GroupedHits, query = ""): AppSearchHit[] {
+  const asked = query.trim().toLowerCase();
+  const named = grouped.files.filter((hit) => hit.name.toLowerCase() === asked);
   return [
+    ...named,
     ...grouped.conversations,
     ...grouped.messages,
-    ...grouped.files,
+    ...grouped.files.filter((hit) => !named.includes(hit)),
     ...grouped.content,
     ...grouped.projects,
   ];

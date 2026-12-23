@@ -121,8 +121,8 @@ export function toolKeyApplies(harness: HarnessId, key: string): boolean {
   if (harness === "codex") {
     return key === CODEX_COMMAND_TOOL || key === CODEX_FILE_CHANGE_TOOL;
   }
-  // Pi names its tools plainly: `bash`, `write`, an extension's own.
-  return harness === "pi" && CLAUDE_TOOL_NAME.test(key);
+  // Pi and OpenCode name theirs plainly: `bash`, `edit`, an extension's own.
+  return (harness === "pi" || harness === "opencode") && CLAUDE_TOOL_NAME.test(key);
 }
 
 /** The rules to hand a harness, or nothing where it cannot act on them. */

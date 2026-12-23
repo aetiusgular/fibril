@@ -11,7 +11,12 @@ import {
 } from "../../core/child";
 import { PiRpc } from "./piClient";
 import { OMP_FLAVOR, PI_FLAVOR, type PiFlavor } from "./piFlavor";
-import { buildPiSpawnArgs, modelsFromRpcData, piNativeId } from "./piProtocol";
+import {
+  buildPiSpawnArgs,
+  isPiThinkingLevel,
+  modelsFromRpcData,
+  piNativeId,
+} from "./piProtocol";
 
 const DISCOVERY_TIMEOUT_MS = 45_000;
 // Pi can answer RPC before asynchronous extension providers register models.
@@ -24,6 +29,17 @@ const PI_CATALOG_POLL_MS = 500;
 const STATE_TIMEOUT_MS = 3_000;
 
 const inflight = new Map<string, Promise<void>>();
+
+const THINKING = "thinking";
+/** The effort Pi starts with, unless that only says its model has none. */
+function startingEffort(state: unknown, model: AgentModel | undefined): string {
+  const level = (state as { thinkingLevel?: unknown } | null | undefined)?.thinkingLevel;
+  return typeof level === "string" &&
+    isPiThinkingLevel(level) &&
+    model?.settings?.some((setting) => setting.id === THINKING)
+    ? level
+    : "";
+}
 
 function startingModel(state: unknown): string {
   const { model } = (state ?? {}) as { model?: { provider?: unknown; id?: unknown } | null };
@@ -67,9 +83,22 @@ async function discoverModels(flavor: PiFlavor, workingDirectory?: string) {
   const models = new Map<string, AgentModel>();
   /** The model Pi starts with by its own settings. */
   let ownDefault = "";
+  let ownEffort = "";
   const collectedModels = () =>
     [...models.values()]
       .sort((left, right) => left.name.localeCompare(right.name))
+      .map((model) =>
+        ownEffort && model.settings
+          ? {
+              ...model,
+              settings: model.settings.map((setting) =>
+                setting.id === THINKING
+                  ? { ...setting, value: ownEffort }
+                  : setting,
+              ),
+            }
+          : model,
+      )
       .map((model) =>
         ownDefault && model.nativeId === ownDefault
           ? { ...model, isDefault: true }
@@ -154,6 +183,10 @@ async function discoverModels(flavor: PiFlavor, workingDirectory?: string) {
           .request({ type: "get_state" }, STATE_TIMEOUT_MS)
           .catch(() => null);
         ownDefault = startingModel(state?.data);
+        ownEffort = startingEffort(
+          state?.data,
+          [...models.values()].find((model) => model.nativeId === ownDefault),
+        );
       }
       return collectedModels();
     };

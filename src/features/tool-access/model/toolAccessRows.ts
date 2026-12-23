@@ -51,6 +51,12 @@ const BUILT_IN: Partial<
     ["edit", "Changes to files"],
     ["write", "New and rewritten files"],
   ],
+  opencode: [
+    ["bash", "Every shell command"],
+    ["edit", "New files and changes to files"],
+    ["webfetch", "Reads a web page"],
+    ["websearch", "Searches the web"],
+  ],
 };
 
 /** What a chat lets its agent do without asking, for one short line. */

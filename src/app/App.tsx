@@ -444,6 +444,7 @@ import {
   nudgeWatchedFiles,
 } from "../features/files/model/fileWatch";
 import {
+  type EditorNavigation,
   type EditorNavigationTarget,
   type OpenFileFn,
 } from "../features/search/model/search";
@@ -895,6 +896,8 @@ import {
   newMachineChatHome,
 } from "../features/connections/model/runsOn";
 import { preloadRemoteSession } from "../features/connections/ui/RemoteSession";
+import { readMachineChat } from "../features/connections/model/readMachineChat";
+import { exportConversationFromMenu } from "../features/conversation-export/model/exportConversation";
 import {
   parseRemotePath,
   remotePath,
@@ -6388,7 +6391,9 @@ function Workspace({
         if (!unusedWorktree) {
           // The worktree dialog below is its own confirmation; without it
           // Delete asks here (Mac test 11.T2.6).
-          const confirmed = await confirmDeleteChats(1);
+          const confirmed = await confirmDeleteChats(1, {
+            title: seed ? label : undefined,
+          });
           deleteConfirmationPending.current = false;
           if (!confirmed) {
             removingSessionIds.current.delete(sessionId);
@@ -6771,10 +6776,10 @@ function Workspace({
     async (sessionId: string) => {
       const there = machineChat(sessionId);
       if (there) {
-        const sure = await ask(
-          `Delete this chat from ${machineName(there.environmentId)}? This can’t be undone.`,
-          { title: "Fibril", kind: "warning", okLabel: "Delete", cancelLabel: "Keep" },
-        );
+        const sure = await confirmDeleteChats(1, {
+          title: sessionDisplayTitle(there.row.title, there.row.harness),
+          machine: machineName(there.environmentId),
+        });
         if (!sure) return false;
         const done = await onItsMachine(deleteMachineChat(sessionId));
         if (done) onRemoteSessionDeleted(sessionId);
@@ -16352,6 +16357,26 @@ function Workspace({
         onRenameChat={onRenameHistorySession}
         onPinChat={onPinHistorySession}
         onArchiveChat={(id) => onArchiveHistorySession(id, true)}
+        onSaveChat={(id) => {
+          const there = machineChat(id)?.environmentId;
+          void exportConversationFromMenu(
+            id,
+            there
+              ? {
+                  flush: async () => undefined,
+                  load: () => readMachineChat(there, id),
+                }
+              : undefined,
+          );
+        }}
+        remindAt={(id) =>
+          sessionReminders.reminders.find((entry) => entry.sessionId === id)?.dueAt
+        }
+        onRemindChat={(id, at) =>
+          void (at === null
+            ? sessionReminders.cancel([id])
+            : sessionReminders.schedule([id], at))
+        }
         onArchived={() => openSettings("archive")}
         onDeleteChat={(id) => void onDeleteHistorySession(id)}
         onSettings={onOpenSettings}
@@ -16576,7 +16601,7 @@ sidebarOpener
     </SidePanel>
   ) : null;
   // The files window may show a folder of any project, whatever is in front.
-  const openFileOf = (path: string, root?: string, changes = false) => {
+  const openFileOf = (path: string, root?: string, changes = false, navigation?: EditorNavigation) => {
     const own = [...shellProjects]
       .sort((a, b) => b.path.length - a.path.length)
       .find((project) => isEqualOrInside(path, project.path));
@@ -16612,6 +16637,14 @@ sidebarOpener
     if (target.paneId) activateTab(target.tabId, target.paneId);
     else setActiveTabId(target.tabId);
     setComposerFocused(false);
+    if (navigation) {
+      editorNavigationToken.current += 1;
+      setEditorNavigation({
+        path,
+        ...navigation,
+        token: editorNavigationToken.current,
+      });
+    }
   };
   const filesActionsRef = useRef<FilesActions>(null!);
   filesActionsRef.current = {
@@ -17153,6 +17186,14 @@ sidebarOpener
                         history={chatLayout ? allChats : projectHistory}
                         includeArchived={chatLayout}
                         placeOf={chatLayout ? placeOfChat : undefined}
+                        // The project in front may be in a worktree of its own.
+                        elsewhere={
+                          chatLayout
+                            ? shellProjects
+                                .filter(({ key }) => key !== shellProjectOf(gitCwd)?.key)
+                                .map(({ path }) => path)
+                            : undefined
+                        }
                         sessions={sessions.filter((session) => !session.inboxAsk)}
                         focusToken={searchViewFocusToken}
                         besideRail={
@@ -17161,7 +17202,12 @@ sidebarOpener
                         compactRail={!insetLayout && compactRailActive}
                         onClose={onLeaveSearch}
                         onToggleSidebar={onToggleSidebar}
-                        onOpenFile={onOpenFile}
+                        onOpenFile={
+                          chatLayout
+                            ? (path, navigation) =>
+                                openFileOf(path, undefined, false, navigation)
+                            : onOpenFile
+                        }
                         onOpenSession={(sessionId, blockId, query) => {
                           if (blockId)
                             requestTranscriptJump(sessionId, blockId, query);

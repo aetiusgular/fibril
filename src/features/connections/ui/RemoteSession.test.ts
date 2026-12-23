@@ -120,6 +120,7 @@ let root: Root;
 let container: HTMLDivElement;
 let host: HostSession | undefined;
 let catalog: HostModelCatalog | Error;
+let slowCatalog: Promise<HostModelCatalog> | undefined;
 let providers: HostDescriptor["providers"];
 let commands: HostCommand[];
 let projectKey: string;
@@ -154,6 +155,7 @@ beforeEach(() => {
   createdWorktree = undefined;
   deletedSessions = [];
   catalog = { models: { codex: [gpt] }, errors: {} };
+  slowCatalog = undefined;
   providers = ["codex"];
   projectKey = rememberRemoteProject("env", {
     id: "project",
@@ -186,6 +188,7 @@ beforeEach(() => {
         capabilities: ["attachments.upload", "sessions.plan", "sessions.draft"],
       };
     if (method === "models.list") {
+      if (slowCatalog) return slowCatalog;
       if (catalog instanceof Error) throw catalog.message;
       return catalog;
     }
@@ -1375,4 +1378,71 @@ it("knows a machine's models from last time while the machine is away", async ()
   root = createRoot(container);
   await render({ ...shell(), harness: "codex", model: "codex:gpt-test", modelSettings: {}, cwd });
   expect(container.querySelector("[data-composer-box]")?.textContent).toContain("GPT Test");
+});
+
+const piModel = (id: string, name: string, more: Partial<AgentModel> = {}): AgentModel => ({
+  id: `pi:${id}`, harness: "pi", name, nativeId: id, settings: [], ...more,
+});
+const paid = piModel("openrouter/aion", "Aion", { place: "hosted" });
+const mistral = piModel("rig/mistral", "Mistral", { place: "local" });
+const qwen = piModel("rig/qwen", "Qwen4", { place: "local" });
+const piShell = () => ({ ...shell(), harness: "pi" as const, model: "pi:mac/gone", modelSettings: {} });
+const created = () => commands.find((command) => command.type === "create") as Extract<HostCommand, { type: "create" }>;
+
+it("starts with the model that the agent uses on its machine, not with the first of a long list", async () => {
+  providers = ["pi"];
+  catalog = { models: { pi: [paid, qwen, { ...mistral, isDefault: true }] }, errors: {} };
+  await render(piShell());
+  await send("Hello");
+  expect(created().model).toBe("pi:rig/mistral");
+});
+
+it("starts with a model of that machine when the agent names none", async () => {
+  providers = ["pi"];
+  catalog = { models: { pi: [paid, qwen] }, errors: {} };
+  await render(piShell());
+  await send("Hello");
+  expect(created().model).toBe("pi:rig/qwen");
+});
+
+it("goes on with the model picked last on that machine, whatever this computer used", async () => {
+  providers = ["pi"];
+  catalog = { models: { pi: [paid, qwen, { ...mistral, isDefault: true }] }, errors: {} };
+  const inChatLayout = async (session: Session) => {
+    const props = { session, visible: true, focused: true, inSplit: false, composerFocused: false, recents: [], onFocus: vi.fn(), onClose: vi.fn() } as unknown as SessionPaneProps;
+    await act(async () => root.render(createElement(ShellContext.Provider, { value: { projectOf: () => null } as unknown as ShellContextValue }, createElement(SessionPane, props))));
+    await settle();
+  };
+  await inChatLayout(piShell());
+  await act(async () => container.querySelector<HTMLButtonElement>("[data-harness-menu]")!.click());
+  await act(async () => document.body.querySelector<HTMLButtonElement>('[data-model-row="pi:rig/qwen"]')!.click());
+  await settle();
+  await send("Hello");
+  expect(created().model).toBe("pi:rig/qwen");
+  // The next chat there, although the machine has the model of this computer too.
+  commands = [];
+  host = undefined;
+  await act(async () => root.unmount());
+  root = createRoot(container);
+  await inChatLayout({ ...piShell(), id: "second", model: "pi:openrouter/aion" });
+  await send("Hello again");
+  expect(created().model).toBe("pi:rig/qwen");
+});
+
+it("lets a first message wait until the machine has said which models it has", async () => {
+  providers = ["pi"];
+  let answer!: (value: HostModelCatalog) => void;
+  slowCatalog = new Promise((resolve) => (answer = resolve));
+  // A project whose machine was never asked, so nothing is known from before.
+  localStorage.removeItem("fibril.machineModels.v1:env");
+  const cwd = rememberRemoteProject("env", { id: "unasked", name: "repo", cwd: "/home/me/unasked" }).key;
+  await render({ ...piShell(), cwd });
+  expect(container.textContent).not.toContain("mac/gone");
+  expect(container.textContent).toContain("Loading models");
+  await send("Hello");
+  expect(created()).toBeUndefined();
+  expect(container.textContent).toContain("Hello");
+  await act(async () => answer({ models: { pi: [paid, { ...mistral, isDefault: true }] }, errors: {} }));
+  await settle();
+  expect(created().model).toBe("pi:rig/mistral");
 });

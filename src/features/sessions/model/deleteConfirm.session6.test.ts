@@ -43,6 +43,15 @@ describe("confirmDeleteChats", () => {
     await expect(confirmDeleteChats(1)).resolves.toBe(false);
   });
 
+  it("names the chat, so a click on the wrong one is noticed", async () => {
+    ask.mockResolvedValueOnce(true);
+    await confirmDeleteChats(1, { title: "Fix the gate" });
+    expect(ask.mock.calls[0][0]).toBe("Delete “Fix the gate”? This cannot be undone.");
+    ask.mockResolvedValueOnce(true);
+    await confirmDeleteChats(1, { title: `Fix ${"x".repeat(200)}`, machine: "oslo" });
+    expect(ask.mock.calls[1][0]).toBe(`Delete “Fix ${"x".repeat(75)}…” from oslo? This cannot be undone.`);
+  });
+
   it("names the count for a bulk delete and asks nothing for none", async () => {
     expect(deleteChatsQuestion(3)).toBe(
       "Delete 3 chats? This cannot be undone.",

@@ -29,6 +29,7 @@ import {
   parseServerUrlFromOutput,
   sortOpenCodeVariants,
   toOpenCodePermissionReply,
+  toOpenCodeV2PermissionRules,
   toolKindFromName,
 } from "./opencodeProtocol";
 
@@ -176,6 +177,37 @@ describe("buildOpenCodePermissionRules", () => {
       pattern: "*",
       action: "ask",
     });
+  });
+
+  /** The last rule that fits wins, as OpenCode reads them. */
+  const says = (rules: ReturnType<typeof buildOpenCodePermissionRules>, permission: string, on = "*") => {
+    const fits = (pattern: string, text: string) =>
+      new RegExp(`^${pattern.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*")}$`).test(text);
+    return rules.filter((rule) => fits(rule.permission, permission) && fits(rule.pattern, on)).at(-1)?.action;
+  };
+
+  it("asks before a command or a change, and not before looking around", () => {
+    for (const mode of ["supervised", "auto-accept-edits"] as const) {
+      const rules = buildOpenCodePermissionRules(mode);
+      for (const looks of ["glob", "grep", "list", "todowrite", "skill"]) expect([looks, says(rules, looks)]).toEqual([looks, "allow"]);
+      expect(says(rules, "read", "src/gate.py")).toBe("allow");
+      expect(says(rules, "read", ".env.example")).toBe("allow");
+      for (const secret of [".env", "config/.env", ".env.local"]) expect([secret, says(rules, "read", secret)]).toEqual([secret, "ask"]);
+      for (const acts of ["bash", "shell", "webfetch", "websearch", "task", "external_directory", "doom_loop", "notes_delete"])
+        expect([acts, says(rules, acts)]).toEqual([acts, "ask"]);
+      expect(says(rules, "edit", "src/gate.py")).toBe(mode === "supervised" ? "ask" : "allow");
+    }
+  });
+
+  it("never lets a tool run that the chat rules out, whatever the mode", () => {
+    for (const mode of ["supervised", "auto-accept-edits", "auto", "full-access"] as const) {
+      const rules = buildOpenCodePermissionRules(mode, ["bash", "edit"]);
+      expect([says(rules, "bash", "ls"), says(rules, "edit", "a.md")]).toEqual(["deny", "deny"]);
+      expect(says(rules, "read", "a.md")).toBe("allow");
+    }
+    // The second generation has other names for the shell and for subagents.
+    const later = toOpenCodeV2PermissionRules(buildOpenCodePermissionRules("full-access", ["bash", "task", "edit"]));
+    expect(later.filter(({ effect }) => effect === "deny").map(({ action }) => action)).toEqual(["shell", "subagent", "edit"]);
   });
 
   it("maps allow/deny onto OpenCode reply values", () => {

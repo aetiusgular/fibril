@@ -81,14 +81,16 @@ export function HarnessMenu({ harness, model, values, project, allowed, disabled
       toggle.current();
     };
     const inTerminal = (target: EventTarget | null) => target instanceof Element && !!target.closest(".fibril-terminal");
+    // A page such as a project's lies over the panes and has a box of its own.
+    const covered = () => !!button.current?.closest('[aria-hidden="true"]');
     const onKey = (event: KeyboardEvent) => {
       const usual = (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && (event.key === "." || event.code === "Period");
-      if (event.isComposing || !keybindingPressed("App: Switch Model", event, usual) || inTerminal(event.target)) return;
+      if (event.isComposing || !keybindingPressed("App: Switch Model", event, usual) || inTerminal(event.target) || covered()) return;
       event.preventDefault();
       event.stopPropagation();
       press();
     };
-    const onMenu = () => void (inTerminal(document.activeElement) || press());
+    const onMenu = () => void (inTerminal(document.activeElement) || covered() || press());
     window.addEventListener("keydown", onKey, true);
     window.addEventListener("open_model_picker", onMenu);
     return () => {

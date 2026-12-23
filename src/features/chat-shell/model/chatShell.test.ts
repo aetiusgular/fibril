@@ -126,6 +126,11 @@ describe("panes with their own tabs", () => {
     const rects = deckRects(wide.root);
     expect([...rects.panes.values()].reduce((sum, r) => sum + r.w, 0)).toBeCloseTo(1);
     expect(rects.dividers).toHaveLength(1);
+    // The smallest share comes from the width a pane needs, whatever the window's is.
+    const sizes = (deck: Deck) => (deck.root.kind === "split" ? deck.root.sizes.map((s) => +s.toFixed(2)) : []);
+    expect(sizes(resizeDeckSplit(split, split.root.id, 0, 0.99, 0.3))).toEqual([0.7, 0.3]);
+    // With too little room for two, neither is pushed below its half.
+    expect(sizes(resizeDeckSplit(split, split.root.id, 0, 0.01, 0.8))).toEqual([0.5, 0.5]);
   });
   it("splits near an edge and joins in the middle", () => {
     const r = { x: 100, y: 0, w: 400, h: 200 };

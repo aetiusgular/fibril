@@ -40,7 +40,7 @@ const BEFORE: [
     only(["claude", "codex"]),
   ],
   // Pi joined when the app began asking before its tools run (ask-first.ts).
-  ["toolAccess", harnessSupportsToolAccess, only(["claude", "codex", "pi"])],
+  ["toolAccess", harnessSupportsToolAccess, only(["claude", "codex", "opencode", "pi"])],
   // Devin joined with v0.12.0 and runs its own commands; the old literal
   // check missed it, and chatSkills.test.ts caught that.
   [

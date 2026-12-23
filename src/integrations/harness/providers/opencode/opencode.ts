@@ -34,6 +34,7 @@ import {
   eventSessionId,
   isOpenCodeNotFound,
   openCodeChildSessionId,
+  openCodeTool,
   mergeOpenCodeAssistantText,
   KNOWN_HIDDEN_AGENTS,
   parseOpenCodeModelSlug,
@@ -68,6 +69,7 @@ import type {
   CompactContextInput,
   HarnessEvent,
   HarnessSessionInput,
+  HarnessToolAccess,
   RewindLastTurnInput,
   RewindLastTurnResult,
   SendTurnInput,
@@ -83,6 +85,8 @@ import {
 
 type PendingApproval = {
   id: string;
+  /** The tool it is for, where the chat can keep a rule for that. */
+  tool?: string;
   resolve: (decision: ApprovalDecision) => void;
 };
 
@@ -97,6 +101,10 @@ type Live = {
   openCodeSessionId: string;
   cwd: string;
   runtimeMode: RuntimeMode;
+  /** The rules the session at OpenCode has, as text. */
+  serverRules: string;
+  /** The rules this chat keeps for single tools. */
+  toolAccess?: HarnessToolAccess;
   planning: boolean;
   onEvent: (event: HarnessEvent) => void;
   approvals: Map<number, PendingApproval>;
@@ -316,6 +324,19 @@ export function respondOpenCodeApproval(
   pending.resolve(decision);
 }
 
+/** A rule set in the middle of a turn holds from the next request on, and "never" also answers what is on screen. */
+export function setOpenCodeToolAccess(
+  sessionId: string,
+  access?: HarnessToolAccess,
+): void {
+  const live = liveByThread.get(sessionId);
+  if (!live) return;
+  live.toolAccess = access;
+  for (const pending of [...live.approvals.values()])
+    if (pending.tool && access?.never?.includes(pending.tool))
+      pending.resolve("deny");
+}
+
 export function respondOpenCodeQuestion(
   sessionId: string,
   requestId: number,
@@ -388,16 +409,23 @@ export function bindOpenCodeSession(
   resumeByThread.set(threadId, { sessionId, cwd });
 }
 
+const permissionRules = (input: HarnessSessionInput) =>
+  buildOpenCodePermissionRules(input.runtimeMode, input.toolAccess?.never);
+
 async function ensureLive(input: HarnessSessionInput): Promise<Live> {
   const existing = liveByThread.get(input.sessionId);
   if (existing && existing.cwd === input.cwd) {
     existing.onEvent = input.onEvent;
-    if (existing.runtimeMode !== input.runtimeMode) {
+    const permission = permissionRules(input);
+    const rules = JSON.stringify(permission);
+    if (existing.serverRules !== rules) {
       await existing.client.updateSession(existing.openCodeSessionId, {
-        permission: buildOpenCodePermissionRules(input.runtimeMode),
+        permission,
       });
+      existing.serverRules = rules;
     }
     existing.runtimeMode = input.runtimeMode;
+    existing.toolAccess = input.toolAccess;
     return existing;
   }
   if (existing) {
@@ -475,9 +503,10 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
       generation,
       service?.password,
     );
+    const permission = permissionRules(input);
     const { session: openCodeSession, begunAnew } = await resolveSession(client, {
       resume: canResume ? resume : undefined,
-      runtimeMode: input.runtimeMode,
+      permission,
       cwd: input.cwd,
     });
     if (canResume) {
@@ -492,6 +521,8 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
       openCodeSessionId: openCodeSession.id,
       cwd: input.cwd,
       runtimeMode: input.runtimeMode,
+      serverRules: JSON.stringify(permission),
+      toolAccess: input.toolAccess,
       planning: input.intent === "plan",
       onEvent: input.onEvent,
       approvals: new Map(),
@@ -586,11 +617,11 @@ async function resolveSession(
   client: OpenCodeClient,
   input: {
     resume?: Resume;
-    runtimeMode: RuntimeMode;
+    permission: ReturnType<typeof permissionRules>;
     cwd: string;
   },
 ) {
-  const permission = buildOpenCodePermissionRules(input.runtimeMode);
+  const { permission } = input;
   let begunAnew = false;
   if (input.resume) {
     try {
@@ -972,21 +1003,28 @@ async function handleEvent(
           query: preview?.query,
           previewKind: preview?.kind,
         }) || permissionTitle(permission, patterns);
-      if (live.planning) {
-        const decision =
-          kind === "read" || kind === "search" ? "allow" : "deny";
+      const tool = openCodeTool(permission);
+      const ruled = (rule: "always" | "never") =>
+        !!tool && !!live.toolAccess?.[rule]?.includes(tool.key);
+      // "Never" wins over the mode. A yes does not count while only planning.
+      const answer = ruled("never")
+        ? "deny"
+        : live.planning
+          ? kind === "read" || kind === "search"
+            ? "allow"
+            : "deny"
+          : live.runtimeMode === "full-access" || ruled("always")
+            ? "allow"
+            : null;
+      if (answer) {
         await live.client.replyPermission(
           id,
-          toOpenCodePermissionReply(decision),
+          toOpenCodePermissionReply(answer),
         );
         break;
       }
-      if (live.runtimeMode === "full-access") {
-        await live.client.replyPermission(id, "once");
-        break;
-      }
       const uiId = live.nextApprovalUiId++;
-      const pending = waitApproval(live, uiId, id);
+      const pending = waitApproval(live, uiId, id, tool?.key);
       if (callId) {
         live.onEvent({
           type: "tool.updated",
@@ -1005,6 +1043,7 @@ async function handleEvent(
         callId,
         command,
         preview,
+        ...(tool ? { tool } : {}),
       });
       await pending;
       break;
@@ -1418,9 +1457,10 @@ async function waitApproval(
   live: Live,
   uiId: number,
   id: string,
+  tool?: string,
 ): Promise<void> {
   const decision = await new Promise<ApprovalDecision>((resolve) => {
-    live.approvals.set(uiId, { id, resolve });
+    live.approvals.set(uiId, { id, tool, resolve });
   });
   live.approvals.delete(uiId);
   live.onEvent({ type: "approval.resolved", requestId: uiId, decision });

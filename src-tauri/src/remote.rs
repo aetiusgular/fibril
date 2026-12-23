@@ -379,14 +379,29 @@ pub fn remote_program() -> &'static str {
     remote_ssh::HOST_PROGRAM
 }
 
-#[tauri::command(async)]
-pub fn remote_request(
+/// A machine that gives no answer keeps its request waiting for up to half a
+/// minute. That wait has a thread of its own: `command(async)` would spend it on
+/// one of the few that all commands of the app share, and a handful of them
+/// would then hold up the files and branches of this computer too.
+#[tauri::command]
+pub async fn remote_request(
     app: AppHandle,
-    state: State<'_, RemoteConnections>,
     machine_id: String,
     method: String,
     params: Value,
 ) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || ask_machine(&app, &machine_id, method, params))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+fn ask_machine(
+    app: &AppHandle,
+    machine_id: &str,
+    method: String,
+    params: Value,
+) -> Result<Value, String> {
+    let state = app.state::<RemoteConnections>();
     if !supported_remote_method(&method) {
         return Err("Unsupported remote operation".into());
     }
@@ -395,7 +410,7 @@ pub fn remote_request(
             .store
             .lock()
             .map_err(|_| "Connection store is locked")?;
-        read(&store_path(&app)?)?
+        read(&store_path(app)?)?
             .into_iter()
             .find(|m| m.id == machine_id)
             .ok_or("Machine is no longer connected")?

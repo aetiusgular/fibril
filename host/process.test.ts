@@ -75,6 +75,40 @@ it.runIf(process.platform !== "win32")(
 );
 
 it.runIf(process.platform !== "win32")(
+  "recognizes the launcher that Pi's own installer leaves",
+  async () => {
+    const directory = mkdtempSync(join(tmpdir(), "fibril-pi-managed-"));
+    const launcher = join(directory, ".pi/agent/bin/pi");
+    mkdirSync(join(directory, ".pi/agent/bin"), { recursive: true });
+    // The parts of https://pi.dev/install.sh's launcher that say what it starts.
+    writeFileSync(
+      launcher,
+      [
+        "#!/bin/sh",
+        "pi_agent_dir=${0%/*}/..",
+        'IFS= read -r pi_current_version < "$pi_agent_dir/install/current-version"',
+        "pi_release_dir=$pi_agent_dir/install/releases/$pi_current_version",
+        "PI_MANAGED_INSTALL_ROOT=$pi_agent_dir/install",
+        "export PI_MANAGED_INSTALL_ROOT",
+        'exec "$pi_release_dir/node_modules/.bin/pi" "$@"',
+        "",
+      ].join("\n"),
+    );
+    chmodSync(launcher, 0o755);
+    const candidate = join(directory, "bin/pi");
+    mkdirSync(join(directory, "bin"));
+    symlinkSync("../.pi/agent/bin/pi", candidate);
+    vi.stubEnv("PATH", join(directory, "bin"));
+    try {
+      expect(await resolveProvider("pi")).toBe(candidate);
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(directory, { recursive: true, force: true });
+    }
+  },
+);
+
+it.runIf(process.platform !== "win32")(
   "does not mistake an unrelated npm stub named pi for the pi agent",
   async () => {
     const directory = mkdtempSync(join(tmpdir(), "fibril-pi-unrelated-"));

@@ -121,7 +121,7 @@ function choose(surface: HTMLElement, tool: string, choice: string) {
 }
 
 describe("Tool access in the composer plus menu", () => {
-  it.each(["claude", "codex", "pi"] as const)(
+  it.each(["claude", "codex", "opencode", "pi"] as const)(
     "is offered for %s",
     async (harness) => {
       await renderComposer({ harness, onToolAccessChange: vi.fn() });
@@ -131,7 +131,7 @@ describe("Tool access in the composer plus menu", () => {
     },
   );
 
-  it.each(["cursor", "opencode", "grok", "omp"] as const)(
+  it.each(["cursor", "grok", "omp"] as const)(
     "is not offered for %s",
     async (harness) => {
       await renderComposer({ harness, onToolAccessChange: vi.fn() });

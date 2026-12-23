@@ -179,6 +179,7 @@ const CAPABILITIES: Record<HarnessId, HarnessCapabilities> = {
   grok: { ...BASELINE, steer: false, compact: true, textPrompt: true },
   opencode: {
     ...BASELINE,
+    namedApprovals: true,
     rewind: "lastTurn",
     env: "service",
     compact: true,

@@ -2,7 +2,7 @@
 
 A chat can run on another computer of yours: a desktop at home, a server or a VPS. It goes on when you close Fibril, lose the connection or turn this computer off, and it uses the agents, the sign-ins and the local models of that machine.
 
-This is new. It has been used by hand on Linux only, on a machine without systemd. A Mac or a Windows PC as the other machine is built, and nobody has tried it yet.
+This is new. It has been used by hand from a Mac and from Linux, with Linux as the other machine, with systemd and without. A Mac or a Windows PC as the other machine is built, and nobody has tried it yet.
 
 ## Add a machine
 

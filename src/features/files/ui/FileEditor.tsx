@@ -115,11 +115,23 @@ const RichMarkdown = lazySurface(async () => {
 /** What the editor of a file's source offers the views beside it. */
 export type SourceHandle = {
   replace: (text: string) => void;
+  /** Puts in what the file holds now, so nothing is unsaved. Undo works. */
+  take: (text: string) => void;
   save: () => Promise<boolean>;
   reveal: (line: number) => void;
   /** The text last known to be in the file. */
   saved: () => string;
 };
+
+/** The file was written by somebody else since it was read here. */
+class ChangedOnDisk extends Error {
+  constructor() {
+    super("The file changed on disk since it was opened. Save again to replace it.");
+  }
+}
+
+const NEWS_BUTTON =
+  "h-6 shrink-0 cursor-default rounded-md border border-cs-line px-2.5 text-xs text-cs-text outline-none hover:bg-cs-selected focus-visible:ring-1 focus-visible:ring-cs-local";
 
 type EditorNavigationRequest = EditorNavigation & { token: number };
 
@@ -213,6 +225,14 @@ export function FileEditor({
   const loadGeneration = useRef(0);
   const dirtyRef = useRef(false);
   const pendingDiskRef = useRef(false);
+  /** The disk has another text than the one being edited: "changed" or "gone". */
+  const [diskNews, setDiskNews] = useState<"" | "changed" | "gone">("");
+  const tellDiskNews = useCallback((news: "" | "changed" | "gone") => {
+    pendingDiskRef.current = news !== "";
+    setDiskNews(news);
+  }, []);
+  /** What each file held when it was last read or saved here. */
+  const onDiskText = useRef(new Map<string, string>());
   const eolRef = useRef<LineEnding>("\n");
   const onDirtyChangeRef = useRef(onDirtyChange);
   onDirtyChangeRef.current = onDirtyChange;
@@ -247,6 +267,8 @@ export function FileEditor({
     // into the LF document doubles every line (see editorDoc.ts).
     eolRef.current = detectLineEnding(raw);
     const content = normalizeLineBreaks(raw);
+    onDiskText.current.set(path, content);
+    tellDiskNews("");
     setLoadState((current) => {
       if (current.status === "ready" && current.content === content) {
         return current;
@@ -254,44 +276,51 @@ export function FileEditor({
       return { status: "ready", content };
     });
     setDraft(content);
-  }, [setDraft]);
+  }, [path, setDraft, tellDiskNews]);
 
-  const reloadFromDisk = useCallback(
-    async (force = false) => {
-      const generation = ++loadGeneration.current;
-      try {
-        const content = await readTextFile(path);
-        if (generation !== loadGeneration.current) return;
-        if (dirtyRef.current && !force) {
-          pendingDiskRef.current = true;
-          return;
-        }
-        pendingDiskRef.current = false;
-        if (force && dirtyRef.current) {
-          dirtyRef.current = false;
-          hold(false);
-          onDirtyChangeRef.current(path, false);
-        }
-        applyDiskContent(content);
-      } catch (error: unknown) {
-        if (generation !== loadGeneration.current) return;
-        if (dirtyRef.current && !force) {
-          pendingDiskRef.current = true;
-          return;
-        }
-        setLoadState({
-          status: "error",
-          message: error instanceof Error ? error.message : String(error),
-        });
+  /** Shows what the file holds now. What you typed stays, and you are told. */
+  const reloadFromDisk = useCallback(async () => {
+    const generation = ++loadGeneration.current;
+    try {
+      const content = await readTextFile(path);
+      if (generation !== loadGeneration.current) return;
+      if (dirtyRef.current) {
+        // It may just have been written again with the same text.
+        const known = onDiskText.current.get(path);
+        tellDiskNews(normalizeLineBreaks(content) === known ? "" : "changed");
+        return;
       }
-    },
-    [applyDiskContent, hold, path],
-  );
+      applyDiskContent(content);
+    } catch (error: unknown) {
+      if (generation !== loadGeneration.current) return;
+      const message = error instanceof Error ? error.message : String(error);
+      if (dirtyRef.current) {
+        if (fileProblem(path, message).gone) tellDiskNews("gone");
+        return;
+      }
+      setLoadState({ status: "error", message });
+    }
+  }, [applyDiskContent, path, tellDiskNews]);
+
+  /** Gives up what was typed for the text on disk. Undo brings it back. */
+  const takeFromDisk = useCallback(async () => {
+    flushRich.current();
+    try {
+      const raw = await readTextFile(path);
+      const text = normalizeLineBreaks(raw);
+      eolRef.current = detectLineEnding(raw);
+      onDiskText.current.set(path, text);
+      tellDiskNews("");
+      sourceHandle.current?.take(text);
+    } catch (error: unknown) {
+      setNote(error instanceof Error ? error.message : String(error));
+    }
+  }, [path, tellDiskNews]);
 
   useEffect(() => {
     dirtyRef.current = false;
     hold(false);
-    pendingDiskRef.current = false;
+    tellDiskNews("");
     let cancelled = false;
     setLoadState({ status: "loading" });
     setSaveState({ status: "idle" });
@@ -319,7 +348,7 @@ export function FileEditor({
     return () => {
       cancelled = true;
     };
-  }, [applyDiskContent, path, reloadKey, setDraft]);
+  }, [applyDiskContent, path, reloadKey, setDraft, tellDiskNews]);
 
   useEffect(() => {
     if (!showDiff) {
@@ -396,14 +425,11 @@ export function FileEditor({
   const gitDiff = gitBase?.path === path ? gitBase : null;
   const gitOriginal = gitDiff?.original ?? null;
 
+  // Also while there is nothing to show: a file that went away can come back.
   useEffect(() => {
-    if (loadState.status !== "ready") return;
+    if (loadState.status === "loading") return;
     let timer = 0;
     const stop = watchFile(path, () => {
-      if (dirtyRef.current) {
-        pendingDiskRef.current = true;
-        return;
-      }
       window.clearTimeout(timer);
       timer = window.setTimeout(() => {
         void reloadFromDisk();
@@ -420,9 +446,17 @@ export function FileEditor({
       const generation = ++saveGeneration.current;
       setSaveState({ status: "saving" });
       const serializedContent = restoreLineEnding(content, eolRef.current);
-      const operation = saveQueue.current.then(() =>
-        writeTextFile(path, serializedContent),
-      );
+      // Once you know that the file changed, saving is meant to replace it.
+      const told = pendingDiskRef.current;
+      const operation = saveQueue.current.then(async () => {
+        if (!told) {
+          const known = onDiskText.current.get(path);
+          const now = await readTextFile(path).then(normalizeLineBreaks, () => known);
+          if (now !== known) throw new ChangedOnDisk();
+        }
+        await writeTextFile(path, serializedContent);
+        onDiskText.current.set(path, content);
+      });
       saveQueue.current = operation.catch(() => {});
       try {
         await operation;
@@ -434,12 +468,18 @@ export function FileEditor({
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         if (generation === saveGeneration.current) {
-          setSaveState({ status: "error", message });
+          if (error instanceof ChangedOnDisk) tellDiskNews("changed");
+          // The chat layout says this in a line of its own.
+          setSaveState(
+            error instanceof ChangedOnDisk && chatLayout
+              ? { status: "idle" }
+              : { status: "error", message },
+          );
         }
         throw error;
       }
     },
-    [path],
+    [chatLayout, path, tellDiskNews],
   );
 
   const stageGit = useCallback(
@@ -635,6 +675,29 @@ export function FileEditor({
           onMore={(id) => (id === "reload" ? reload() : show(showDiff ? (markdown ? rich : mode) : "changes"))}
         />
         {eolNote}
+        {diskNews ? (
+          <div role="alert" className="cs-canvas flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-cs-line px-4 py-1.5 font-sans text-[13px] leading-5 text-cs-text">
+            <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-cs-wait" />
+            <span className="min-w-0 flex-1">
+              {diskNews === "gone"
+                ? "This file is no longer on disk. Saving writes it again."
+                : "This file changed on disk while you were editing it."}
+            </span>
+            {diskNews === "changed" ? (
+              <button type="button" className={NEWS_BUTTON} onClick={() => void takeFromDisk()}>Load that version</button>
+            ) : null}
+            <button
+              type="button"
+              className={NEWS_BUTTON}
+              onClick={() => {
+                flushRich.current();
+                void sourceHandle.current?.save();
+              }}
+            >
+              {diskNews === "gone" ? "Save" : "Keep mine"}
+            </button>
+          </div>
+        ) : null}
         <div className="relative min-h-0 flex-1">
           {view === "rich" ? (
             <FilePreviewSearch active={active} contentVersion={draft}>
@@ -1150,6 +1213,11 @@ export function CodeMirrorEditor({
       handleRef.current.current = {
         replace: (text) => {
           if (replaceEditorDoc(view, text)) fromPage = true;
+        },
+        take: (text) => {
+          replaceEditorDoc(view, text);
+          savedDocumentRef.current = view.state.doc;
+          markDirty();
         },
         save: () => save(),
         saved: () => savedDocumentRef.current?.toString() ?? "",

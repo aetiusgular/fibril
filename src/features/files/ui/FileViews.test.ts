@@ -1,17 +1,22 @@
 // @vitest-environment happy-dom
+import { EditorView } from "@codemirror/view";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { nudgeWatchedFiles } from "../model/fileWatch";
 import { FileEditor } from "./FileEditor";
 
-const disk = vi.hoisted(() => ({ text: "", written: [] as string[] }));
+const disk = vi.hoisted(() => ({ text: "" as string | null, written: [] as string[], at: 1 }));
 const invoke = vi.hoisted(() =>
-  vi.fn(async (command: string, args?: { content?: string }) => {
-    if (command === "read_text_file") return disk.text;
+  vi.fn(async (command: string, args?: { content?: string; paths?: string[] }) => {
+    if (command === "read_text_file") {
+      if (disk.text === null) throw new Error("No such file or directory (os error 2)");
+      return disk.text;
+    }
     if (command === "write_text_file") { disk.text = args!.content!; disk.written.push(args!.content!); return; }
     if (command === "git_diff_files") return { files: [] };
     if (command === "git_file_diff") return { original: "old", current: disk.text, binary: false, tooLarge: false };
-    if (command === "stat_files") return [];
+    if (command === "stat_files") return args!.paths!.map((path) => ({ path, mtimeMs: disk.text === null ? null : disk.at }));
     return null;
   }),
 );
@@ -66,5 +71,65 @@ describe("the views of a file in the chat layout", () => {
     await settle(() => expect(invoke).toHaveBeenCalledWith("git_file_diff", expect.anything()));
     expect(tabs()[1].getAttribute("aria-selected")).toBe("true");
     expect(disk.written).toEqual([]);
+  });
+
+  const PATH = "/repo/src/policy.rs";
+  const editor = () => EditorView.findFromDOM(box.querySelector<HTMLElement>(".cm-editor")!)!;
+  const type = (text: string) => act(async () => editor().dispatch({ changes: { from: 0, insert: text } }));
+  const button = (label: string) => [...box.querySelectorAll("button")].find((entry) => entry.textContent === label);
+  /** Another program writes the file, and the watch notices. */
+  const written = (text: string | null) => act(async () => { disk.text = text; disk.at++; nudgeWatchedFiles([PATH]); });
+  const save = () => act(async () => void editor().contentDOM.dispatchEvent(new KeyboardEvent("keydown", { key: "s", code: "KeyS", ctrlKey: true, bubbles: true, cancelable: true })));
+
+  it("shows what another program wrote, and comes back when a file that went away does", async () => {
+    disk.text = "one\n";
+    await open(PATH);
+    await written("two\n");
+    await settle(() => expect(editor().state.doc.toString()).toBe("two\n"));
+    await written(null);
+    await settle(() => expect(box.textContent).toContain("policy.rs is no longer there"));
+    await written("three\n");
+    await settle(() => expect(editor().state.doc.toString()).toBe("three\n"));
+  });
+
+  it("says that a file changed under your edits, and takes the version you choose", async () => {
+    localStorage.setItem("fibril.autosave", "0");
+    disk.text = "one\n";
+    await open(PATH);
+    await type("mine ");
+    // Written again with the same text: nothing to say.
+    await written("one\n");
+    await act(async () => { await new Promise((done) => setTimeout(done, 120)); });
+    expect(box.textContent).not.toContain("changed on disk");
+
+    await written("theirs\n");
+    await settle(() => expect(box.textContent).toContain("This file changed on disk while you were editing it."));
+    expect(editor().state.doc.toString()).toBe("mine one\n");
+    await act(async () => button("Load that version")!.click());
+    await settle(() => expect(editor().state.doc.toString()).toBe("theirs\n"));
+    await settle(() => expect(box.textContent).not.toContain("changed on disk"));
+    expect(disk.written).toEqual([]);
+
+    await type("mine ");
+    await written("theirs again\n");
+    await settle(() => expect(button("Keep mine")).toBeDefined());
+    await act(async () => button("Keep mine")!.click());
+    await settle(() => expect(disk.written).toEqual(["mine theirs\n"]));
+    await settle(() => expect(box.textContent).not.toContain("changed on disk"));
+    expect(editor().state.doc.toString()).toBe("mine theirs\n");
+  });
+
+  it("does not save over a change it had not seen yet", async () => {
+    localStorage.setItem("fibril.autosave", "0");
+    disk.text = "one\n";
+    await open(PATH);
+    await type("mine ");
+    disk.text = "theirs\n";
+    await save();
+    await settle(() => expect(box.textContent).toContain("This file changed on disk while you were editing it."));
+    expect(disk.written).toEqual([]);
+    // Told about it, a second save is meant.
+    await save();
+    await settle(() => expect(disk.written).toEqual(["mine one\n"]));
   });
 });

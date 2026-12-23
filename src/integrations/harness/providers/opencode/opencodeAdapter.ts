@@ -7,6 +7,7 @@ import {
   respondOpenCodeQuestion,
   rewindOpenCodeLastTurn,
   sendOpenCodeTurn,
+  setOpenCodeToolAccess,
   steerOpenCodeTurn,
   stopOpenCodeSession,
 } from "./opencode";
@@ -34,6 +35,7 @@ export const openCodeAdapter: HarnessAdapter = {
   cancelTurn: cancelOpenCodeTurn,
   respondApproval: respondOpenCodeApproval,
   respondQuestion: respondOpenCodeQuestion,
+  setToolAccess: setOpenCodeToolAccess,
   stopSession: stopOpenCodeSession,
   forgetSession: forgetOpenCodeSession,
   bindSession: bindOpenCodeSession,

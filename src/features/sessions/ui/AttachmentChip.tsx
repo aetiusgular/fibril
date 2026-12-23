@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { X } from "../../../shared/ui/icons";
 import { attachmentPreviewSrc, isAttachmentFolder } from "../model/attachments";
 import type { Attachment } from "../model/session";
@@ -11,9 +11,11 @@ type Props = {
   onRemove?: () => void;
   /** A sent image shown large on its own, like a photo in a messaging app. */
   photo?: boolean;
+  /** Opens a file that is still on disk. */
+  onOpen?: (path: string) => void;
 };
 
-export function AttachmentChip({ attachment, onRemove, photo = false }: Props) {
+export function AttachmentChip({ attachment, onRemove, photo = false, onOpen }: Props) {
   const [previewOpen, setPreviewOpen] = useState(false);
   const own = attachmentPreviewSrc(attachment);
   // Opened again after a restart, the chat has the copy it kept.
@@ -54,7 +56,13 @@ export function AttachmentChip({ attachment, onRemove, photo = false }: Props) {
             />
           </button>
         ) : (
-          <>
+          <Name
+            onClick={
+              onOpen && attachment.path && !isAttachmentFolder(attachment)
+                ? () => onOpen(attachment.path!)
+                : undefined
+            }
+          >
             <span className="grid size-5 shrink-0 place-items-center">
               <FileTypeIcon
                 name={attachment.name}
@@ -65,7 +73,7 @@ export function AttachmentChip({ attachment, onRemove, photo = false }: Props) {
             <span className="min-w-0 max-w-[140px] truncate leading-label text-[11px] text-content/80">
               {attachment.name}
             </span>
-          </>
+          </Name>
         )}
         {onRemove ? (
           <button
@@ -94,5 +102,22 @@ export function AttachmentChip({ attachment, onRemove, photo = false }: Props) {
         />
       ) : null}
     </>
+  );
+}
+
+/** The file's mark and name, as a button when it can be opened. */
+function Name({ onClick, children }: { onClick?: () => void; children: ReactNode }) {
+  if (!onClick) return <>{children}</>;
+  return (
+    <button
+      type="button"
+      onClick={(event) => {
+        event.stopPropagation();
+        onClick();
+      }}
+      className="flex min-w-0 cursor-default items-center gap-1.5 rounded hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+    >
+      {children}
+    </button>
   );
 }

@@ -4,6 +4,8 @@ import type {
   ModelSettingChoice,
 } from "../../sessions/model/models";
 import { MODELS } from "../../sessions/model/models";
+import type { HarnessId } from "../../sessions/model/session";
+import { isYours, modelPlace } from "../../chat-shell/model/modelPlace";
 import { CLAUDE_MODEL_CATALOG } from "../../../integrations/harness/providers/claude/claudeCatalog";
 import type { HostModelCatalog, RemoteProvider } from "./protocol";
 
@@ -38,6 +40,45 @@ export function findRemoteModel(
         comparable(model.id) === wanted ||
         (!!model.nativeId && comparable(model.nativeId) === wanted),
     )
+  );
+}
+
+const PICKED = "fibril.machinePicked.v1:";
+function pickedThere(environmentId: string): Record<string, string> {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(PICKED + environmentId) ?? "{}");
+    return value && typeof value === "object" ? (value as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
+
+/** A model picked by hand in a chat on a machine: new chats there go on with it. */
+export function savePickedThere(environmentId: string, harness: HarnessId, model: string) {
+  try {
+    localStorage.setItem(PICKED + environmentId, JSON.stringify({ ...pickedThere(environmentId), [harness]: model }));
+  } catch {
+    /* the next chat starts with the agent's own */
+  }
+}
+
+/**
+ * The model a new chat on a machine starts with: the one picked there last,
+ * the one it came with, the agent's own there, one that runs on the machine,
+ * and only then the first of the list, which may be one that costs money.
+ */
+export function startingModel(
+  environmentId: string,
+  harness: HarnessId,
+  models: readonly AgentModel[],
+  wanted: string,
+): AgentModel | undefined {
+  return (
+    findRemoteModel(models, pickedThere(environmentId)[harness] ?? "") ??
+    findRemoteModel(models, wanted) ??
+    models.find((model) => model.isDefault) ??
+    models.find((model) => isYours(modelPlace(model))) ??
+    models[0]
   );
 }
 

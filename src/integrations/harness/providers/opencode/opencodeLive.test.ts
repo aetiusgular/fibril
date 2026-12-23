@@ -130,9 +130,10 @@ const {
   respondOpenCodeQuestion,
   rewindOpenCodeLastTurn,
   sendOpenCodeTurn,
+  setOpenCodeToolAccess,
   stopOpenCodeSession,
 } = await import("./opencode");
-import type { HarnessEvent } from "../../core/types";
+import type { HarnessEvent, HarnessToolAccess } from "../../core/types";
 
 const waitFor = async (predicate: () => boolean, label: string) => {
   for (let index = 0; index < 200; index += 1) {
@@ -144,13 +145,14 @@ const waitFor = async (predicate: () => boolean, label: string) => {
 
 function turn(
   events: HarnessEvent[],
-  options: { runtimeMode?: RuntimeMode; onAccepted?: () => void; recap?: () => string } = {},
+  options: { runtimeMode?: RuntimeMode; toolAccess?: HarnessToolAccess; onAccepted?: () => void; recap?: () => string } = {},
 ) {
   return sendOpenCodeTurn({
     sessionId: "opencode-live",
     cwd: "/repo",
     model: "opencode:openrouter/anthropic/claude-sonnet-4.6",
     runtimeMode: options.runtimeMode ?? "supervised",
+    toolAccess: options.toolAccess,
     text: "delegate the investigation",
     attachments: [],
     onAccepted: options.onAccepted,
@@ -159,8 +161,8 @@ function turn(
   });
 }
 
-async function startTurn(events: HarnessEvent[]) {
-  const done = turn(events);
+async function startTurn(events: HarnessEvent[], options: Parameters<typeof turn>[1] = {}) {
+  const done = turn(events, options);
   await waitFor(
     () =>
       harnessHttp.mock.calls.some(([input]) =>
@@ -1702,5 +1704,76 @@ describe("OpenCode shell permissions", () => {
     expect(events.find((event) => event.type === "tool.updated")).toMatchObject({ callId: "call_sh", command: "ls docs" });
     idle();
     await done;
+  });
+});
+
+describe("OpenCode and the rules of a chat", () => {
+  let next = 0;
+  const ask = (permission: string, patterns: string[], metadata: object = {}) => {
+    const id = `permission_${++next}`;
+    onSseEvent?.({
+      type: "permission.asked",
+      properties: { id, sessionID: "session_1", permission, patterns, metadata, tool: { messageID: "m", callID: `call_${id}` } },
+    });
+    return id;
+  };
+  const reply = (id: string) => {
+    const call = harnessHttp.mock.calls.find(([input]) => new URL(input.url).pathname === `/permission/${id}/reply`);
+    return call && (JSON.parse(call[0].body!) as { reply: string }).reply;
+  };
+  const cards = (events: HarnessEvent[]) => events.filter((event) => event.type === "approval.requested");
+
+  it("names what it asks for, where a rule for the chat makes sense", async () => {
+    const events: HarnessEvent[] = [];
+    const { done } = await startTurn(events);
+    ask("edit", ["docs/a.md"], { filepath: "docs/a.md", diff: "" });
+    ask("bash", ["ls"], { command: "ls" });
+    ask("webfetch", ["https://example.com"], { url: "https://example.com" });
+    ask("notes_search", ["*"]);
+    // One folder outside, one loop, one file of secrets: a rule would open all the others too.
+    ask("external_directory", ["/srv/*"]);
+    ask("doom_loop", ["bash"]);
+    ask("read", [".env"]);
+    await waitFor(() => cards(events).length === 7, "the cards");
+    expect(cards(events).map((event) => (event as { tool?: object }).tool)).toEqual([
+      { key: "edit", label: "File edits" }, { key: "bash", label: "Commands" }, { key: "webfetch", label: "Web pages" },
+      { key: "notes_search", label: "notes_search" }, undefined, undefined, undefined,
+    ]);
+    idle();
+    await done;
+  });
+
+  it("answers by the chat's rules without a card", async () => {
+    const events: HarnessEvent[] = [];
+    const { done } = await startTurn(events, { toolAccess: { always: ["edit"], never: ["bash"] } });
+    const [edit, shell, away] = [ask("edit", ["docs/a.md"]), ask("shell", ["ls"]), ask("external_directory", ["/srv/*"])];
+    await waitFor(() => cards(events).length === 1 && !!reply(shell) && !!reply(edit), "the answers");
+    expect([reply(edit), reply(shell), reply(away)]).toEqual(["once", "reject", undefined]);
+    const created = harnessHttp.mock.calls.find(([input]) => input.method === "POST" && new URL(input.url).pathname === "/session")!;
+    expect(JSON.parse(created[0].body!).permission).toContainEqual({ permission: "bash", pattern: "*", action: "deny" });
+    idle();
+    await done;
+  });
+
+  it("takes a rule set in the middle of a turn, and tells the session before the next one", async () => {
+    const events: HarnessEvent[] = [];
+    const { done } = await startTurn(events);
+    const waiting = ask("bash", ["rm -rf build"], { command: "rm -rf build" });
+    await waitFor(() => cards(events).length === 1, "the card");
+    setOpenCodeToolAccess("opencode-live", { always: ["edit"], never: ["bash"] });
+    await waitFor(() => reply(waiting) === "reject", "the card's answer");
+    const edit = ask("edit", ["docs/a.md"]);
+    await waitFor(() => reply(edit) === "once", "the edit");
+    expect(cards(events)).toHaveLength(1);
+    idle();
+    await done;
+
+    const second = turn(events, { toolAccess: { always: ["edit"], never: ["bash"] } });
+    await waitFor(() => harnessHttp.mock.calls.some(([input]) => input.method === "PATCH"), "the session's rules");
+    const patched = harnessHttp.mock.calls.find(([input]) => input.method === "PATCH")!;
+    expect(JSON.parse(patched[0].body!).permission).toContainEqual({ permission: "bash", pattern: "*", action: "deny" });
+    await waitFor(() => harnessHttp.mock.calls.filter(([input]) => input.url.includes("/prompt_async")).length === 2, "second prompt");
+    idle();
+    await second;
   });
 });
