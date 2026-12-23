@@ -13,6 +13,7 @@ import type {
 } from "../../sessions/model/session";
 import { loadFollowUpBehavior } from "../../settings/model/settings";
 import { machinePreamble } from "../../session-preamble/model/sessionPreamble";
+import { storeCatalog, storedCatalog } from "../model/machineModels";
 import { uploadRemoteAttachments } from "../model/remoteAttachments";
 import { temporaryWorktreeBranchName } from "../../source-control/model/worktrees";
 import type { AgentModel } from "../../sessions/model/models";
@@ -109,24 +110,6 @@ const plainReason = (reason: unknown) =>
 const cachedSessionSnapshots = new Map<string, HostSession>();
 const cachedDescriptors = new Map<string, HostDescriptor>();
 const cachedCatalogs = new Map<string, HostModelCatalog>();
-/** What a machine offered last, so its models have their names before it answers. */
-const modelsKey = (environmentId: string) => `fibril.machineModels.v1:${environmentId}`;
-function storedCatalog(environmentId: string): HostModelCatalog | undefined {
-  try {
-    const value = JSON.parse(localStorage.getItem(modelsKey(environmentId)) ?? "null") as HostModelCatalog | null;
-    return value && typeof value.models === "object" && typeof value.errors === "object" ? value : undefined;
-  } catch {
-    return undefined;
-  }
-}
-function storeCatalog(environmentId: string, value: HostModelCatalog) {
-  try {
-    const text = JSON.stringify(value);
-    if (text.length < 400_000) localStorage.setItem(modelsKey(environmentId), text);
-  } catch {
-    /* asked again next time */
-  }
-}
 const snapshotKey = (machineId: string, sessionId: string) =>
   `${machineId}:${sessionId}`;
 const catalogKey = (machineId: string, projectId: string) =>

@@ -789,4 +789,32 @@ describe("remote host API", () => {
       (await s.call("git.index", { projectId: project.id })).value.result.files,
     ).toEqual([]);
   });
+
+  it("keeps scheduled tasks, and starts one when asked", async () => {
+    const { call, project, store } = await setup();
+    const task = {
+      projectId: project.id, name: "Say hello", prompt: "Say hello.", line: "every day at 8:40, say hello",
+      harness: "codex", model: "codex:test", runtimeMode: "supervised", timeZone: "Europe/Oslo",
+      trigger: { kind: "time", scheduleKind: "daily", time: "08:40" }, preamble: { message: "Be kind." },
+    };
+    expect((await call("environment.describe")).value.result.capabilities).toContain("tasks");
+    const saved = (await call("tasks.save", task)).value.result;
+    expect(saved).toMatchObject({ name: "Say hello", enabled: true });
+    const listed = (await call("tasks.list")).value.result;
+    expect(listed).toMatchObject({ tasks: [{ id: saved.id, cwd: project.cwd, line: "every day at 8:40, say hello" }], runs: [] });
+    // The instructions are for the agent, and can be long.
+    expect(listed.tasks[0]).not.toHaveProperty("preamble");
+    expect((await call("tasks.enable", { id: saved.id, enabled: false })).value.result.enabled).toBe(false);
+
+    expect((await call("tasks.run", { id: saved.id })).value.result.status).toBe("pending");
+    await vi.waitFor(async () => expect((await call("tasks.list")).value.result.runs[0].status).toBe("running"));
+    const { sessionId } = (await call("tasks.list")).value.result.runs[0];
+    expect(store.session(sessionId).session.blocks[0].text).toBe("Say hello.");
+    // It shows up as any chat does.
+    expect((await call("sessions.overview")).value.result.sessions.map((chat: { id: string }) => chat.id)).toEqual([sessionId]);
+
+    expect((await call("tasks.save", { ...task, timeZone: "Nowhere/Land" }))).toMatchObject({ status: 400, value: { error: "This machine does not know your time zone" } });
+    expect((await call("tasks.delete", { id: saved.id })).value.result).toEqual({ deleted: true });
+    expect((await call("tasks.list")).value.result).toEqual({ tasks: [], runs: [] });
+  });
 });

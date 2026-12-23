@@ -131,10 +131,29 @@ fn write(path: &Path, machines: &[StoredMachine]) -> Result<(), String> {
 /// (`host/sync-transfer.ts`), so it bounds memory without limiting transcripts.
 const MAX_RESPONSE_BYTES: u64 = 16 * 1024 * 1024;
 
-/// Seconds. A large repository takes minutes to clone.
-fn time_for(method: &str) -> u64 {
-    if method == "projects.clone" {
-        600
+/// How long a request may take, in seconds.
+fn time_for(method: &str, params: &Value) -> u64 {
+    // Runs the project's hooks, moves data or writes a whole tree. The host's
+    // own limit for these is in host/git-limits.ts.
+    let slow = matches!(
+        method,
+        "projects.clone" | "git.worktreeCreate" | "git.switch" | "git.createBranch" | "git.action"
+    ) || (method == "workspace.run"
+        && matches!(
+            params["command"].as_str(),
+            Some(
+                "git_commit"
+                    | "git_push"
+                    | "git_pull"
+                    | "git_sync"
+                    | "git_checkout"
+                    | "git_create_branch"
+                    | "git_stash"
+                    | "git_pr_create"
+            )
+        ));
+    if slow {
+        630
     } else {
         30
     }
@@ -150,7 +169,7 @@ fn rpc(
     let agent = ureq::AgentBuilder::new()
         .redirects(0)
         .timeout_connect(std::time::Duration::from_secs(5))
-        .timeout(std::time::Duration::from_secs(time_for(method)))
+        .timeout(std::time::Duration::from_secs(time_for(method, &params)))
         .build();
     let payload = json!({ "version": 1, "environmentId": environment_id, "method": method, "params": params });
     let response = agent
@@ -466,6 +485,11 @@ fn supported_remote_method(method: &str) -> bool {
             | "sessions.overview"
             | "sessions.search"
             | "models.list"
+            | "tasks.list"
+            | "tasks.save"
+            | "tasks.enable"
+            | "tasks.run"
+            | "tasks.delete"
             | "sessions.list"
             | "sessions.update"
             | "sessions.delete"
@@ -748,6 +772,16 @@ mod tests {
     }
 
     #[test]
+    fn a_commit_with_hooks_gets_the_time_it_needs() {
+        let run = |command: &str| time_for("workspace.run", &json!({ "command": command }));
+        assert_eq!(run("git_commit"), 630);
+        assert_eq!(run("git_push"), 630);
+        assert_eq!(run("read_text_file"), 30);
+        assert_eq!(time_for("git.worktreeCreate", &json!({})), 630);
+        assert_eq!(time_for("sessions.overview", &json!({})), 30);
+    }
+
+    #[test]
     fn a_slow_host_does_not_look_like_a_dead_tunnel() {
         use std::{net::TcpListener, thread, time::Duration};
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -790,6 +824,11 @@ mod tests {
             "disk.run",
             "sessions.overview",
             "sessions.search",
+            "tasks.list",
+            "tasks.save",
+            "tasks.enable",
+            "tasks.run",
+            "tasks.delete",
         ] {
             assert!(supported_remote_method(method), "{method}");
         }

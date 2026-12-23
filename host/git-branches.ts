@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { gitLimit } from "./git-limits";
 
 const exec = promisify(execFile);
 const options = (cwd: string) => ({
@@ -7,6 +8,9 @@ const options = (cwd: string) => ({
   timeout: 10_000,
   maxBuffer: 1024 * 1024,
 });
+
+const switchTo = (cwd: string, args: string[]) =>
+  exec("git", ["switch", ...args], { ...options(cwd), timeout: gitLimit(["switch"]) });
 
 export type HostBranches = {
   current: string | null;
@@ -82,13 +86,12 @@ export async function switchHostBranch(
     throw new Error(
       "Commit or stash changes on the host before switching branches",
     );
-  if (remoteRef && !state.branches.includes(branch))
-    await exec(
-      "git",
-      ["switch", "--track", "-c", branch, remoteRef],
-      options(cwd),
-    );
-  else await exec("git", ["switch", branch], options(cwd));
+  await switchTo(
+    cwd,
+    remoteRef && !state.branches.includes(branch)
+      ? ["--track", "-c", branch, remoteRef]
+      : [branch],
+  );
   return hostBranches(cwd);
 }
 
@@ -116,6 +119,6 @@ export async function createHostBranch(
     throw new Error(
       "Commit or stash changes on the host before switching branches",
     );
-  await exec("git", ["switch", "-c", branch], options(cwd));
+  await switchTo(cwd, ["-c", branch]);
   return hostBranches(cwd);
 }

@@ -4,6 +4,10 @@ import type {
   RuntimeMode,
   ToolAccess,
 } from "../../sessions/model/session";
+import type {
+  AutomationRun,
+  AutomationTrigger,
+} from "../../automations/model/automations";
 import type { UserQuestionReply } from "../../sessions/model/userQuestion";
 import type { AgentModel } from "../../sessions/model/models";
 import type { LinkedWorkItem } from "../../sessions/model/session";
@@ -118,6 +122,47 @@ export type HostSessionSummary = Omit<
   worktreeCwd?: string;
   repo?: string;
   draft?: boolean;
+};
+
+/** A task that a machine starts by itself at set times. */
+export type HostTask = {
+  id: string;
+  projectId: string;
+  name: string;
+  prompt: string;
+  /** What was typed to make it, to change it by. */
+  line: string;
+  harness: RemoteProvider;
+  model: string;
+  modelSettings: Record<string, string>;
+  runtimeMode: RuntimeMode;
+  /** What the agent is told when a chat begins, as it was when the task was saved. */
+  preamble?: HostPreamble;
+  /** Each run works in a worktree of its own. */
+  ownWorktree: boolean;
+  trigger: AutomationTrigger;
+  /** The clock its times are meant on. */
+  timeZone: string;
+  enabled: boolean;
+  nextRunAt: number;
+  createdAt: number;
+  updatedAt: number;
+};
+export type HostTaskRun = Pick<
+  AutomationRun,
+  | "id"
+  | "scheduledFor"
+  | "createdAt"
+  | "startedAt"
+  | "completedAt"
+  | "status"
+  | "sessionId"
+  | "error"
+> & { taskId: string; trigger: "scheduled" | "manual" };
+export type HostTaskList = {
+  /** With the folder of the project each is in. */
+  tasks: Array<HostTask & { cwd: string }>;
+  runs: HostTaskRun[];
 };
 
 export type RemoteAttachment = {

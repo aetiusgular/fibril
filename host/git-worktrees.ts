@@ -3,6 +3,7 @@ import { existsSync, realpathSync, statSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { promisify } from "node:util";
+import { gitLimit } from "./git-limits";
 
 const exec = promisify(execFile);
 const options = (cwd: string) => ({
@@ -184,14 +185,10 @@ export async function createHostWorktree(
     )
   ).stdout.trim();
   await mkdir(listed.defaultRoot, { recursive: true });
-  if (existing)
-    await exec("git", ["worktree", "add", "--", path, branch], options(cwd));
-  else
-    await exec(
-      "git",
-      ["worktree", "add", "--no-track", "-b", branch, "--", path, commit],
-      options(cwd),
-    );
+  const add = existing
+    ? ["worktree", "add", "--", path, branch]
+    : ["worktree", "add", "--no-track", "-b", branch, "--", path, commit];
+  await exec("git", add, { ...options(cwd), timeout: gitLimit(add) });
   const created = (await hostWorktrees(cwd)).worktrees.find(
     (tree) => tree.path === path,
   );
@@ -200,6 +197,12 @@ export async function createHostWorktree(
       "Worktree created, but could not be found. Refresh the picker.",
     );
   return created;
+}
+
+/** Takes back a worktree nothing has happened in, with the branch made for it. Git refuses either when something did. */
+export async function dropUnusedWorktree(cwd: string, path: string, branch: string): Promise<void> {
+  await exec("git", ["worktree", "remove", "--", path], options(cwd));
+  await exec("git", ["branch", "-d", "--", branch], options(cwd));
 }
 
 /** Rename only the temporary branch created for this specific worktree. */

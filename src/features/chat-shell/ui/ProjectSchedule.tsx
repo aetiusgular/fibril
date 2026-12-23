@@ -5,14 +5,20 @@ import {
   type Automation, type AutomationRun,
 } from "../../automations/model/automations";
 import { defaultSessionChoice, sessionModelLabel } from "../../sessions/model/models";
-import { HARNESS_TITLE } from "../../sessions/model/session";
+import { HARNESS_TITLE, type HarnessId } from "../../sessions/model/session";
 import { readSchedule, scheduleLabel, whenLabel } from "../model/scheduleText";
 import { loadShellSettings } from "../model/shellSettings";
-import { parseRemotePath } from "../../connections/model/remoteProjects";
+import { knownRemoteMachine } from "../../connections/model/connections";
+import { useMachineModels } from "../../connections/model/machineModels";
+import { deleteMachineTask, enableMachineTask, machineTask, machineTaskLine, runMachineTask, saveMachineTask, useMachineTasks } from "../../connections/model/machineTasks";
+import { startingModel } from "../../connections/model/remoteModels";
+import { parseRemotePath, remoteProjectFor } from "../../connections/model/remoteProjects";
 import { machineName } from "../../connections/model/runsOn";
 import { ExplorerMenu } from "../../files/ui/ExplorerMenu";
+import { LOCAL_MODEL_SOURCE, ModelSourceContext } from "../../sessions/ui/modelSource";
 import { Filter } from "./AgentsPage";
 import { HeadButton, type ShellProject } from "./ChatSidebar";
+import { HarnessMenu } from "./HarnessMenu";
 import { Switch } from "./SettingsPages";
 import { ShellIcon } from "./ShellIcon";
 
@@ -25,7 +31,7 @@ const labelOf = (task: Automation) => {
 const RUN_TEXT: Record<AutomationRun["status"], string> = { pending: "Waiting to start", running: "Running now", succeeded: "Finished", failed: "Failed", skipped: "Skipped", cancelled: "Stopped" };
 
 /** What runs on a schedule and what the last runs came to, for one project or for all of them. */
-export function ProjectSchedule({ path: only, projects: all, projectOf, start, sayOf, onLaunch, onOpenChat, onEdit, onAddProject }: {
+export function ProjectSchedule({ path: only, projects: all, projectOf, start, sayOf, needsYou, onLaunch, onOpenChat, onEdit, onAddProject }: {
   /** One project's page. Without it, every project's tasks are listed and you pick where a new one goes. */
   path?: string;
   projects: readonly ShellProject[];
@@ -34,54 +40,105 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
   start?: string;
   /** The last thing a chat said, for a finished run's line. */
   sayOf: (sessionId: string) => string;
+  /** Whether a chat waits for an answer: its run goes on only then. */
+  needsYou: (sessionId: string) => boolean;
   onLaunch: (task: Automation, run: AutomationRun) => void | Promise<void>;
   onOpenChat: (sessionId: string) => void;
   onEdit: (id: string) => void;
   onAddProject?: () => void;
 }) {
   const [picked, setPicked] = useState(start);
-  // This computer starts the tasks, so a folder on another machine is out of their reach.
-  const away = only ? parseRemotePath(only)?.environmentId : undefined;
-  const projects = useMemo(() => all.filter((project) => !project.machine), [all]);
-  const path = away ? undefined : (only ?? (projects.find((project) => project.path === picked) ?? projects[0])?.path);
+  const theirs = useMachineTasks();
+  // A machine starts the tasks of its own projects, as soon as its program knows how to.
+  const old = only ? parseRemotePath(only)?.environmentId : undefined;
+  const outdated = old && theirs.old.has(old) ? old : undefined;
+  const projects = useMemo(() => all.filter(({ path }) => !theirs.old.has(parseRemotePath(path)?.environmentId ?? "")), [all, theirs.old]);
+  const path = outdated ? undefined : (only ?? (projects.find((project) => project.path === picked) ?? projects[0])?.path);
+  const machine = path ? parseRemotePath(path)?.environmentId : undefined;
   // In a repo a task works in its own worktree, so it never touches your files.
   const repo = !!path && !!projectOf(path)?.repo;
   const [tasks, setTasks] = useState<Automation[] | null>(peekAutomations);
   const [runs, setRuns] = useState<AutomationRun[]>([]);
   const [line, setLine] = useState("");
-  const [error, setError] = useState("");
+  /** A task on a machine that is being changed in the line it was made with. */
+  const [changing, setChanging] = useState<Automation | null>(null);
+  const [trouble, setTrouble] = useState<{ text: string; machine?: string }>();
+  const error = trouble?.text;
+  const setError = (text: string, machine?: string) => setTrouble(text ? { text, machine } : undefined);
+  // A machine that gave no answer has given one since.
+  useEffect(() => setTrouble((trouble) => (trouble?.machine && !theirs.away.has(trouble.machine) ? undefined : trouble)), [theirs.away]);
   const [menu, setMenu] = useState<{ x: number; y: number; task: Automation } | null>(null);
   const refresh = useCallback(() => {
-    listAutomations().then(setTasks, (reason) => setError(String(reason)));
+    listAutomations().then(setTasks, (reason) => setTrouble({ text: String(reason) }));
   }, []);
   useEffect(() => {
     refresh();
     return subscribeAutomations(refresh);
   }, [refresh]);
   const key = only ? projectKey(only) : null;
-  const mine = useMemo(() => (tasks ?? []).filter((task) => !key || projectKey(task.cwd) === key).sort((a, b) => Number(b.enabled) - Number(a.enabled) || a.nextRunAt - b.nextRunAt), [tasks, key]);
+  const mine = useMemo(() => [...(tasks ?? []), ...theirs.tasks].filter((task) => !key || projectKey(task.cwd) === key).sort((a, b) => Number(b.enabled) - Number(a.enabled) || a.nextRunAt - b.nextRunAt), [tasks, theirs.tasks, key]);
   const ids = mine.map((task) => `${task.id}:${task.updatedAt}:${task.lastRunAt ?? 0}:${task.lastRunStatus ?? ""}`).join();
   useEffect(() => {
     let on = true;
-    void Promise.all(mine.map((task) => listAutomationRuns(task.id).catch(() => []))).then((lists) => on && setRuns(lists.flat().sort((a, b) => (b.startedAt ?? b.createdAt) - (a.startedAt ?? a.createdAt)).slice(0, 12)));
+    void Promise.all(mine.filter((task) => !machineTask(task.id)).map((task) => listAutomationRuns(task.id).catch(() => []))).then((lists) => on && setRuns(lists.flat()));
     return () => { on = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ids]);
-  const act = (work: () => Promise<unknown>) => { setError(""); void work().then(refresh, (reason) => setError(reason instanceof Error ? reason.message : String(reason))); };
+  const act = (work: () => Promise<unknown>, on?: string) => { setError(""); void work().then(refresh, (reason) => setError(reason instanceof Error ? reason.message : String(reason), on)); };
+  const lastRuns = useMemo(() => {
+    const ofMachines = theirs.runs.filter((run) => mine.some((task) => task.id === run.automationId));
+    return [...runs, ...ofMachines].sort((a, b) => (b.startedAt ?? b.createdAt) - (a.startedAt ?? a.createdAt)).slice(0, 12);
+  }, [runs, theirs.runs, mine]);
   const read = line.trim() ? readSchedule(line) : null;
-  const choice = defaultSessionChoice(path ?? "");
+  const there = useMachineModels(machine ? knownRemoteMachine(machine) : undefined, machine && path ? remoteProjectFor(path)?.projectId : undefined);
+  const source = there.source ?? LOCAL_MODEL_SOURCE;
+  const [chosen, setChosen] = useState<{ of: string; harness: HarnessId; model: string; settings?: Record<string, string> }>();
+  const usual = defaultSessionChoice(path ?? "");
+  const choice = (() => {
+    if (chosen && chosen.of === path) return chosen;
+    if (!machine) return { harness: usual.harness, model: usual.model, settings: undefined };
+    const has = (id: HarnessId) => (there.harnesses as readonly HarnessId[]).includes(id);
+    const harness = has(usual.harness) ? usual.harness : has("pi") ? "pi" : (there.harnesses[0] ?? usual.harness);
+    return { harness, model: startingModel(machine, harness, source.modelsFor(harness), usual.model)?.id ?? "", settings: undefined };
+  })();
+  const stop = () => { setChanging(null); setChosen(undefined); setLine(""); setError(""); };
   const add = () => {
     if (!path) return;
     if (!read) return setError("Start with when, for example: every weekday at 8:40, check that main is green.");
+    if (!choice.model) return setError(`${machine ? machineName(machine) : HARNESS_TITLE[choice.harness]} has not said yet which models it has. Try again in a moment.`);
+    const access = loadShellSettings().access;
     act(async () => {
-      await saveAutomation({
-        ...newAutomationDraft(path, choice.harness, choice.model),
-        name: read.name, prompt: read.prompt, triggers: [read.trigger], runtimeMode: loadShellSettings().access, workspaceMode: repo ? "worktree" : "current",
-      });
-      setLine("");
-    });
+      if (machine)
+        await saveMachineTask({
+          id: changing?.id, cwd: path, name: read.name, prompt: read.prompt, line: line.trim(), trigger: read.trigger,
+          harness: choice.harness, model: choice.model, modelSettings: choice.settings ?? {}, runtimeMode: changing?.runtimeMode ?? access, ownWorktree: repo,
+        });
+      else
+        await saveAutomation({
+          ...newAutomationDraft(path, choice.harness, choice.model),
+          ...(choice.settings ? { modelSettings: choice.settings } : {}),
+          name: read.name, prompt: read.prompt, triggers: [read.trigger], runtimeMode: access, workspaceMode: repo ? "worktree" : "current",
+        });
+      stop();
+    }, machine);
+  };
+  /** One on a machine is changed here, in the words it was made with. One on this computer has a page. */
+  const edit = (task: Automation) => {
+    if (!machineTask(task.id)) return onEdit(task.id);
+    setPicked(task.cwd);
+    setChanging(task);
+    setChosen({ of: task.cwd, harness: task.harness, model: task.model, settings: task.modelSettings });
+    setLine(machineTaskLine(task.id) || `${labelOf(task)}, ${task.prompt}`);
+    setError("");
   };
   const taskOf = (id: string) => mine.find((task) => task.id === id);
+  const waits = (run: AutomationRun) => run.status === "running" && !!run.sessionId && needsYou(run.sessionId);
+  const wordsFor = (run: AutomationRun) => {
+    if (waits(run)) return "Needs you";
+    if (run.status === "failed") return `Failed: ${run.error ?? "no reason given"}`;
+    if (run.status === "skipped" || run.status === "cancelled") return run.error ?? RUN_TEXT[run.status];
+    return (run.sessionId && run.status === "succeeded" && sayOf(run.sessionId)) || RUN_TEXT[run.status];
+  };
   /** On the page of all projects, whose task it is. */
   const owner = (cwd?: string) => {
     if (only || !cwd) return null;
@@ -89,11 +146,11 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
     return (
       <>
         <span aria-hidden className="cs-project-mark mr-1.5 inline-block h-3 w-[3px] translate-y-[1.5px] rounded-sm" style={{ background: project?.color ?? "var(--color-cs-faint)" }} />
-        {project?.name ?? cwd.split("/").pop()},{" "}
+        {project?.name ?? cwd.split("/").pop()}{project?.machine ? ` on ${machineName(project.machine)}` : ""},{" "}
       </>
     );
   };
-  if (!path && !away && tasks && !mine.length)
+  if (!path && !outdated && tasks && !mine.length)
     return (
       <p className="pt-7 text-[13px] leading-[19px] text-cs-muted">
         A scheduled task works in a project, and there is none yet.
@@ -102,41 +159,54 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
     );
   return (
     <div className="pb-12 pt-7">
-      {away ? <p className="text-[13px] leading-[19px] text-cs-muted">Scheduled tasks are started by this computer, so for now they only work in projects that are on it. This one is on {machineName(away)}.</p> : null}
+      {outdated ? <p className="text-[13px] leading-[19px] text-cs-muted">The program on {machineName(outdated)} is from an earlier Fibril and cannot start tasks yet. Update it under Settings, Machines.</p> : null}
       {path ? <form onSubmit={(event) => { event.preventDefault(); add(); }} className="flex h-[52px] items-center gap-3 rounded-xl border border-cs-line bg-cs-raised pl-4 pr-2.5 focus-within:border-cs-local">
         <ShellIcon name="clock" size={16} className="text-cs-muted" />
         <input value={line} onChange={(event) => { setLine(event.target.value); setError(""); }} aria-label="Schedule a task" placeholder="Every weekday at 8:40, check that main is green and tell me what broke" className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-cs-faint" />
-        {only || projects.length < 2 ? null : <Filter label="Project" value={path} options={projects.map((project) => [project.path, project.name] as const)} onChange={setPicked} />}
-        <button type="submit" disabled={!line.trim()} className="h-8 shrink-0 cursor-default rounded-lg bg-cs-selected px-3.5 text-[13px] font-medium outline-none hover:brightness-110 focus-visible:ring-2 focus-visible:ring-cs-local disabled:opacity-60">Schedule</button>
+        {only || changing || projects.length < 2 ? null : <Filter label="Project" value={path} options={projects.map((project) => [project.path, project.machine ? `${project.name} on ${machineName(project.machine)}` : project.name] as const)} onChange={setPicked} />}
+        {changing ? <button type="button" onClick={stop} className="h-8 shrink-0 cursor-default rounded-lg px-2.5 text-[13px] text-cs-muted outline-none hover:text-cs-text focus-visible:ring-2 focus-visible:ring-cs-local">Cancel</button> : null}
+        <button type="submit" disabled={!line.trim()} className="h-8 shrink-0 cursor-default rounded-lg bg-cs-selected px-3.5 text-[13px] font-medium outline-none hover:brightness-110 focus-visible:ring-2 focus-visible:ring-cs-local disabled:opacity-60">{changing ? "Save" : "Schedule"}</button>
       </form> : null}
-      <p className="min-h-[27px] px-1 pt-2 text-[13px] leading-[19px] text-cs-muted" role={error ? "alert" : "status"}>
-        {error ? <span className="text-cs-wait">{error}</span> : read ? `${scheduleLabel(read.trigger)}, ${HARNESS_TITLE[choice.harness]} ${sessionModelLabel(choice.harness, choice.model)}${repo ? ", in its own worktree" : ""}. ${loadShellSettings().access === "full-access" ? "It will not ask before it acts." : "It asks first, so it can wait for you."}` : line.trim() ? "Start with when: every weekday at 8:40, mondays at 9:10, every 2 hours, tomorrow at noon." : ""}
-      </p>
+      {path || error ? <div className="@container flex min-h-[44px] items-start gap-3 px-1 pb-3 pt-2">
+        <p className="min-w-0 flex-1 pt-1 text-[13px] leading-[19px] text-cs-muted" role={error ? "alert" : "status"}>
+          {error ? <span className="text-cs-wait">{error}</span> : read ? `${scheduleLabel(read.trigger)}${machine ? `, started by ${machineName(machine)}, also while this computer is off` : ""}${repo ? `${machine ? "," : ""} in its own worktree` : ""}. ${(changing?.runtimeMode ?? loadShellSettings().access) === "full-access" ? "It will not ask before it acts." : "It asks first, so it can wait for you."}` : line.trim() ? "Start with when: every weekday at 8:40, mondays at 9:10, every 2 hours, tomorrow at noon." : ""}
+        </p>
+        {path && line.trim() ? (
+          <ModelSourceContext.Provider value={source}>
+            <HarnessMenu
+              harness={choice.harness} model={choice.model} values={choice.settings} project={path} allowed={machine ? there.harnesses : undefined}
+              onChange={(harness, model) => setChosen({ of: path, harness, model })}
+              onSettings={(settings) => setChosen({ ...choice, of: path, settings })}
+              onClose={() => undefined}
+            />
+          </ModelSourceContext.Provider>
+        ) : null}
+      </div> : null}
       <ul aria-label="Scheduled tasks" className={mine.length ? "border-t border-cs-line" : ""}>
         {mine.map((task) => (
           <li key={task.id} data-scheduled-task={task.id} className="group grid min-h-16 grid-cols-[minmax(0,1.9fr)_minmax(0,0.85fr)_minmax(0,0.6fr)_28px_32px] items-center gap-3 border-b border-cs-line py-2.5 text-[13px] leading-[19px]">
-            <button type="button" onClick={() => onEdit(task.id)} className="min-w-0 cursor-default text-left outline-none focus-visible:underline">
+            <button type="button" onClick={() => edit(task)} className="min-w-0 cursor-default text-left outline-none focus-visible:underline">
               <span className={`block truncate text-sm font-medium ${task.enabled ? "" : "text-cs-muted"}`}>{task.name}</span>
               <span className="block truncate text-cs-muted">{owner(task.cwd)}{only ? labelOf(task) : labelOf(task).replace(/^./, (first) => first.toLowerCase())}</span>
             </button>
             <span className="truncate text-cs-muted">{HARNESS_TITLE[task.harness]}, {sessionModelLabel(task.harness, task.model)}</span>
             <span className="min-w-0 text-cs-muted">{task.enabled && Number.isFinite(task.nextRunAt) && task.nextRunAt > 0 ? <><span className="block text-xs text-cs-faint">Next run</span><span className="block truncate">{whenLabel(task.nextRunAt)}</span></> : task.enabled ? "On an event" : (task.triggers?.[0] ?? task).scheduleKind === "once" && task.lastRunAt ? "Done" : "Paused"}</span>
             <span className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"><HeadButton icon="more" label={`${task.name} actions`} onClick={(event) => { const at = event.currentTarget.getBoundingClientRect(); setMenu({ x: at.right - 180, y: at.bottom + 4, task }); }} /></span>
-            <Switch label={`Run ${task.name}`} on={task.enabled} onChange={(on) => act(() => setAutomationEnabled(on ? { ...task, nextRunAt: nextTriggersRunAt(task.triggers ?? []) } : task, on))} />
+            <Switch label={`Run ${task.name}`} on={task.enabled} onChange={(on) => act(() => (machineTask(task.id) ? enableMachineTask(task.id, on) : setAutomationEnabled(on ? { ...task, nextRunAt: nextTriggersRunAt(task.triggers ?? []) } : task, on)), machineTask(task.id)?.environmentId)} />
           </li>
         ))}
       </ul>
-      {tasks && !mine.length && !away ? <p className="py-3 text-[13px] leading-[19px] text-cs-muted">{only ? "Nothing is scheduled here. A task runs as a new chat in this project, while the app is open." : "Nothing is scheduled. A task runs as a new chat in its project, while the app is open."}</p> : null}
-      {runs.length ? (
+      {tasks && !mine.length && !outdated ? <p className="py-3 text-[13px] leading-[19px] text-cs-muted">{only ? `Nothing is scheduled here. A task runs as a new chat in this project${machine ? `. ${machineName(machine)} starts it, also while this computer is off.` : ", while the app is open."}` : `Nothing is scheduled. A task runs as a new chat in its project, while the app is open.${projects.some((project) => project.machine) ? " In a project on another machine, that machine starts it, also while this computer is off." : ""}`}</p> : null}
+      {lastRuns.length ? (
         <section aria-label="Last runs" className="pt-8">
           <h2 className="border-b border-cs-line pb-2 text-[13px] text-cs-faint">Last runs, each one is a chat</h2>
           <ul>
-            {runs.map((run) => (
+            {lastRuns.map((run) => (
               <li key={run.id} className="border-b border-cs-line last:border-0">
                 <button type="button" data-scheduled-run={run.status} disabled={!run.sessionId} onClick={() => run.sessionId && onOpenChat(run.sessionId)} className="grid h-10 w-full cursor-default grid-cols-[14px_200px_minmax(0,1fr)_110px] items-center gap-2 text-left text-[13px] outline-none enabled:hover:bg-cs-side focus-visible:bg-cs-side">
-                  <span aria-hidden className={`size-2 rounded-full ${run.status === "failed" ? "bg-cs-bad" : run.status === "succeeded" ? "bg-cs-ok" : run.status === "running" ? "border-2 border-cs-text" : "border-2 border-cs-faint"}`} />
+                  <span aria-hidden className={`size-2 rounded-full ${waits(run) ? "bg-cs-wait" : run.status === "failed" ? "bg-cs-bad" : run.status === "succeeded" ? "bg-cs-ok" : run.status === "running" ? "border-2 border-cs-text" : "border-2 border-cs-faint"}`} />
                   <span className="truncate">{taskOf(run.automationId)?.name}</span>
-                  <span className="truncate text-cs-muted">{run.status === "failed" ? `Failed: ${run.error ?? "no reason given"}` : run.status === "skipped" || run.status === "cancelled" ? (run.error ?? RUN_TEXT[run.status]) : (run.sessionId && run.status === "succeeded" && sayOf(run.sessionId)) || RUN_TEXT[run.status]}</span>
+                  <span className={`truncate ${waits(run) ? "text-cs-wait" : "text-cs-muted"}`}>{wordsFor(run)}</span>
                   <span className="text-right text-xs text-cs-faint">{whenLabel(run.startedAt ?? run.createdAt)}</span>
                 </button>
               </li>
@@ -151,9 +221,10 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
           onPick={(id) => {
             const { task } = menu;
             setMenu(null);
-            if (id === "run") act(async () => onLaunch(task, await createManualAutomationRun(task.id)));
-            else if (id === "edit") onEdit(task.id);
-            else act(() => deleteAutomation(task.id));
+            const far = machineTask(task.id)?.environmentId;
+            if (id === "run") act(async () => (far ? void (await runMachineTask(task.id)) : onLaunch(task, await createManualAutomationRun(task.id))), far);
+            else if (id === "edit") edit(task);
+            else act(() => (far ? deleteMachineTask(task.id) : deleteAutomation(task.id)), far);
           }}
         />
       ) : null}

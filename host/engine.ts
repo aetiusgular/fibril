@@ -393,6 +393,10 @@ async function forAgent(
   return applySkillsToTurn(named, { harness, cwd, sessionId: id });
 }
 
+const NOT_SAVED =
+  "The machine could not save this chat, so the turn was stopped. Look at what it did before you go on.";
+type TurnEnd = { error?: string; cancelled: boolean };
+
 export class HostEngine {
   private switchingProjects = new Set<string>();
   private running = new Map<
@@ -412,6 +416,8 @@ export class HostEngine {
   /** The waiting message a running turn is being given, by session. */
   private steering = new Map<string, string>();
   private closing = false;
+  /** Told when a turn has ended, and with what. */
+  onSettled?: (sessionId: string, end: TurnEnd) => void;
   /** What the latest turn of each chat changed. */
   readonly turns: Turns;
 
@@ -528,6 +534,15 @@ export class HostEngine {
     }
   }
 
+  /** Whoever listens cannot keep a chat from going on. */
+  private tell(id: string, end: TurnEnd): void {
+    try {
+      this.onSettled?.(id, end);
+    } catch (error) {
+      console.error("After the turn:", error instanceof Error ? error.message : "unknown error");
+    }
+  }
+
   private retrySettlement(
     id: string,
     runId: string,
@@ -541,16 +556,13 @@ export class HostEngine {
           await provider.stop(id);
           this.flush(id);
           const latest = this.store.session(id);
-          if (latest.runId === runId && latest.status === "running")
+          if (latest.runId === runId && latest.status === "running") {
             this.save(
-              this.settled(
-                latest,
-                "interrupted",
-                "The machine could not save this chat, so the turn was stopped. Look at what it did before you go on.",
-                latest.updatedAt,
-              ),
+              this.settled(latest, "interrupted", NOT_SAVED, latest.updatedAt),
               { type: "interrupted", reason: "persistence failure" },
             );
+            this.tell(id, { error: NOT_SAVED, cancelled: false });
+          }
           this.live.delete(id);
           this.running.delete(id);
           if (latest.session.providerSessionId)
@@ -1228,7 +1240,7 @@ export class HostEngine {
           const message = this.closing
             ? "The machine stopped the host program, and this turn with it. Look at what it did before you go on."
             : active.persistenceFailed
-              ? "The machine could not save this chat, so the turn was stopped. Look at what it did before you go on."
+              ? NOT_SAVED
               : active.cancelled
                 ? undefined
                 : error;
@@ -1238,6 +1250,10 @@ export class HostEngine {
             message || active.cancelled ? { ...next, session: held(next.session) } : next,
             { type: "settled", error, cancelled: active.cancelled },
           );
+          this.tell(session.id, {
+            error: message ?? lastTurnError(next.session.blocks),
+            cancelled: active.cancelled,
+          });
         }
         this.running.delete(session.id);
         // stop/forget releases callbacks and native resources; bind only retained

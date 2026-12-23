@@ -321,6 +321,30 @@ describe("headless session ownership", () => {
     } finally { log.mockRestore(); }
   });
 
+  it("tells that a turn has ended, also when its end could not be saved at first", async () => {
+    const { engine, store, turns, id } = setup();
+    const told = vi.fn();
+    engine.onSettled = told;
+    engine.command({ type: "send", commandId: "one", sessionId: id, text: "Work" });
+    await vi.waitFor(() => expect(turns).toHaveLength(1));
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      vi.spyOn(store, "save").mockImplementationOnce(() => { throw new Error("disk full"); });
+      turns[0].finish();
+      await vi.waitFor(() => expect(store.session(id).status).toBe("interrupted"), 3_000);
+      expect(told.mock.calls).toEqual([[id, { error: expect.stringContaining("could not save this chat"), cancelled: false }]]);
+
+      // Whoever listens cannot keep the chat from going on.
+      told.mockImplementation(() => { throw new Error("disk full"); });
+      engine.command({ type: "send", commandId: "two", sessionId: id, text: "More" });
+      await vi.waitFor(() => expect(turns).toHaveLength(2));
+      engine.command({ type: "queue", commandId: "three", sessionId: id, messageId: "m3", text: "And more" });
+      turns[1].finish();
+      await vi.waitFor(() => expect(turns).toHaveLength(3));
+      turns[2].finish();
+    } finally { log.mockRestore(); }
+  });
+
   it("stores a remote draft with an uploaded file, then sends it in plan mode", async () => {
     const { engine, store, turns, id } = setup();
     const fileId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";

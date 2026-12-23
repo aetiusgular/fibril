@@ -14,9 +14,11 @@ import {
   HOST_PROTOCOL_VERSION,
   type HostModelCatalog,
   type HostProject,
+  type HostTaskList,
   type RemoteProvider,
 } from "../src/features/connections/model/protocol";
 import { HostEngine } from "./engine";
+import { HostTasks } from "./tasks";
 import { program } from "./program";
 import { writeAttachmentChunk, readAttachmentChunk } from "./attachments";
 import type { LinkedWorkItem } from "../src/features/sessions/model/session";
@@ -145,6 +147,7 @@ export function createHostServer(
   /** What is installed here: looked up anew each time when it is a function. */
   providers: RemoteProvider[] | (() => Promise<RemoteProvider[]>),
   lifecycle?: (request: IncomingMessage, response: ServerResponse) => void,
+  tasks = new HostTasks(engine.store, engine),
 ) {
   const installed = async () =>
     typeof providers === "function" ? await providers() : providers;
@@ -208,7 +211,7 @@ export function createHostServer(
     }
     return catalog;
   };
-  return createServer(
+  const server = createServer(
     { requestTimeout: 20_000, headersTimeout: 10_000, maxHeaderSize: 8192 },
     async (request, response) => {
       if (request.url === "/lifecycle" && lifecycle) {
@@ -318,6 +321,7 @@ export function createHostServer(
                 "sessions.plan",
                 "sessions.rules",
                 "sessions.retry",
+                "tasks",
               ],
             };
             break;
@@ -501,6 +505,28 @@ export function createHostServer(
             break;
           case "attachments.read":
             result = readAttachmentChunk(engine.store, params);
+            break;
+          case "tasks.list":
+            result = {
+              tasks: tasks.list().map(({ preamble: _told, ...task }) => ({
+                ...task,
+                cwd: engine.store.project(task.projectId).cwd,
+              })),
+              runs: tasks.runs(),
+            } satisfies HostTaskList;
+            break;
+          case "tasks.save":
+            result = tasks.save(params);
+            break;
+          case "tasks.enable":
+            result = tasks.setEnabled(params.id, params.enabled);
+            break;
+          case "tasks.run":
+            result = tasks.runNow(params.id);
+            break;
+          case "tasks.delete":
+            tasks.remove(params.id);
+            result = { deleted: true };
             break;
           case "devices.revokeSelf":
             // Only the caller's own credential. Sessions and other devices
@@ -712,4 +738,6 @@ export function createHostServer(
       }
     },
   );
+  server.once("close", () => tasks.close());
+  return server;
 }

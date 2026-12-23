@@ -1,6 +1,21 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { HarnessId, RuntimeMode } from "../../sessions/model/session";
+import {
+  clamp,
+  INTERVAL_MINUTES_MAX,
+  INTERVAL_MINUTES_MIN,
+  nextAutomationRunAt,
+  nextTriggersRunAt,
+  parseTime,
+} from "./automationSchedule";
+
+export {
+  INTERVAL_MINUTES_MAX,
+  INTERVAL_MINUTES_MIN,
+  nextAutomationRunAt,
+  nextTriggersRunAt,
+} from "./automationSchedule";
 
 export const AUTOMATIONS_CHANGED = "fibril:automations-changed";
 const LOCAL_CHANGED = "fibril:automations-local-changed";
@@ -36,13 +51,8 @@ export type AutomationTrigger = {
   intervalMinutes?: number;
 };
 
-export const INTERVAL_MINUTES_MIN = 5;
-export const INTERVAL_MINUTES_MAX = 43_200;
-
 export type AutomationRunStatus =
   "pending" | "running" | "succeeded" | "failed" | "skipped" | "cancelled";
-
-const YEAR_MS = 365 * 24 * 60 * 60 * 1000;
 
 export type Automation = {
   id: string;
@@ -277,20 +287,6 @@ export function applyTriggers(
   };
 }
 
-export function nextTriggersRunAt(
-  triggers: readonly AutomationTrigger[],
-  after = Date.now(),
-): number {
-  const times = triggers.filter((trigger) => trigger.kind === "time");
-  const next = Math.min(
-    Infinity,
-    ...times.map((trigger) => nextAutomationRunAt(trigger, after)),
-  );
-  // No time trigger, or only spent one-time ones: a placeholder a year out.
-  // The store disables a spent one-time automation, and refuses to claim one.
-  return Number.isFinite(next) ? next : after + YEAR_MS;
-}
-
 /**
  * The time trigger whose schedule lands on `scheduledFor`, so the run made
  * for it records what fired (Mac 2.13). Null when none or several do.
@@ -351,61 +347,6 @@ export function nextRunPreview(at: number): string {
       .find((part) => part.type === "timeZoneName")?.value ??
     gmtOffsetLabel(date);
   return `Next run ${day}, ${time} ${zone}`;
-}
-
-export function nextAutomationRunAt(
-  schedule: Pick<
-    AutomationDraft,
-    "scheduleKind" | "minute" | "time" | "dayOfWeek"
-  > &
-    Partial<Pick<AutomationTrigger, "at" | "intervalMinutes">>,
-  after = Date.now(),
-): number {
-  if (schedule.scheduleKind === "once") {
-    const at = schedule.at ?? 0;
-    // Infinity, not a date: a spent one-time run has no next occurrence.
-    return Number.isFinite(at) && at > after ? at : Infinity;
-  }
-  if (schedule.scheduleKind === "interval") {
-    const minutes = clamp(
-      schedule.intervalMinutes ?? 60,
-      INTERVAL_MINUTES_MIN,
-      INTERVAL_MINUTES_MAX,
-    );
-    return Math.floor(after / 60_000) * 60_000 + minutes * 60_000;
-  }
-  const start = new Date(after);
-  start.setSeconds(0, 0);
-  const [hour, minute] = parseTime(schedule.time);
-  if (schedule.scheduleKind === "hourly") {
-    const candidate = new Date(start);
-    candidate.setMinutes(clamp(schedule.minute, 0, 59), 0, 0);
-    if (candidate.getTime() <= after)
-      candidate.setHours(candidate.getHours() + 1);
-    return candidate.getTime();
-  }
-
-  const candidate = new Date(start);
-  candidate.setHours(hour, minute, 0, 0);
-  if (schedule.scheduleKind === "daily") {
-    if (candidate.getTime() <= after)
-      candidate.setDate(candidate.getDate() + 1);
-    return candidate.getTime();
-  }
-  if (schedule.scheduleKind === "weekdays") {
-    if (candidate.getTime() <= after)
-      candidate.setDate(candidate.getDate() + 1);
-    while (candidate.getDay() === 0 || candidate.getDay() === 6) {
-      candidate.setDate(candidate.getDate() + 1);
-    }
-    return candidate.getTime();
-  }
-
-  const day = clamp(schedule.dayOfWeek, 0, 6);
-  let days = (day - candidate.getDay() + 7) % 7;
-  if (days === 0 && candidate.getTime() <= after) days = 7;
-  candidate.setDate(candidate.getDate() + days);
-  return candidate.getTime();
 }
 
 export function automationScheduleLabel(
@@ -824,16 +765,6 @@ export function joinLocalMoment(date: string, time: string): number | null {
   // Rejects 31 February and the like, which Date would roll over.
   if (moment.getMonth() !== month - 1 || moment.getDate() !== dom) return null;
   return moment.getTime();
-}
-
-function parseTime(value: string): [number, number] {
-  const [hour, minute] = value.split(":").map(Number);
-  return [clamp(hour, 0, 23), clamp(minute, 0, 59)];
-}
-
-function clamp(value: number, min: number, max: number): number {
-  if (!Number.isFinite(value)) return min;
-  return Math.min(max, Math.max(min, Math.trunc(value)));
 }
 
 function formatClock(value: string): string {

@@ -1,0 +1,199 @@
+import { useEffect, useSyncExternalStore } from "react";
+import type { Automation, AutomationRun, AutomationTrigger } from "../../automations/model/automations";
+import { machinePreamble } from "../../session-preamble/model/sessionPreamble";
+import type { HarnessId, RuntimeMode } from "../../sessions/model/session";
+import { knownRemoteMachine, knownRemoteMachines, remoteRequest } from "./connections";
+import type { HostTask, HostTaskList, HostTaskRun } from "./protocol";
+import { remotePath, remoteProjectFor } from "./remoteProjects";
+
+/**
+ * Scheduled tasks that another machine starts by itself, also while this
+ * computer is off. Lists show them beside the ones that this app starts.
+ */
+export type MachineTasks = {
+  tasks: Automation[];
+  runs: AutomationRun[];
+  /** Machines whose program is too old to keep tasks. */
+  old: ReadonlySet<string>;
+  /** Machines that gave no answer when they were asked last. */
+  away: ReadonlySet<string>;
+};
+
+const KEPT = "fibril.machineTasks.v1:";
+const ASK_AGAIN_MS = 5_000;
+const kept = new Map<string, HostTaskList>();
+const old = new Set<string>();
+const away = new Set<string>();
+const listeners = new Set<() => void>();
+let now: MachineTasks = { tasks: [], runs: [], old, away };
+let signature = "";
+
+/** The ID of a machine's task among those of all machines. */
+const idOf = (environmentId: string, id: string) => `${environmentId}:${id}`;
+/** The machine that keeps a task, and what it calls it there. */
+export function machineTask(id: string): { environmentId: string; id: string } | undefined {
+  const at = id.indexOf(":");
+  return at < 0 ? undefined : { environmentId: id.slice(0, at), id: id.slice(at + 1) };
+}
+
+function asAutomation(environmentId: string, task: HostTaskList["tasks"][number], last?: HostTaskRun): Automation {
+  const { trigger } = task;
+  return {
+    id: idOf(environmentId, task.id),
+    name: task.name,
+    prompt: task.prompt,
+    harness: task.harness,
+    model: task.model,
+    modelSettings: task.modelSettings,
+    cwd: remotePath(environmentId, task.cwd),
+    workspaceMode: task.ownWorktree ? "worktree" : "current",
+    reuseSession: false,
+    runtimeMode: task.runtimeMode,
+    triggerKind: "time",
+    triggerEvent: "",
+    scheduleKind: trigger.scheduleKind,
+    minute: trigger.minute,
+    time: trigger.time,
+    dayOfWeek: trigger.dayOfWeek,
+    triggers: [trigger],
+    missedRunGraceMinutes: 720,
+    enabled: task.enabled,
+    nextRunAt: task.nextRunAt,
+    createdAt: task.createdAt,
+    updatedAt: task.updatedAt,
+    ...(last ? { lastRunAt: last.startedAt ?? last.createdAt, lastRunStatus: last.status, lastRunError: last.error, lastSessionId: last.sessionId } : {}),
+  };
+}
+
+function rebuild() {
+  const tasks: Automation[] = [];
+  const runs: AutomationRun[] = [];
+  for (const [environmentId, list] of kept) {
+    for (const task of list.tasks) tasks.push(asAutomation(environmentId, task, list.runs.find((run) => run.taskId === task.id)));
+    for (const { taskId, ...run } of list.runs) runs.push({ ...run, id: idOf(environmentId, run.id), automationId: idOf(environmentId, taskId) });
+  }
+  const text = JSON.stringify([tasks, runs, [...old], [...away]]);
+  if (text === signature) return;
+  signature = text;
+  now = { tasks, runs, old: new Set(old), away: new Set(away) };
+  for (const listener of listeners) listener();
+}
+
+function take(environmentId: string, list: HostTaskList) {
+  kept.set(environmentId, list);
+  old.delete(environmentId);
+  try {
+    localStorage.setItem(KEPT + environmentId, JSON.stringify(list));
+  } catch {
+    /* kept for this window only */
+  }
+}
+
+/** What was known last, for a machine that does not answer. */
+function recall(environmentId: string) {
+  if (kept.has(environmentId)) return;
+  try {
+    const list = JSON.parse(localStorage.getItem(KEPT + environmentId) ?? "null") as HostTaskList | null;
+    if (list && Array.isArray(list.tasks) && Array.isArray(list.runs)) kept.set(environmentId, list);
+  } catch {
+    /* nothing was kept */
+  }
+}
+
+export async function refreshMachineTasks(only?: string): Promise<void> {
+  const machines = knownRemoteMachines();
+  for (const environmentId of [...kept.keys()])
+    if (!machines.some((machine) => machine.environmentId === environmentId)) kept.delete(environmentId);
+  await Promise.all(
+    machines.map(async ({ id, environmentId }) => {
+      if (only && only !== environmentId) return;
+      recall(environmentId);
+      try {
+        take(environmentId, await remoteRequest<HostTaskList>(id, "tasks.list", {}));
+        away.delete(environmentId);
+      } catch (reason) {
+        const tooOld = /Unsupported host method/.test(String(reason));
+        if (tooOld) old.add(environmentId);
+        // What was known of a machine that is away stays.
+        away[tooOld ? "delete" : "add"](environmentId);
+      }
+    }),
+  );
+  rebuild();
+}
+
+const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+};
+
+/** The tasks of all machines, asked for again and again while a page shows them. */
+export function useMachineTasks(): MachineTasks {
+  useEffect(() => {
+    void refreshMachineTasks();
+    const timer = setInterval(() => {
+      if (!document.hidden) void refreshMachineTasks();
+    }, ASK_AGAIN_MS);
+    return () => clearInterval(timer);
+  }, []);
+  return useSyncExternalStore(subscribe, () => now);
+}
+
+async function tell<T>(environmentId: string, method: string, params: object): Promise<T> {
+  const machine = knownRemoteMachine(environmentId);
+  if (!machine) throw new Error("This machine is not connected any more.");
+  try {
+    return await remoteRequest<T>(machine.id, method, params);
+  } catch (reason) {
+    throw new Error(String(reason).replace(/^(Error: )?(Host rejected request: )?/, ""));
+  } finally {
+    await refreshMachineTasks(environmentId);
+  }
+}
+const onItsMachine = <T>(id: string, method: string, more: object = {}): Promise<T> => {
+  const task = machineTask(id);
+  if (!task) throw new Error("This task is not on a machine.");
+  return tell<T>(task.environmentId, method, { id: task.id, ...more });
+};
+
+/** What was typed to make a task, so that it can be changed the same way. */
+export const machineTaskLine = (id: string): string | undefined => {
+  const task = machineTask(id);
+  return task && kept.get(task.environmentId)?.tasks.find((entry) => entry.id === task.id)?.line;
+};
+
+/** Makes a task in a project on a machine, or changes the one with this ID. */
+export async function saveMachineTask(task: {
+  id?: string;
+  cwd: string;
+  name: string;
+  prompt: string;
+  line: string;
+  harness: HarnessId;
+  model: string;
+  modelSettings: Record<string, string>;
+  runtimeMode: RuntimeMode;
+  ownWorktree: boolean;
+  trigger: AutomationTrigger;
+}): Promise<void> {
+  const project = remoteProjectFor(task.cwd);
+  if (!project) throw new Error("This project’s machine details are missing.");
+  const { id, cwd: _cwd, ...rest } = task;
+  // The machine cannot ask this app for the project's instructions later.
+  const preamble = await machinePreamble(
+    { id: crypto.randomUUID(), cwd: task.cwd, harness: task.harness, model: task.model, blocks: [] },
+    project.key,
+  ).catch(() => undefined);
+  await tell<HostTask>(project.environmentId, "tasks.save", {
+    ...rest,
+    ...(id ? { id: machineTask(id)?.id } : {}),
+    projectId: project.projectId,
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    enabled: true,
+    ...(preamble ? { preamble } : {}),
+  });
+}
+
+export const enableMachineTask = (id: string, enabled: boolean) => onItsMachine<HostTask>(id, "tasks.enable", { enabled });
+export const runMachineTask = (id: string) => onItsMachine<HostTaskRun>(id, "tasks.run");
+export const deleteMachineTask = (id: string) => onItsMachine<{ deleted: true }>(id, "tasks.delete");

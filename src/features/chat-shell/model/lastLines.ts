@@ -1,4 +1,5 @@
 import { useEffect, useSyncExternalStore } from "react";
+import { machineChat } from "../../connections/model/machineChats";
 import type { Session } from "../../sessions/model/session";
 import { firstSentence } from "./firstSentence";
 
@@ -18,7 +19,8 @@ function load() {
   }
   return (lines ??= {});
 }
-export const lastLine = (id: string) => load()[id] ?? "";
+/** A chat on another machine is not among them: that machine tells its last line with the rest. */
+export const lastLine = (id: string) => load()[id] || machineChat(id)?.lastLine || "";
 export const useLastLineTick = () =>
   useSyncExternalStore((change) => { listeners.add(change); return () => void listeners.delete(change); }, load, load);
 

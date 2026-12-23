@@ -15,6 +15,7 @@ import { tmpdir } from "node:os";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import type { FileMtime, FsEntry, GitPr, ProjectFile } from "../src/platform/tauri/fs";
+import { gitLimit } from "./git-limits";
 import { hostWorktrees } from "./git-worktrees";
 import { createHostBranch, hostBranches, switchHostBranch } from "./git-branches";
 import { isRemoteProvider } from "../src/features/connections/model/protocol";
@@ -530,7 +531,7 @@ export class WorkspaceCommands {
     const root = await this.gitRoot(cwd);
     return (await exec("git", ["-c", "core.pager=cat", ...args], {
       cwd: root,
-      timeout: 30_000,
+      timeout: gitLimit(args),
       maxBuffer: 4 * 1024 * 1024,
       encoding: "utf8",
       env: { ...process.env, GIT_TERMINAL_PROMPT: "0", ...env },
@@ -628,7 +629,7 @@ export class WorkspaceCommands {
     const root = await this.gitRoot(cwd);
     return (await exec("gh", args, {
       cwd: root,
-      timeout: 30_000,
+      timeout: args[1] === "create" ? 120_000 : 30_000,
       maxBuffer: 1024 * 1024,
       encoding: "utf8",
       env: { ...process.env, GH_PROMPT_DISABLED: "1", GIT_TERMINAL_PROMPT: "0" },

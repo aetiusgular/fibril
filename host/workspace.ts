@@ -21,6 +21,7 @@ import type {
   ProjectSearchMatch,
   ProjectSearchResult,
 } from "../src/features/search/model/search";
+import { gitLimit } from "./git-limits";
 
 const exec = promisify(execFile);
 const MAX_FILE = 1024 * 1024;
@@ -64,7 +65,7 @@ async function git(root: string, args: string[], maxBuffer = 4 * 1024 * 1024) {
   return (
     await exec("git", ["-c", "core.pager=cat", ...args], {
       cwd: root,
-      timeout: 10_000,
+      timeout: gitLimit(args),
       maxBuffer,
       encoding: "utf8",
       env: { ...process.env, LC_ALL: "C" },
@@ -827,7 +828,7 @@ export async function hostGitAction(
     case "createPr": {
       const output = await exec("gh", ["pr", "create", "--fill"], {
         cwd: root,
-        timeout: 30_000,
+        timeout: 120_000,
         maxBuffer: 1024 * 1024,
         env: {
           ...process.env,

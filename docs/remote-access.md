@@ -24,6 +24,16 @@ When a newer Fibril brings a newer host program, connecting again replaces it, u
 
 Projects and chats on a machine carry a small sign in the list and otherwise work like the rest, with the same approvals, changed files, terminal tabs and search.
 
+## Scheduled tasks
+
+A task in a project on a machine is started by that machine, also while Fibril is closed or this computer is off. Write it on the project's Scheduled page, or on the page of all tasks after picking that project: "every weekday at 8:40, check that main is green".
+
+- The times are meant on the clock of the computer you wrote it on, wherever the machine is.
+- Each run is a chat in that project. In a git repository it works in a worktree of its own.
+- A task that asks first waits until you answer.
+- A run the machine missed because it was off is made up for once, up to twelve hours later. After that it is listed as skipped.
+- A run is skipped as well when the one before it has not ended.
+
 ## When the machine is away
 
 The sign turns to the color for waiting, and a line above the message box says why: the machine can't be reached, or it can and the host program is not running. **Reconnect** or **Start it** is right there. Your message stays in the box until the machine is back, and the chat then catches up by itself.
@@ -48,7 +58,7 @@ If SSH wants you to open a page first, as Tailscale does in check mode, Reconnec
 
 ## What does not work there yet
 
-- Scheduled tasks. This computer starts them, so they only work in projects that are on it.
+- Scheduled tasks that start on an event, such as a new pull request. Those that start at a time do.
 - Connectors added in Fibril, and agents added by their command.
 - Editing your last message.
 - Phone alerts while this computer is off.

@@ -21,6 +21,7 @@ import { HostChildBackend } from "./child-backend";
 import { HostStore } from "./store";
 import { acquireHostOwner } from "./owner";
 import { HostEngine } from "./engine";
+import { HostTasks } from "./tasks";
 import { hostProviders } from "./providers";
 import { createHostServer } from "./server";
 import {
@@ -266,6 +267,7 @@ Connect another computer using an SSH forward to the loopback port.`);
       return found.flat();
     };
     const engine = new HostEngine(store, hostProviders);
+    const tasks = new HostTasks(store, engine);
     const secret = randomBytes(32).toString("base64url");
     let stopping = false;
     let stop: () => Promise<void>;
@@ -298,10 +300,11 @@ Connect another computer using an SSH forward to the loopback port.`);
           response.writeHead(400).end();
         }
       });
-    });
+    }, tasks);
     stop = async () => {
       if (stopping) return;
       stopping = true;
+      tasks.close();
       server.close();
       server.closeAllConnections();
       await engine.close();
@@ -320,6 +323,8 @@ Connect another computer using an SSH forward to the loopback port.`);
       JSON.stringify({ pid: process.pid, port, secret }),
       { mode: 0o600 },
     );
+    // Only now: this is the one program here, and it can be reached.
+    tasks.look();
     process.once("SIGTERM", () => {
       void stop();
     });

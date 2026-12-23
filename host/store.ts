@@ -38,7 +38,10 @@ export class HostStore {
       CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id), snapshot TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS receipts (id TEXT PRIMARY KEY, signature TEXT NOT NULL, receipt TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS events (session_id TEXT NOT NULL REFERENCES sessions(id), revision INTEGER NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(session_id, revision));
-      CREATE TABLE IF NOT EXISTS devices (id TEXT PRIMARY KEY, name TEXT NOT NULL, hash TEXT NOT NULL UNIQUE);`);
+      CREATE TABLE IF NOT EXISTS devices (id TEXT PRIMARY KEY, name TEXT NOT NULL, hash TEXT NOT NULL UNIQUE);
+      CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id), value TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS task_runs (id TEXT PRIMARY KEY, task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE, at INTEGER NOT NULL, value TEXT NOT NULL);
+      CREATE INDEX IF NOT EXISTS task_runs_by_task ON task_runs(task_id, at);`);
     const columns = this.db.prepare("PRAGMA table_info(sessions)").all();
     if (!columns.some((column) => column.name === "summary"))
       this.db.exec("ALTER TABLE sessions ADD COLUMN summary TEXT");
@@ -94,7 +97,7 @@ export class HostStore {
   removeProject(id: string): void {
     this.db
       .prepare(
-        "DELETE FROM projects WHERE id=? AND NOT EXISTS (SELECT 1 FROM sessions WHERE project_id=projects.id)",
+        "DELETE FROM projects WHERE id=? AND NOT EXISTS (SELECT 1 FROM sessions WHERE project_id=projects.id) AND NOT EXISTS (SELECT 1 FROM tasks WHERE project_id=projects.id)",
       )
       .run(id);
   }

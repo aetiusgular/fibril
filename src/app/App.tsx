@@ -16777,8 +16777,12 @@ sidebarOpener
     projects: shellProjects,
     projectOf: shellProjectOf,
     sayOf: lastLine,
+    needsYou: (id: string) => chatStateOf(id) === "needs",
     onLaunch: (task: Automation, run: AutomationRun) => launchAutomation(task, run, false),
-    onOpenChat: (id: string) => { leavePages(); void onOpenAutomationSession(id); },
+    onOpenChat: (id: string) => {
+      leavePages();
+      void (machineChat(id) ? onSelectHistorySession(id) : onOpenAutomationSession(id));
+    },
     onEdit: (id: string) => { showAutomationNext(id); onOpenAutomations(); },
   };
   const shellPageView =

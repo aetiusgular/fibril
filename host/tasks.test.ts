@@ -1,0 +1,258 @@
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { SendTurnInput } from "../src/integrations/harness/core/types";
+import { HostEngine } from "./engine";
+import type { HostProvider } from "./providers";
+import { HostStore } from "./store";
+import { HostTasks, onTheirClock } from "./tasks";
+
+const HOUR = 3_600_000;
+let directory: string;
+let store: HostStore;
+let engine: HostEngine;
+let tasks: HostTasks;
+let turns: Array<{ input: SendTurnInput; finish: () => void; fail: (error: Error) => void }>;
+let provider: HostProvider;
+let zone: string | undefined;
+
+beforeEach(async () => {
+  // A server elsewhere: its own clock is not the person's.
+  zone = process.env.TZ;
+  process.env.TZ = "UTC";
+  directory = realpathSync(mkdtempSync(join(tmpdir(), "fibril-tasks-test-")));
+  store = new HostStore(join(directory, "host.db"));
+  turns = [];
+  provider = {
+    send: vi.fn((input) => new Promise<void>((resolve, reject) => turns.push({ input, finish: resolve, fail: reject }))),
+    cancel: vi.fn(async () => turns.at(-1)?.finish()),
+    stop: vi.fn(async () => turns.at(-1)?.finish()),
+    bind: vi.fn(),
+    approve: vi.fn(),
+    answer: vi.fn(),
+  };
+  engine = new HostEngine(store, { pi: provider });
+  tasks = new HostTasks(store, engine);
+});
+afterEach(async () => {
+  tasks.close();
+  await engine.close();
+  store.close();
+  rmSync(directory, { recursive: true, force: true });
+  if (zone === undefined) delete process.env.TZ;
+  else process.env.TZ = zone;
+});
+
+const folder = async (name = "kit") => {
+  mkdirSync(join(directory, name), { recursive: true });
+  return engine.openProject(join(directory, name));
+};
+const task = async (more: Record<string, unknown> = {}, trigger: Record<string, unknown> = {}) =>
+  tasks.save({
+    projectId: (await folder()).id, name: "Check main", prompt: "Check that main is green.", line: "every day at 8:40, check that main is green",
+    harness: "pi", model: "pi:qwen", runtimeMode: "full-access", timeZone: "America/Los_Angeles",
+    trigger: { kind: "time", scheduleKind: "daily", time: "08:40", ...trigger }, ...more,
+  });
+const run = () => tasks.runs()[0];
+const begun = (count = 1) => vi.waitFor(() => expect(turns).toHaveLength(count));
+const ended = (status: string) => vi.waitFor(() => expect(run().status).toBe(status));
+
+it("starts a chat at the time meant by the person who wrote it, and then waits for the next", async () => {
+  const saved = await task();
+  const clock = new Intl.DateTimeFormat("en-GB", { timeZone: "America/Los_Angeles", hour: "2-digit", minute: "2-digit" });
+  expect(clock.format(saved.nextRunAt)).toBe("08:40");
+  expect(process.env.TZ).toBe("UTC");
+
+  tasks.look(saved.nextRunAt - 1);
+  expect(tasks.runs()).toEqual([]);
+  tasks.look(saved.nextRunAt);
+  await begun();
+  const { sessionId } = run();
+  expect(turns[0].input).toMatchObject({ sessionId, cwd: join(directory, "kit"), model: "pi:qwen", runtimeMode: "full-access", text: "Check that main is green." });
+  expect(run()).toMatchObject({ taskId: saved.id, trigger: "scheduled", scheduledFor: saved.nextRunAt, status: "running" });
+  expect(clock.format(tasks.list()[0].nextRunAt)).toBe("08:40");
+  expect(tasks.list()[0].nextRunAt).toBeGreaterThan(saved.nextRunAt + 22 * HOUR);
+
+  // Looking again does not start it again.
+  tasks.look(saved.nextRunAt + 60_000);
+  expect(tasks.runs()).toHaveLength(1);
+  turns[0].finish();
+  await ended("succeeded");
+  expect(store.session(sessionId!).status).toBe("idle");
+});
+
+it("says how a run ended", async () => {
+  const { id } = await task();
+  tasks.runNow(id);
+  await begun();
+  turns[0].fail(new Error("The model is not there. Try another one."));
+  await ended("failed");
+  expect(run()).toMatchObject({ trigger: "manual", error: "The model is not there" });
+
+  tasks.runNow(id);
+  await begun(2);
+  const { sessionId } = run();
+  engine.command({ type: "cancel", commandId: "stop", sessionId, runId: store.session(sessionId!).runId });
+  await ended("cancelled");
+  // A person goes on in that chat: the run stays what it was.
+  engine.command({ type: "send", commandId: "more", sessionId, text: "Again" });
+  await begun(3);
+  turns[2].finish();
+  await vi.waitFor(() => expect(store.session(sessionId!).status).toBe("idle"));
+  expect(run().status).toBe("cancelled");
+});
+
+it("starts no second run while one goes on", async () => {
+  const saved = await task({}, { scheduleKind: "hourly", minute: 5 });
+  tasks.look(saved.nextRunAt);
+  await begun();
+  expect(() => tasks.runNow(saved.id)).toThrow("This task is running already");
+  tasks.look(tasks.list()[0].nextRunAt);
+  expect(tasks.runs().map(({ status, error }) => [status, error])).toEqual([
+    ["skipped", "The run before it had not ended."], ["running", undefined],
+  ]);
+  turns[0].finish();
+  await vi.waitFor(() => expect(tasks.runs()[1].status).toBe("succeeded"));
+});
+
+it("catches up after a night with the machine off, and leaves out what is older", async () => {
+  const saved = await task();
+  tasks.look(saved.nextRunAt + 11 * HOUR);
+  await begun();
+  expect(run()).toMatchObject({ status: "running", scheduledFor: saved.nextRunAt });
+  turns[0].finish();
+  await ended("succeeded");
+
+  const next = tasks.list()[0].nextRunAt;
+  tasks.look(next + 80 * HOUR);
+  expect(run()).toMatchObject({ status: "skipped", scheduledFor: next, error: "The machine was off at that time." });
+  expect(tasks.list()[0].nextRunAt).toBeGreaterThan(next + 80 * HOUR);
+  expect(turns).toHaveLength(1);
+});
+
+it("runs a one-time task once", async () => {
+  const at = Date.now() + HOUR;
+  const saved = await task({}, { scheduleKind: "once", at });
+  expect(saved.nextRunAt).toBe(at);
+  tasks.look(at);
+  await begun();
+  expect(tasks.list()[0].enabled).toBe(false);
+  tasks.look(at + 400 * 24 * HOUR);
+  expect(tasks.runs()).toHaveLength(1);
+  turns[0].finish();
+  await ended("succeeded");
+  await expect(task({}, { scheduleKind: "once", at: Date.now() - 1 })).rejects.toThrow("That time has passed");
+});
+
+it("can be paused, changed and deleted", async () => {
+  const saved = await task();
+  expect(tasks.setEnabled(saved.id, false).enabled).toBe(false);
+  tasks.look(saved.nextRunAt);
+  expect(tasks.runs()).toEqual([]);
+  const later = tasks.save({ ...saved, id: saved.id, name: "Check it later", trigger: { ...saved.trigger, time: "21:15" }, enabled: true });
+  expect(tasks.list()).toHaveLength(1);
+  expect(later).toMatchObject({ id: saved.id, name: "Check it later", createdAt: saved.createdAt, enabled: true });
+  tasks.runNow(saved.id);
+  await begun();
+  const { sessionId } = run();
+  tasks.remove(saved.id);
+  expect([tasks.list(), tasks.runs()]).toEqual([[], []]);
+  // The chat it made goes on and stays.
+  turns[0].finish();
+  await vi.waitFor(() => expect(store.session(sessionId!).status).toBe("idle"));
+  expect(() => tasks.setEnabled(saved.id, true)).toThrow("This task is not on the machine any more");
+});
+
+it("is still there after the program started again, and says what became of its run", async () => {
+  const saved = await task();
+  tasks.runNow(saved.id);
+  await begun();
+  tasks.close();
+  const again = new HostTasks(store, engine);
+  expect(again.list()).toEqual(tasks.list());
+  expect(again.runs()[0]).toMatchObject({ status: "failed", error: "The machine or its host program started again during this run." });
+  again.close();
+});
+
+it("gives each run its own worktree where that was asked for", async () => {
+  const project = await folder();
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: project.cwd, stdio: "pipe" });
+  git("init", "-q");
+  git("config", "user.email", "ada@example.invalid");
+  git("config", "user.name", "Ada");
+  writeFileSync(join(project.cwd, "a.txt"), "a");
+  git("add", ".");
+  git("commit", "-qm", "First");
+  const saved = await task({ ownWorktree: true });
+  tasks.runNow(saved.id);
+  await begun();
+  expect(turns[0].input.cwd).not.toBe(project.cwd);
+  expect(turns[0].input.cwd).toMatch(/fibril-[a-f0-9]{8}$/);
+  expect(store.session(run().sessionId!).session.branch).toMatch(/^fibril\/[a-f0-9]{8}$/);
+  turns[0].finish();
+  await ended("succeeded");
+});
+
+it("starts nothing for a task that was deleted while its worktree was being made", async () => {
+  const project = await folder();
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: project.cwd, stdio: "pipe" }).toString();
+  git("init", "-q");
+  git("config", "user.email", "ada@example.invalid");
+  git("config", "user.name", "Ada");
+  writeFileSync(join(project.cwd, "a.txt"), "a");
+  git("add", ".");
+  git("commit", "-qm", "First");
+  const lost = vi.fn();
+  process.on("unhandledRejection", lost);
+  try {
+    const saved = await task({ ownWorktree: true });
+    tasks.runNow(saved.id);
+    tasks.remove(saved.id);
+    await new Promise((done) => setTimeout(done, 1_000));
+    expect(turns).toEqual([]);
+    expect(tasks.runs()).toEqual([]);
+    expect(git("worktree", "list").trim().split("\n")).toHaveLength(1);
+    expect(lost).not.toHaveBeenCalled();
+  } finally {
+    process.off("unhandledRejection", lost);
+  }
+});
+
+it("keeps a project that has a task", async () => {
+  const saved = await task();
+  expect(() => store.removeProject(saved.projectId)).not.toThrow();
+  expect(store.project(saved.projectId).id).toBe(saved.projectId);
+  tasks.remove(saved.id);
+  store.removeProject(saved.projectId);
+  expect(() => store.project(saved.projectId)).toThrow();
+});
+
+it("says why a run could not begin", async () => {
+  // Not a repository, so there is no worktree to make.
+  const saved = await task({ ownWorktree: true });
+  tasks.runNow(saved.id);
+  await ended("failed");
+  expect(run().error).toBeTruthy();
+  expect(turns).toEqual([]);
+});
+
+it("takes only what it understands", async () => {
+  await expect(task({}, { scheduleKind: "sometimes" })).rejects.toThrow("Invalid schedule");
+  await expect(task({}, { kind: "github" })).rejects.toThrow("Invalid schedule");
+  await expect(task({}, { time: "soon" })).rejects.toThrow("Invalid time of day");
+  await expect(task({ timeZone: "Mars/Olympus" })).rejects.toThrow("does not know your time zone");
+  await expect(task({ projectId: "nowhere" })).rejects.toThrow("Project is not registered");
+  await expect(task({ prompt: " " })).rejects.toThrow("Invalid prompt");
+  await expect(task({ runtimeMode: "anything" })).rejects.toThrow("Invalid provider or permission mode");
+  expect(tasks.list()).toEqual([]);
+});
+
+it("puts the clock back whatever happens", () => {
+  expect(() => onTheirClock("Asia/Tokyo", () => { throw new Error("no"); })).toThrow("no");
+  expect(process.env.TZ).toBe("UTC");
+  delete process.env.TZ;
+  expect(onTheirClock("Asia/Tokyo", () => new Date(0).getHours())).toBe(9);
+  expect(process.env.TZ).toBeUndefined();
+});

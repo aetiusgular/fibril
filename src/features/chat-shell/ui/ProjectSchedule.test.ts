@@ -14,6 +14,26 @@ vi.mock("../../automations/model/automations", async (original) => ({
   subscribeAutomations: () => () => undefined,
   saveAutomation: store.save,
 }));
+const far = vi.hoisted(() => ({
+  tasks: undefined as unknown, open: vi.fn(), page: vi.fn(),
+  save: vi.fn(async (_task: unknown) => undefined), enable: vi.fn(async (_id: string, _on: boolean) => undefined),
+}));
+vi.mock("../../connections/model/machineTasks", async (original) => ({
+  ...(await original<typeof import("../../connections/model/machineTasks")>()),
+  useMachineTasks: () => far.tasks,
+  saveMachineTask: far.save,
+  enableMachineTask: far.enable,
+  machineTaskLine: () => "every day at 3:40, look around",
+}));
+vi.mock("../../connections/model/machineModels", () => {
+  const model = { id: "pi:there", harness: "pi", name: "Qwen there", nativeId: "there", settings: [] };
+  const source = { id: "remote:rig", machine: "rig", modelsFor: (id: string) => (id === "pi" ? [model] : []), resolve: () => model, find: () => model, available: () => true, probed: () => true, refresh: () => undefined };
+  return { useMachineModels: (machine: unknown) => (machine ? { source, harnesses: ["pi"] } : { harnesses: [] }) };
+});
+vi.mock("../../connections/model/connections", async (original) => ({
+  ...(await original<typeof import("../../connections/model/connections")>()),
+  knownRemoteMachine: (environmentId: string) => ({ id: "m", environmentId, name: environmentId }),
+}));
 const { ProjectSchedule } = await import("./ProjectSchedule");
 
 let box: HTMLDivElement;
@@ -21,6 +41,8 @@ let root: Root;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   store.save.mockClear();
+  far.tasks = { tasks: [], runs: [], old: new Set(), away: new Set() };
+  for (const spy of [far.open, far.page, far.save, far.enable]) spy.mockClear();
   box = document.body.appendChild(document.createElement("div"));
   root = createRoot(box);
 });
@@ -31,7 +53,7 @@ const projects = [project("gate-kit"), project("search-kit")];
 const task = (id: string, cwd: string) => ({ id, name: `Task ${id}`, prompt: "p", cwd, enabled: true, nextRunAt: 5, updatedAt: 1, harness: "pi", model: "pi:default", triggers: [{ kind: "time", scheduleKind: "daily", time: "03:40", timezone: "UTC", weekdays: [] }] }) as unknown as Automation;
 const show = (path?: string) => act(async () => root.render(createElement(ProjectSchedule, {
   path, projects, projectOf: (cwd: string) => projects.find((entry) => entry.path === cwd) ?? null,
-  sayOf: () => "", onLaunch: () => undefined, onOpenChat: () => undefined, onEdit: () => undefined, onAddProject: () => undefined,
+  sayOf: () => "", needsYou: () => false, onLaunch: () => undefined, onOpenChat: () => undefined, onEdit: () => undefined, onAddProject: () => undefined,
 })));
 const rows = () => [...box.querySelectorAll("[data-scheduled-task]")].map((row) => row.textContent ?? "");
 const type = (text: string) => act(() => {
@@ -68,22 +90,90 @@ it("schedules in the project picked there", async () => {
 
 it("asks for a folder where there is no project to run in", async () => {
   await act(async () => root.render(createElement(ProjectSchedule, {
-    projects: [], projectOf: () => null, sayOf: () => "", onLaunch: () => undefined, onOpenChat: () => undefined, onEdit: () => undefined, onAddProject: () => undefined,
+    projects: [], projectOf: () => null, sayOf: () => "", needsYou: () => false, onLaunch: () => undefined, onOpenChat: () => undefined, onEdit: () => undefined, onAddProject: () => undefined,
   })));
   expect(box.textContent).toContain("Open a folder");
   expect(box.querySelector('input[aria-label="Schedule a task"]')).toBeNull();
 });
 
-it("takes no task for a project on another machine, and says why", async () => {
+const there: ShellProject = { ...project("build-kit"), path: "remote://rig/home/node/build-kit", key: "remote://rig/home/node/build-kit", machine: "rig" };
+const draw = (path?: string) => act(async () => root.render(createElement(ProjectSchedule, {
+  path, projects: [there, ...projects], projectOf: (cwd: string) => [there, ...projects].find((entry) => entry.path === cwd) ?? null,
+  sayOf: () => "All green", needsYou: (id: string) => id === "chat-9", onLaunch: () => undefined, onOpenChat: far.open, onEdit: far.page, onAddProject: () => undefined,
+})));
+const button = (name: string) => [...document.querySelectorAll("button")].find((entry) => entry.textContent === name)!;
+const field = () => box.querySelector<HTMLInputElement>('input[aria-label="Schedule a task"]')!;
+
+it("schedules on the machine a project is on, with a model that machine has", async () => {
   store.tasks = [];
-  const there: ShellProject = { ...project("build-kit"), path: "remote://rig/home/node/build-kit", key: "remote://rig/home/node/build-kit", machine: "rig" };
-  const draw = (path?: string) => act(async () => root.render(createElement(ProjectSchedule, {
-    path, projects: [there, ...projects], projectOf: () => there, sayOf: () => "", onLaunch: () => undefined, onOpenChat: () => undefined, onEdit: () => undefined, onAddProject: () => undefined,
-  })));
+  await draw(there.path);
+  expect(box.textContent).toContain("starts it, also while this computer is off");
+  await type("every day at 9:05, say hello");
+  expect(box.textContent).toContain("also while this computer is off, in its own worktree. It asks first");
+  expect(box.querySelector("[data-model-name]")!.textContent).toBe("Qwen there");
+  await submit();
+  expect(far.save).toHaveBeenCalledWith(expect.objectContaining({
+    cwd: there.path, line: "every day at 9:05, say hello", prompt: expect.stringMatching(/^say hello/i), harness: "pi", model: "pi:there", ownWorktree: true, runtimeMode: "supervised",
+    trigger: expect.objectContaining({ scheduleKind: "daily", time: "09:05" }),
+  }));
+  expect(store.save).not.toHaveBeenCalled();
+  expect(field().value).toBe("");
+});
+
+it("lists a machine's tasks and runs beside this computer's, and changes them where they are", async () => {
+  store.tasks = [task("a", "/code/gate-kit")];
+  far.tasks = { tasks: [{ ...task("m", there.path), id: "rig:m", name: "Task m" }], runs: [{ id: "rig:r", automationId: "rig:m", trigger: "scheduled", scheduledFor: 1, createdAt: 1, status: "succeeded", sessionId: "chat-9" }], old: new Set(), away: new Set() };
+  await draw();
+  expect(rows()).toHaveLength(2);
+  expect(rows().find((row) => row.includes("Task m"))).toContain("build-kit on ");
+  await act(async () => box.querySelector<HTMLElement>("[data-scheduled-run]")!.click());
+  expect(far.open).toHaveBeenCalledWith("chat-9");
+  await act(async () => box.querySelector<HTMLElement>('[data-scheduled-task="rig:m"] [role="switch"]')!.click());
+  expect(far.enable).toHaveBeenCalledWith("rig:m", false);
+
+  // It is changed in the words it was made with; one on this computer has its page.
+  await act(async () => box.querySelector<HTMLElement>('[data-scheduled-task="a"] button')!.click());
+  expect(far.page).toHaveBeenCalledWith("a");
+  await act(async () => box.querySelector<HTMLElement>('[data-scheduled-task="rig:m"] button')!.click());
+  expect(field().value).toBe("every day at 3:40, look around");
+  expect(box.querySelector('select[aria-label="Project"]')).toBeNull();
+  await type("every day at 4:40, look around");
+  expect(button("Save")).toBeDefined();
+  await submit();
+  expect(far.save).toHaveBeenLastCalledWith(expect.objectContaining({ id: "rig:m", cwd: there.path, line: "every day at 4:40, look around" }));
+  expect(button("Schedule")).toBeDefined();
+});
+
+it("says that a run waits for you", async () => {
+  store.tasks = [];
+  const run = { id: "rig:r", automationId: "rig:m", trigger: "scheduled", scheduledFor: 1, createdAt: 2, status: "running", sessionId: "chat-9" };
+  far.tasks = { tasks: [{ ...task("m", there.path), id: "rig:m", name: "Task m" }], runs: [run, { ...run, id: "rig:q", createdAt: 1, sessionId: "chat-8" }], old: new Set(), away: new Set() };
+  await draw(there.path);
+  expect([...box.querySelectorAll("[data-scheduled-run]")].map((row) => row.textContent)).toEqual([expect.stringContaining("Needs you"), expect.stringContaining("Running now")]);
+  expect(box.querySelector("[data-scheduled-run] .text-cs-wait")?.textContent).toBe("Needs you");
+});
+
+it("says that a machine does not answer until it does", async () => {
+  store.tasks = [];
+  const known = { tasks: [{ ...task("m", there.path), id: "rig:m", name: "Task m" }], runs: [], old: new Set() };
+  far.tasks = { ...known, away: new Set(["rig"]) };
+  far.enable.mockRejectedValueOnce(new Error("The program on rig is not running."));
+  await draw(there.path);
+  await act(async () => box.querySelector<HTMLElement>('[role="switch"]')!.click());
+  expect(box.querySelector('[role="alert"]')?.textContent).toBe("The program on rig is not running.");
+  await draw(there.path);
+  expect(box.querySelector('[role="alert"]')).not.toBeNull();
+  far.tasks = { ...known, away: new Set() };
+  await draw(there.path);
+  expect(box.querySelector('[role="alert"]')).toBeNull();
+});
+
+it("says when the program on a machine is too old to start tasks", async () => {
+  store.tasks = [];
+  far.tasks = { tasks: [], runs: [], old: new Set(["rig"]), away: new Set() };
   await draw(there.path);
   expect(box.querySelector("form")).toBeNull();
-  expect(box.textContent).toContain("started by this computer");
-
+  expect(box.textContent).toContain("Update it under Settings, Machines");
   // On the page of all projects it cannot be picked either.
   await draw();
   expect([...box.querySelectorAll('select[aria-label="Project"] option')].map((option) => option.textContent)).toEqual(["gate-kit", "search-kit"]);
