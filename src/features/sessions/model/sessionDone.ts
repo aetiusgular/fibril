@@ -73,6 +73,23 @@ export function lastTurnError(blocks: readonly Block[]): string | undefined {
   return undefined;
 }
 
+/**
+ * The last message, when all it got was an error. Sent again, it can take the
+ * place of the failed one: the agent has done nothing that would be repeated.
+ */
+export function failedMessage(blocks: readonly Block[]): Block | undefined {
+  let failed = false;
+  for (let i = blocks.length - 1; i >= 0; i -= 1) {
+    const block = blocks[i];
+    if (block.role === "user") {
+      return failed && !block.internal && !block.draft ? block : undefined;
+    }
+    if (block.role !== "system" && block.role !== "reasoning") return undefined;
+    failed ||= block.notice === "error";
+  }
+  return undefined;
+}
+
 /** Open sessions whose last turn ended in an error, with that error. */
 export function failedTurnSessions(
   sessions: readonly Pick<Session, "id" | "blocks" | "busy">[],

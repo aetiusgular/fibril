@@ -38,6 +38,7 @@ vi.mock("../../sessions/ui/AgentTranscript", () => ({
     onRemoveDraft,
     onOpenFile,
     onOpenDiff,
+    onRetryLastTurn,
   }: {
     blocks: Block[];
     busy: boolean;
@@ -45,12 +46,14 @@ vi.mock("../../sessions/ui/AgentTranscript", () => ({
     onRemoveDraft?: (block: Block) => void;
     onOpenFile?: (path: string) => void;
     onOpenDiff?: (path: string) => void;
+    onRetryLastTurn?: () => void;
   }) =>
     createElement(
       "ol",
       { "aria-label": "Transcript", "data-busy": busy },
       createElement("button", { "aria-label": "Open transcript file", onClick: () => onOpenFile?.("src/app.ts") }),
       createElement("button", { "aria-label": "Open transcript diff", onClick: () => onOpenDiff?.("src/app.ts") }),
+      onRetryLastTurn ? createElement("button", { "aria-label": "Send it again", onClick: onRetryLastTurn }) : null,
       blocks.map((block) =>
         createElement(
           "li",
@@ -1299,14 +1302,51 @@ it("changes, hands over and removes a message that waits on the machine", async 
   expect(commands.at(-1)).not.toHaveProperty("text");
 });
 
-it("takes back what a chat on a machine may do without asking", async () => {
+/** A host program that can also do this. */
+function hostCan(capability: string) {
   const before = vi.mocked(invoke).getMockImplementation()!;
   vi.mocked(invoke).mockImplementation(async (command, input) => {
     const answer = await before(command, input);
     return (input as { method?: string } | undefined)?.method === "environment.describe"
-      ? { ...(answer as HostDescriptor), capabilities: [...(answer as HostDescriptor).capabilities, "sessions.rules"] }
+      ? { ...(answer as HostDescriptor), capabilities: [...(answer as HostDescriptor).capabilities, capability] }
       : answer;
   });
+}
+
+it.each([true, false])("sends a message again that only got an error, when the host can: %s", async (can) => {
+  if (can) hostCan("sessions.retry");
+  await render();
+  await send("First");
+  const blocks: Block[] = [{ id: "said", role: "user", text: "First" }, { id: "error", role: "system", notice: "error", text: "Not logged in" }];
+  const answered = async (next: Block[]) => {
+    host = { ...host!, revision: host!.revision + 1, status: "idle", session: { ...host!.session, busy: false, blocks: next } };
+    await vi.waitFor(() => expect(container.textContent).toContain(next.at(-1)!.text), { timeout: 4_000 });
+  };
+  await answered(blocks);
+  if (!can) return expect(byLabel("Send it again")).toBeNull();
+  await act(async () => byLabel("Send it again")!.click());
+  await settle();
+  expect(commands.at(-1)).toMatchObject({ type: "send", sessionId: "host-session", retryBlockId: "said" });
+  // Once the agent has begun, sending it again would repeat its work.
+  await answered([blocks[0], { id: "tool", role: "tool", text: "Read a.ts" }, { ...blocks[1], id: "later", text: "Connection lost" }]);
+  expect(byLabel("Send it again")).toBeNull();
+}, 15_000);
+
+it("hears of a host program that was updated while its chat was open", async () => {
+  await render();
+  await send("First");
+  host = { ...host!, revision: host!.revision + 1, status: "idle", session: { ...host!.session, busy: false, blocks: [{ id: "said", role: "user", text: "First" }, { id: "error", role: "system", notice: "error", text: "Not logged in" }] } };
+  await vi.waitFor(() => expect(container.textContent).toContain("Not logged in"), { timeout: 4_000 });
+  expect(byLabel("Send it again")).toBeNull();
+  hostCan("sessions.retry");
+  const now = Date.now.bind(Date);
+  const later = vi.spyOn(Date, "now").mockImplementation(() => now() + 61_000);
+  await vi.waitFor(() => expect(byLabel("Send it again")).not.toBeNull(), { timeout: 5_000 });
+  later.mockRestore();
+}, 15_000);
+
+it("takes back what a chat on a machine may do without asking", async () => {
+  hostCan("sessions.rules");
   const props = { session: shell(), visible: true, focused: true, inSplit: false, composerFocused: false, recents: [], onFocus: vi.fn(), onClose: vi.fn() } as unknown as SessionPaneProps;
   await act(async () => root.render(createElement(ShellContext.Provider, { value: { projectOf: () => null } as unknown as ShellContextValue }, createElement(SessionPane, props))));
   await settle();

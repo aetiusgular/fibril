@@ -59,7 +59,7 @@ import { OrchestrationPreview } from "../../orchestration/ui/OrchestrationPrevie
 import { TaskListPreview } from "./TaskListPreview";
 import { ToolCallDetailView } from "./ToolCallDetailView";
 import { HandoffCard } from "../../chat-shell/ui/Handoff";
-import { FailureNote, RetryTurn } from "../../chat-shell/ui/FailureNote";
+import { FailureNote, NoteChat, RetryTurn } from "../../chat-shell/ui/FailureNote";
 import { FoldLine, WorkTrail } from "../../chat-shell/ui/WorkTrail";
 import { pinToEnd } from "../model/transcriptEnd";
 import { groupTitle, workTime } from "../../chat-shell/model/work";
@@ -287,6 +287,8 @@ type Props = {
   /** Leaves token and speed details out of each turn's footer. */
   hideTurnMetrics?: boolean;
   harness?: HarnessId;
+  /** The account the chat's harness signs in with, when it has more than one. */
+  providerAccountId?: string;
   model?: string;
   modelSettings?: Record<string, string>;
   pendingQuestion?: boolean;
@@ -369,6 +371,7 @@ function AgentTranscriptComponent({
   daySeparators = false,
   hideTurnMetrics = false,
   harness,
+  providerAccountId,
   model,
   modelSettings,
   pendingQuestion = false,
@@ -406,12 +409,14 @@ function AgentTranscriptComponent({
   latestTurnVerify,
 }: Props) {
   const isMonoChat = !!agentMascot;
+  const shell = useShell();
   const blocks = useMemo(() => {
     // A Mono's reaction sits on the message it answers, not in a bubble.
     const chatBlocks = isMonoChat
       ? monoReactionBlocks(sourceBlocks)
       : sourceBlocks;
-    if (!harness || !supportsHarnessLogin(harness)) return chatBlocks;
+    // The older layouts open a dialog for a missing sign-in; a chat has a card.
+    if (shell || !harness || !supportsHarnessLogin(harness)) return chatBlocks;
     const visibleBlocks = chatBlocks.filter(
       (block) =>
         !(
@@ -423,7 +428,12 @@ function AgentTranscriptComponent({
     return visibleBlocks.length === chatBlocks.length
       ? chatBlocks
       : visibleBlocks;
-  }, [harness, isMonoChat, sourceBlocks]);
+  }, [harness, isMonoChat, shell, sourceBlocks]);
+  const noteChat = useMemo(() => {
+    if (!harness) return null;
+    const chat = { harness, accountId: providerAccountId, cwd };
+    return { last: { ...chat, last: true }, earlier: { ...chat, last: false } };
+  }, [cwd, harness, providerAccountId]);
   const editableUserBlockId = useMemo(
     () => lastUserTurnBlock(blocks)?.id,
     [blocks],
@@ -484,7 +494,6 @@ function AgentTranscriptComponent({
       setSearchQuery("");
     }
   }
-  const shell = useShell();
   const chatShell = !!shell;
   const toolSessionId = useContext(ToolDetailSession);
   const { selection, dismissSelection } = useTranscriptSelection(
@@ -1793,6 +1802,7 @@ function AgentTranscriptComponent({
               }`}
             >
               {stampAt != null ? <DaySeparator at={stampAt} /> : null}
+              <NoteChat.Provider value={(noteChat && (isLastTurn ? noteChat.last : noteChat.earlier)) || null}>
               <RetryTurn.Provider value={(isLastTurn && !busy && onRetryLastTurn) || null}>
               {items
                 .flatMap((item, itemIndex) => {
@@ -1891,6 +1901,7 @@ function AgentTranscriptComponent({
                 })
                 .concat(foldLineAt >= items.length ? [foldLineRow] : [])}
               </RetryTurn.Provider>
+              </NoteChat.Provider>
               {quiet ? (
                 <div
                   role="status"

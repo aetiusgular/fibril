@@ -142,9 +142,12 @@ async function providerBinaries(providers: RemoteProvider[]): Promise<string> {
 
 export function createHostServer(
   engine: HostEngine,
-  providers: RemoteProvider[],
+  /** What is installed here: looked up anew each time when it is a function. */
+  providers: RemoteProvider[] | (() => Promise<RemoteProvider[]>),
   lifecycle?: (request: IncomingMessage, response: ServerResponse) => void,
 ) {
+  const installed = async () =>
+    typeof providers === "function" ? await providers() : providers;
   const catalogs = new Map<
     string,
     { binaries: string; probed: number; catalog: Promise<HostModelCatalog> }
@@ -163,7 +166,8 @@ export function createHostServer(
       typeof projectId === "string"
         ? engine.store.project(projectId).cwd
         : homedir();
-    const binaries = await providerBinaries(providers);
+    const here = await installed();
+    const binaries = await providerBinaries(here);
     const cached = catalogs.get(cwd);
     let catalog =
       cached?.binaries === binaries &&
@@ -174,7 +178,7 @@ export function createHostServer(
       catalog = (async () => {
         const result: HostModelCatalog = { models: {}, errors: {} };
         await Promise.all(
-          providers.map(async (provider) => {
+          here.map(async (provider) => {
             try {
               const discovered = await discoverModels[provider](cwd);
               result.models[provider] = discovered;
@@ -274,7 +278,7 @@ export function createHostServer(
               platform: process.platform,
               program,
               // Older clients validate this list against Codex and Claude only.
-              providers: providers.filter((provider) =>
+              providers: (await installed()).filter((provider) =>
                 Array.isArray(params.supportedProviders)
                   ? params.supportedProviders.includes(provider)
                   : provider === "codex" || provider === "claude"
@@ -313,6 +317,7 @@ export function createHostServer(
                 "sessions.draft",
                 "sessions.plan",
                 "sessions.rules",
+                "sessions.retry",
               ],
             };
             break;

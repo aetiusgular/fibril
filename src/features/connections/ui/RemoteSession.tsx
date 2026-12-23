@@ -16,6 +16,7 @@ import { machinePreamble } from "../../session-preamble/model/sessionPreamble";
 import { uploadRemoteAttachments } from "../model/remoteAttachments";
 import { temporaryWorktreeBranchName } from "../../source-control/model/worktrees";
 import type { AgentModel } from "../../sessions/model/models";
+import { failedMessage } from "../../sessions/model/sessionDone";
 import {
   ModelSourceContext,
   type ModelSource,
@@ -72,6 +73,7 @@ export type RemoteSessionOverrides = Partial<SessionPaneProps> & {
   remoteFeatures: RemoteFeatures;
   remoteSessionLoading: boolean;
   remoteSessionStarted: boolean;
+  onSendAgain?: () => void;
   aboveComposer: ReactNode;
   allowedModelHarnesses: readonly HarnessId[];
 };
@@ -99,6 +101,7 @@ const noop = () => {};
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown
   ? Omit<T, K>
   : never;
+const DESCRIBE_AGAIN_MS = 60_000;
 const plainReason = (reason: unknown) =>
   String(reason).replace(/^(Error: )?(Host rejected request: )?/, "");
 const cachedSessionSnapshots = new Map<string, HostSession>();
@@ -410,13 +413,14 @@ function ConnectedRemoteSession({
     const version = bindingVersion.current;
     const stale = () => disposed || version !== bindingVersion.current ||
       (!!sessionId && deletingSession.current === sessionId);
-    // Every request carries the expected host identity; describe again only
-    // after a failure, when the host may have been replaced.
-    let described = false;
+    // Every request carries the expected host identity. Describe again after a
+    // failure, when the host may have been replaced, and now and then: it can
+    // be updated, or get another agent, while a chat is open.
+    let described = 0;
     const poll = async () => {
       let active = false;
       try {
-        if (!described) {
+        if (Date.now() - described > DESCRIBE_AGAIN_MS) {
           const host = requireHostDescriptor(
             await remoteRequest<HostDescriptor>(
               machine.id,
@@ -430,8 +434,10 @@ function ConnectedRemoteSession({
             );
           if (stale()) return;
           cachedDescriptors.set(machine.id, host);
-          setDescriptor(host);
-          described = true;
+          setDescriptor((known) =>
+            JSON.stringify(known) === JSON.stringify(host) ? known : host,
+          );
+          described = Date.now();
         }
         const known =
           snapshotRef.current?.session.id === sessionId
@@ -466,7 +472,7 @@ function ConnectedRemoteSession({
         // One that turns this chat down is there.
         if (!String(reason).includes("Host rejected request:"))
           reportRemoteMachineStatus(machine.id, false, reason);
-        described = false;
+        described = 0;
         failed++;
       }
       if (!disposed)
@@ -1338,6 +1344,20 @@ function ConnectedRemoteSession({
     void run(message(hostSession.id, "/compact"));
     return true;
   };
+  const again =
+    hostSession && !busy && !pending && !changes && online && descriptor?.capabilities.includes("sessions.retry")
+      ? failedMessage(hostSession.blocks)
+      : undefined;
+  const sendAgain = () => {
+    if (hostSession && again)
+      void run({
+        type: "send",
+        commandId: crypto.randomUUID(),
+        sessionId: hostSession.id,
+        text: again.text,
+        retryBlockId: again.id,
+      });
+  };
   const saveDraft = (text: string, attachments: Attachment[]) =>
     submit(text, attachments, undefined, true);
   useEffect(
@@ -1392,6 +1412,7 @@ function ConnectedRemoteSession({
     },
     remoteSessionLoading: !!sessionId && !hostSession && !session.blocks.length,
     remoteSessionStarted: !!sessionId,
+    onSendAgain: again ? sendAgain : undefined,
     allowedModelHarnesses: hostSession
       ? [hostSession.harness]
       : providers.length

@@ -377,6 +377,37 @@ describe("harness registry", () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(stopSession).toHaveBeenCalledWith("s1");
   });
+  it("ends a program that has no sign-in at once, so the next message starts one that reads the new sign-in", async () => {
+    vi.useFakeTimers();
+    const stopSession = vi.fn(async () => undefined);
+    const send = (message?: string) => {
+      registerHarness(
+        stub("codex", {
+          stopSession,
+          async sendTurn(input) {
+            if (message) input.onEvent({ type: "session.error", message });
+          },
+        }),
+      );
+      return sendHarnessTurn({
+        harness: "codex",
+        sessionId: "s1",
+        cwd: "/tmp",
+        model: "codex:gpt",
+        text: "hi",
+        runtimeMode: "supervised",
+        onEvent: () => undefined,
+      });
+    };
+
+    await send("The model is not supported.");
+    expect(stopSession).not.toHaveBeenCalled();
+    await send("Not logged in");
+    expect(stopSession.mock.calls).toEqual([["s1"]]);
+    // It ended once; the timer for idle programs has nothing left to end.
+    await vi.advanceTimersByTimeAsync(HARNESS_IDLE_PARK_MS);
+    expect(stopSession).toHaveBeenCalledTimes(1);
+  });
   describe("idle limit", () => {
     const turn = (sessionId: string) =>
       sendHarnessTurn({

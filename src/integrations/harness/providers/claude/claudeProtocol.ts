@@ -775,6 +775,27 @@ export function usageLimitFromRateLimitEvent(
   return resetsAt != null ? { resetsAt } : {};
 }
 
+/** What Claude Code answers when asked to resume a conversation it deleted. */
+export function isLostConversation(rec: Record<string, unknown>): boolean {
+  const errors = Array.isArray(rec.errors) ? rec.errors : [];
+  return errors.some(
+    (item) =>
+      typeof item === "string" &&
+      item.startsWith("No conversation found with session ID"),
+  );
+}
+
+/**
+ * What Claude Code itself writes in place of an answer when a request failed;
+ * the message then carries an `error` (authentication_failed, billing_error,
+ * server_error and so on). A reached limit is left out: it has its own card.
+ */
+export function failedRequestText(rec: Record<string, unknown>): string {
+  const error = stringField(rec, "error");
+  if (!error || error === "rate_limit") return "";
+  return assistantTextBlocks(rec).join("").trim();
+}
+
 const USAGE_LIMIT_TEXT = /hit your (?:usage )?limit|usage limit reached/i;
 
 /** Claude also ends a limited turn with the limit as its error text. */

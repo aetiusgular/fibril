@@ -583,6 +583,29 @@ describe("appendSteerUser", () => {
   });
 });
 
+describe("errors that say the same", () => {
+  const errors = (session: Session) =>
+    session.blocks.filter((block) => block.notice === "error").map((block) => block.text);
+  const failed = (session: Session, message: string) =>
+    applyHarnessEvent(session, { type: "session.error", message });
+
+  it("shows one card when a program reports the same failure twice in a turn", () => {
+    let session = appendUser(newSession("codex", "/tmp"), "go");
+    session = failed(failed(session, "unexpected status 401"), "unexpected status 401");
+    expect(errors(session)).toEqual(["unexpected status 401"]);
+    session = failed(appendUser(session, "again"), "unexpected status 401");
+    expect(errors(session)).toEqual(["unexpected status 401", "unexpected status 401"]);
+  });
+
+  it("does not add that the program is gone once it said why", () => {
+    let session = appendUser(newSession("claude", "/tmp"), "go");
+    session = failed(session, "No conversation found with session ID: 1");
+    session = failed(failed(session, "Harness process is not running"), "Claude Code exited");
+    expect(errors(session)).toEqual(["No conversation found with session ID: 1"]);
+    expect(errors(failed(appendUser(newSession("claude", "/tmp"), "go"), "Claude Code exited"))).toEqual(["Claude Code exited"]);
+  });
+});
+
 describe("usage limits", () => {
   it("records when a limited turn can resume", () => {
     const limited = applyHarnessEvent(newSession("codex", "/tmp"), {

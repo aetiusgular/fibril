@@ -283,6 +283,7 @@ export function ProjectTerminalDock({
               id={file.id}
               cwd={file.cwd}
               active={focused && file.id === dock.pane.activeFileId}
+              typed={file.typed}
               onMetaChange={(patch) => onTerminalMetaChange?.(file.id, patch)}
             />}
           </div>

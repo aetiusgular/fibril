@@ -82,6 +82,8 @@ export type FilePaneTab = {
   terminal?: boolean;
   /** With `terminal`: the output of a command an agent runs, not a shell of its own. Live only, not persisted. */
   command?: { sessionId: string; blockId: string };
+  /** With `terminal`: a command to run in it when it opens. Live only, not persisted. */
+  typed?: string;
   /** Foreground command when it isn't the shell. Live only — not persisted. */
   foreground?: string;
   /** The shell's name. Live only, not persisted. */

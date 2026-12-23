@@ -6,7 +6,9 @@ import * as child from "./child";
 import { harnessLoginArgs } from "./authSupport";
 
 export {
+  harnessAuthEnded,
   harnessLoginArgs,
+  harnessLoginCommand,
   isHarnessAuthError,
   latestTurnNeedsHarnessLogin,
   supportsHarnessLogin,
@@ -65,6 +67,48 @@ export function loginHarness(
   return run;
 }
 
+/** Ends the wait for a sign-in; its program's own end is not reported. */
+const giveUp = new Map<string, () => void>();
+
+/** Gives up on a sign-in that waits for the browser. */
+export async function cancelHarnessLogin(
+  harness: HarnessId,
+  accountId?: string,
+): Promise<void> {
+  const childId = loginChildId(harness, accountId);
+  const end = giveUp.get(childId);
+  if (!end) return;
+  await child.killChild(childId).catch(() => undefined);
+  end();
+}
+
+/**
+ * Asks the program itself whether it is signed in, for the two that say so
+ * without going online. Nothing of the sign-in is read here. Undefined when
+ * the program did not answer or the harness has no such question.
+ */
+export async function harnessSignedIn(
+  harness: HarnessId,
+): Promise<boolean | undefined> {
+  try {
+    if (harness === "claude") {
+      const { path } = await child.resolveClaudeBinary();
+      const said = await child.execChild(path, ["auth", "status"], undefined, "claude");
+      const status = JSON.parse(said) as { loggedIn?: unknown };
+      return typeof status.loggedIn === "boolean" ? status.loggedIn : undefined;
+    }
+    if (harness === "codex") {
+      const { path } = await child.resolveCodexBinary();
+      await child.execChild(path, ["login", "status"], undefined, "codex");
+      return true;
+    }
+  } catch (error) {
+    // `codex login status` ends with an error when no one is signed in.
+    if (harness === "codex" && /\bnot logged in\b/i.test(String(error))) return false;
+  }
+  return undefined;
+}
+
 async function runHarnessLogin(
   harness: HarnessId,
   accountId?: string,
@@ -90,11 +134,15 @@ async function runHarnessLogin(
       if (settled) return;
       settled = true;
       if (timer) clearTimeout(timer);
+      giveUp.delete(childId);
       child.unwatchChild(childId);
       if (error) reject(error);
       else resolve();
     };
 
+    giveUp.set(childId, () =>
+      finish(new Error(`${HARNESS_TITLE[harness]} sign-in was given up.`)),
+    );
     child.watchChild(
       childId,
       () => undefined,
@@ -161,4 +209,5 @@ function safeLoginDetail(value: string): string {
 /** Test seam. */
 export function resetHarnessLoginState(): void {
   inflight.clear();
+  giveUp.clear();
 }

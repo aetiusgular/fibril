@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, createElement } from "react";
+import { act, createElement, useMemo, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ModelSourceContext, type ModelSource } from "../../sessions/ui/modelSource";
@@ -108,4 +108,29 @@ it("names the machine a chat is on, and offers nothing that only works here", ()
   act(() => box.querySelector<HTMLButtonElement>("[data-harness-menu]")!.click());
   expect(document.querySelector('[data-model-row="pi:q"]')?.textContent).toBe("Qwen4 35BOn buildbox");
   expect(menu()?.textContent).not.toContain("Add through ACP");
+});
+
+it("stays at the harness that was picked when a machine answers with its models", async () => {
+  vi.useFakeTimers();
+  const asked: string[] = [];
+  // A machine's answer makes a new source, as RemoteSession does.
+  function OnMachine() {
+    const [answers, setAnswers] = useState(0);
+    const there = useMemo<ModelSource>(() => ({
+      ...source, machine: "oslo",
+      refresh: (harnesses) => { asked.push(...harnesses); setTimeout(() => setAnswers((n) => n + 1), 5); },
+    }), [answers]);
+    return createElement(ModelSourceContext.Provider, { value: there }, createElement(HarnessMenu, {
+      harness: "pi", model: "pi:Qwen4 35B", onChange: () => undefined, onSettings: () => undefined, onClose: () => undefined,
+    }));
+  }
+  act(() => root.render(createElement(OnMachine)));
+  act(() => box.querySelector<HTMLButtonElement>("[data-harness-menu]")!.click());
+  await act(async () => void (await vi.advanceTimersByTimeAsync(100)));
+  const harness = (name: string) => [...document.querySelectorAll<HTMLButtonElement>('[data-menu-column="harnesses"] button')].find((one) => one.textContent?.includes(name))!;
+  act(() => harness("Codex").click());
+  await act(async () => void (await vi.advanceTimersByTimeAsync(100)));
+  expect(harness("Codex").getAttribute("aria-current")).toBe("true");
+  expect(asked).toEqual(["pi", "codex"]);
+  vi.useRealTimers();
 });

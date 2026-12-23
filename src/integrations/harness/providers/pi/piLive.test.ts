@@ -40,11 +40,12 @@ vi.mock("./piClient", () => ({
 
     request = mocks.request;
     close = mocks.close;
+    cancelRequest = vi.fn();
     pushLine = vi.fn();
   },
 }));
 
-import { compactPiContext, respondPiApproval, stopPiSession } from "./pi";
+import { bindPiSession, compactPiContext, respondPiApproval, sendPiTurn, stopPiSession } from "./pi";
 import { piAdapter } from "./piAdapter";
 import type { HarnessEvent } from "../../core/types";
 import { toolExecutionEndFromEvent } from "./piProtocol";
@@ -216,6 +217,55 @@ describe("Pi live session", () => {
     it("does not count while the chat is only planning", async () => {
       expect(await outcome("bash", { command: "ls" }, "full-access", undefined, "plan")).toBe("ask");
       expect(await outcome("bash", { command: "ls" }, "supervised", { always: ["bash"], never: [] }, "plan")).toBe("ask");
+    });
+  });
+
+  describe("a conversation that does not start again", () => {
+    const send = (events: HarnessEvent[] = []) =>
+      sendPiTurn({
+        sessionId: "pi-again", cwd: "/repo", model: "pi:default", runtimeMode: "supervised", text: "And a third?",
+        recap: () => "You: name two fruits. Pi: plum and fig.", onEvent: (event) => events.push(event),
+      });
+    /** Answers the starts in turn: an error, or the conversation Pi opened. */
+    const starts = (...answers: (Error | string)[]) => {
+      const usual = mocks.request.getMockImplementation()!;
+      mocks.request.mockImplementation(async (command: Record<string, unknown>) => {
+        if (command.type !== "get_state") return usual(command);
+        const answer = answers.shift()!;
+        if (answer instanceof Error) throw answer;
+        return { data: { sessionId: answer } };
+      });
+    };
+    const args = (start: number) => (mocks.spawnChild.mock.calls[start]![2] as string[]).join(" ");
+    const prompted = async () => {
+      const said = () => mocks.request.mock.calls.map(([command]) => command as { type: string; message?: string }).filter((command) => command.type === "prompt");
+      await vi.waitFor(() => expect(said()).not.toEqual([]));
+      return said().at(-1)!.message;
+    };
+    beforeEach(() => bindPiSession("pi-again", "old", "/repo"));
+
+    it("begins anew and tells Pi what was said before", async () => {
+      const events: HarnessEvent[] = [];
+      starts(new Error("Pi exited: No session found matching 'old'"), "new");
+      void send(events);
+      expect(await prompted()).toContain("plum and fig");
+      expect(args(0)).toContain("--session old");
+      expect(args(1)).not.toContain("--session");
+      expect(events).toContainEqual({ type: "status", text: "Pi no longer has this conversation, so it goes on from what is written here." });
+      await stopPiSession("pi-again");
+    });
+
+    it.each([
+      ["nothing starts right now", 2, new Error("Model unavailable"), new Error("Model unavailable")],
+      ["Pi was slow", 1, new Error("Pi get_state timed out")],
+    ])("keeps the conversation when %s", async (_why, tries, ...answers) => {
+      starts(...answers, "old");
+      await expect(send()).rejects.toThrow(answers[0].message);
+      expect(mocks.spawnChild).toHaveBeenCalledTimes(tries);
+      void send();
+      expect(await prompted()).toBe("And a third?");
+      expect(args(tries)).toContain("--session old");
+      await stopPiSession("pi-again");
     });
   });
 

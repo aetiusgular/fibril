@@ -80,6 +80,9 @@ describe("chats on a machine", () => {
     chats.takeOverview("rig", overview(chat("a", { updatedAt: 200, error: "Rate limit reached" }), chat("b", { status: "interrupted", updatedAt: 200 })));
     expect([stateOf(chats, "a"), stateOf(chats, "b")]).toEqual(["failed", "failed"]);
     expect(chats.machineChat("a")?.session.blocks.at(-1)).toMatchObject({ role: "system", text: "Rate limit reached" });
+    // An error stays on the chat until its next turn, as it does for chats here.
+    chats.showMachineChats(new Set(["a", "b"]));
+    expect([stateOf(chats, "a"), stateOf(chats, "b")]).toEqual(["failed", "idle"]);
   });
 
   it("stay as they are when the machine says nothing changed, and go with the machine", async () => {

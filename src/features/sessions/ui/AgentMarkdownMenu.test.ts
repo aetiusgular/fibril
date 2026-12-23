@@ -2,6 +2,7 @@
 import { act, createElement, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { IS_MAC, IS_WIN } from "../../../platform/tauri/platform";
 import { AgentMarkdown } from "./AgentMarkdown";
 
 const actions = vi.hoisted(() => ({
@@ -96,9 +97,9 @@ describe("AgentMarkdown file link context menu", () => {
     await pick("Open in Default App");
     expect(actions.openPathWithDefaultApp).toHaveBeenCalledWith("/repo/docs/guide.md");
 
-    const revealLabel = /Mac/.test(navigator.platform)
+    const revealLabel = IS_MAC
       ? "Reveal in Finder"
-      : /Win/i.test(navigator.platform)
+      : IS_WIN
         ? "Reveal in File Explorer"
         : "Open Containing Folder";
     await pick(revealLabel);

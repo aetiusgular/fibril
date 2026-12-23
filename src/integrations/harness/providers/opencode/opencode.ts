@@ -61,6 +61,7 @@ import {
   extractShellCommand,
   extractSkillName,
 } from "../../core/preview";
+import { beginAnew } from "../../core/recap";
 import { streamTextDelta } from "../../core/streamText";
 import type {
   ApprovalDecision,
@@ -113,6 +114,8 @@ type Live = {
   messageRoleById: Map<string, "user" | "assistant" | "hidden">;
   turnMetricsByMessageId: Map<string, TurnMetrics>;
   cancelled: boolean;
+  /** The saved session was gone; the next message tells the new one what was said. */
+  begunAnew: boolean;
   muteUpdates: boolean;
   turns: Promise<void>;
   turnDone: (() => void) | null;
@@ -164,6 +167,10 @@ export async function sendOpenCodeTurn(input: SendTurnInput): Promise<void> {
     throw error;
   }
   if (cancelledThreads.delete(input.sessionId)) return;
+  if (live.begunAnew) {
+    live.begunAnew = false;
+    input = beginAnew(input, "OpenCode");
+  }
 
   live.onEvent = input.onEvent;
   live.runtimeMode = input.runtimeMode;
@@ -468,7 +475,7 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
       generation,
       service?.password,
     );
-    const openCodeSession = await resolveSession(client, {
+    const { session: openCodeSession, begunAnew } = await resolveSession(client, {
       resume: canResume ? resume : undefined,
       runtimeMode: input.runtimeMode,
       cwd: input.cwd,
@@ -500,6 +507,7 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
       messageRoleById: new Map(),
       turnMetricsByMessageId: new Map(),
       cancelled: false,
+      begunAnew,
       muteUpdates: false,
       turns: Promise.resolve(),
       turnDone: null,
@@ -583,6 +591,7 @@ async function resolveSession(
   },
 ) {
   const permission = buildOpenCodePermissionRules(input.runtimeMode);
+  let begunAnew = false;
   if (input.resume) {
     try {
       const adopted = await client.getSession(input.resume.sessionId);
@@ -590,14 +599,15 @@ async function resolveSession(
         await client
           .updateSession(adopted.id, { permission })
           .catch(() => undefined);
-        return adopted;
+        return { session: adopted, begunAnew: false };
       }
       const forked = await client.forkSession(adopted.id, input.cwd);
       await client
         .updateSession(forked.id, { permission })
         .catch(() => undefined);
-      return forked;
+      return { session: forked, begunAnew: false };
     } catch (error) {
+      begunAnew = !isEmptySessionFork(error);
       if (
         !isOpenCodeNotFound(error) &&
         !isHttpNotFound(error) &&
@@ -606,7 +616,7 @@ async function resolveSession(
         throw error;
     }
   }
-  return client.createSession({ permission });
+  return { session: await client.createSession({ permission }), begunAnew };
 }
 
 /** v2 refuses to fork a session without history; nothing is lost by starting fresh. */

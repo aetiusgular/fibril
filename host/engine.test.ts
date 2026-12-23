@@ -106,6 +106,42 @@ describe("headless session ownership", () => {
     expect(store.session(id).session.blocks.at(-1)).toMatchObject({ role: "system", text: "Pi is not installed", notice: "error" });
   });
 
+  it("sends a message again in place of its failure, unless the agent had begun on it", async () => {
+    const { engine, store, turns, id } = setup();
+    const idle = () => vi.waitFor(() => expect(store.session(id).status).toBe("idle"));
+    engine.command({ type: "send", commandId: "one", sessionId: id, text: "Say hi", intent: "plan" });
+    await vi.waitFor(() => expect(turns).toHaveLength(1));
+    turns[0].input.onEvent({ type: "session.error", message: "Not logged in" });
+    turns[0].finish();
+    await idle();
+    engine.command(parseCommand({ type: "send", commandId: "two", sessionId: id, text: "", retryBlockId: "one" }));
+    await vi.waitFor(() => expect(turns).toHaveLength(2));
+    expect(turns[1].input).toMatchObject({ text: "Say hi", intent: "plan" });
+    expect(store.session(id).session.blocks.map((block) => [block.id, block.role, block.text])).toEqual([["two", "user", "Say hi"]]);
+    turns[1].input.onEvent({ type: "tool.started", callId: "read", title: "Read a.ts" });
+    turns[1].input.onEvent({ type: "session.error", message: "Connection lost" });
+    turns[1].finish();
+    await idle();
+    expect(() => engine.command({ type: "send", commandId: "three", sessionId: id, text: "", retryBlockId: "two" })).toThrow("cannot be sent again");
+    expect(store.session(id).session.blocks.length).toBeGreaterThan(1);
+  });
+
+  it("can tell an agent that lost the conversation what was said before a message", async () => {
+    const { engine, store, turns, id } = setup();
+    engine.command({ type: "send", commandId: "one", sessionId: id, text: "Name two fruits" });
+    await vi.waitFor(() => expect(turns).toHaveLength(1));
+    expect(turns[0].input.recap?.()).toBe("");
+    turns[0].input.onEvent({ type: "message.delta", text: "Plum and fig." });
+    turns[0].finish();
+    await vi.waitFor(() => expect(store.session(id).status).toBe("idle"));
+    engine.command({ type: "send", commandId: "two", sessionId: id, text: "And a third?" });
+    await vi.waitFor(() => expect(turns).toHaveLength(2));
+    const recap = turns[1].input.recap!();
+    expect(recap).toContain("Name two fruits");
+    expect(recap).toContain("Plum and fig.");
+    expect(recap).not.toContain("And a third?");
+  });
+
   it("keeps the ID the app gave a chat, once", () => {
     const { engine, store, project } = setup();
     const sessionId = "0b8f0c5e-6a0e-4d55-9f0a-3f1f0f6f7a11";

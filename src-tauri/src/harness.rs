@@ -1790,8 +1790,10 @@ fn exec_args_allowed(binary_provider: Option<&str>, args: &[String]) -> bool {
     let matches = |a: &&[&str]| a.len() == args.len() && a.iter().zip(args).all(|(x, y)| x == y);
     EXEC_ALLOWED_ARGS.iter().any(matches)
         || (binary_provider == Some("opencode") && OPENCODE_EXEC_ALLOWED_ARGS.iter().any(matches))
-        // Devin reads its login location from `auth status`.
-        || (binary_provider == Some("devin") && matches(&&["auth", "status"][..]))
+        // Devin reads its login location from `auth status`; Claude Code and
+        // Codex say with these whether anyone is signed in.
+        || (matches!(binary_provider, Some("devin" | "claude")) && matches(&&["auth", "status"][..]))
+        || (binary_provider == Some("codex") && matches(&&["login", "status"][..]))
         || (binary_provider == Some("grok")
             && args.len() == 4
             && args[0] == "--no-auto-update"
@@ -4629,6 +4631,29 @@ mod exec_allowlist_tests {
             assert!(exec_args_allowed(Some("opencode"), &args(service)));
             assert!(!exec_args_allowed(None, &args(service)));
             assert!(!exec_args_allowed(Some("cursor"), &args(service)));
+        }
+    }
+
+    #[test]
+    fn allows_asking_a_program_whether_it_is_signed_in() {
+        for (provider, question) in [
+            ("claude", &["auth", "status"][..]),
+            ("devin", &["auth", "status"][..]),
+            ("codex", &["login", "status"][..]),
+        ] {
+            assert!(exec_args_allowed(Some(provider), &args(question)));
+            assert!(!exec_args_allowed(None, &args(question)));
+            assert!(!exec_args_allowed(Some("cursor"), &args(question)));
+        }
+        for (provider, rejected) in [
+            ("claude", &["auth", "login"][..]),
+            ("claude", &["auth", "logout"][..]),
+            ("claude", &["login", "status"][..]),
+            ("codex", &["login"][..]),
+            ("codex", &["logout"][..]),
+            ("codex", &["auth", "status"][..]),
+        ] {
+            assert!(!exec_args_allowed(Some(provider), &args(rejected)));
         }
     }
 

@@ -1,17 +1,18 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import { harnessSignedIn, supportsHarnessLogin } from "../../../integrations/harness/core/auth";
 import { probeHarnessAvailability } from "../../../integrations/harness/core/availability";
 import { getHarnessAvailabilitySnapshot, hasProbedHarnessAvailability, isHarnessAvailable, subscribeHarnessAvailability } from "../../../integrations/harness/core/availabilityState";
 import { inspectHarnessBinary } from "../../../integrations/harness/core/child";
 import {
   ACP_AGENTS_CHANGE, addAgent, loadAgents, loadRegistry, removeAgent, splitCommand, testAgent, type RegistryAgent,
 } from "../../../integrations/harness/providers/acp/acpAgents";
-import { getAllRateLimits, subscribeRateLimits } from "../../providers/model/rateLimitsCache";
-import type { RateLimitProvider } from "../../providers/model/rateLimits";
+import { getAllRateLimits, getCachedRateLimits, subscribeRateLimits } from "../../providers/model/rateLimitsCache";
 import { defaultSessionChoice, getModelSnapshot, modelsFor, preferredModelId, saveDefaultHarness, saveLastModelChoice, subscribeModels } from "../../sessions/model/models";
 import { HARNESSES, HARNESS_TITLE, type HarnessId } from "../../sessions/model/session";
 import { isYours, modelPlace } from "../model/modelPlace";
 import { ShellIcon } from "./ShellIcon";
 import { useOpenFullSettings } from "./SettingsWindow";
+import { useSignIn } from "./useSignIn";
 
 const BUTTON = "h-7 shrink-0 cursor-default rounded-[7px] bg-cs-selected px-3 text-[13px] font-medium outline-none hover:brightness-110 focus-visible:ring-2 focus-visible:ring-cs-local disabled:opacity-50";
 const LINK = "cursor-default text-[13px] text-cs-muted outline-none hover:text-cs-text focus-visible:text-cs-local";
@@ -20,19 +21,25 @@ const COLUMNS = "grid grid-cols-[minmax(0,1.9fr)_minmax(0,1.05fr)_minmax(0,1.25f
 const THROUGH_ACP: HarnessId[] = ["cursor", "grok", "fx", "hermes", "antigravity", "devin"];
 
 /** What a harness can run: your own models counted, or whose plan it uses. */
-export function modelsLine(id: HarnessId): { text: string; warn?: boolean } {
-  const limits = getAllRateLimits()[id as RateLimitProvider];
-  if (limits?.error && /not signed in|not authenticated|authentication required/i.test(limits.error)) return { text: "Not signed in", warn: true };
+export function modelsLine(id: HarnessId, signedIn?: boolean): { text: string; warn?: boolean } {
   const models = modelsFor(id);
   const places = models.map(modelPlace);
   const yours = places.filter(isYours).length;
   const other = models.length - yours;
   const count = (n: number, kind: string) => `${n} ${kind}model${n === 1 ? "" : "s"}`;
+  // Codex needs no account for models of your own.
+  if (!(id === "codex" && yours) && (signedIn === false || (signedIn === undefined && planSignedOut(id)))) return { text: "Not signed in", warn: true };
   if (id === "claude") return { text: "Your Claude account" };
   if (id === "codex" && !yours) return { text: "Your ChatGPT account" };
   if (!models.length) return { text: "No models yet" };
   if (yours && other) return { text: `${yours} of your own, ${other} hosted` };
   return { text: yours ? count(yours, places.includes("local") ? "local " : "network ") : count(other, "") };
+}
+
+/** Whether the last look at a plan's use failed for want of a sign-in. */
+function planSignedOut(id: HarnessId): boolean {
+  if (id !== "claude" && id !== "codex" && id !== "devin") return false;
+  return /not signed in|not authenticated|authentication required/i.test(getCachedRateLimits(id).error ?? "");
 }
 
 const versions = new Map<HarnessId, string>();
@@ -52,6 +59,17 @@ function useVersions(ids: HarnessId[]) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
   return versions;
+}
+/** Who is signed in, as the programs say themselves; asked again after a sign-in. */
+function useSignedIn(ids: HarnessId[]) {
+  const [known, setKnown] = useState<Partial<Record<HarnessId, boolean>>>({});
+  const ask = useCallback((id: HarnessId) => void harnessSignedIn(id).then((signedIn) => setKnown((now) => ({ ...now, [id]: signedIn }))), []);
+  const key = ids.join();
+  useEffect(() => {
+    ids.forEach(ask);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ask, key]);
+  return { known, ask };
 }
 function useAgents() {
   const [agents, setAgents] = useState(loadAgents);
@@ -77,6 +95,7 @@ export function HarnessSettings() {
     [available, chosen.harness],
   );
   const found = useVersions(installed);
+  const { known, ask } = useSignedIn(installed);
   const defaultName = chosen.harness === "acp" ? agents.find((agent) => `acp:${agent.id}` === chosen.model)?.name : HARNESS_TITLE[chosen.harness];
   // An added agent is known by its model id. For the others only the harness is
   // chosen here, and new chats go on with the model picked last.
@@ -96,17 +115,11 @@ export function HarnessSettings() {
       <p className="-mt-1 pb-4 text-sm text-cs-muted">The programs that run your chats.{defaultName ? ` ${defaultName} is the default for new ones.` : ""}</p>
       <div className={`${COLUMNS} h-9 border-b border-cs-line text-[13px] text-cs-muted`}><span>Installed</span><span>Connects through</span><span>Models</span></div>
       <ul aria-label="Installed harnesses">
-        {installed.map((id) => {
-          const line = modelsLine(id);
-          return (
-            <li key={id} data-harness-row={id} className={`${COLUMNS} group h-[54px] border-b border-cs-line text-[13px]`}>
-              <span className="flex min-w-0 items-baseline gap-2.5"><span className="truncate text-sm font-medium">{HARNESS_TITLE[id]}</span><span className="shrink-0 font-mono text-xs text-cs-faint">{found.get(id) ?? ""}</span></span>
-              <span className="truncate text-cs-muted">{THROUGH_ACP.includes(id) ? "ACP" : "Its own interface"}</span>
-              <span className={`truncate ${line.warn ? "text-cs-wait" : "text-cs-muted"}`}>{line.text}</span>
-              {end(id === chosen.harness, HARNESS_TITLE[id], () => makeDefault(id, preferredModelId(id)), { label: "Set up", run: () => openFull("providers") })}
-            </li>
-          );
-        })}
+        {installed.map((id) => (
+          <InstalledRow key={id} id={id} version={found.get(id) ?? ""} signedIn={known[id]} onSignedIn={() => ask(id)}>
+            {end(id === chosen.harness, HARNESS_TITLE[id], () => makeDefault(id, preferredModelId(id)), { label: "Set up", run: () => openFull("providers") })}
+          </InstalledRow>
+        ))}
         {agents.map((agent) => (
           <li key={agent.id} data-harness-row={agent.id} className={`${COLUMNS} group h-[54px] border-b border-cs-line text-[13px]`}>
             <span className="flex min-w-0 items-baseline gap-2.5"><span className="truncate text-sm font-medium">{agent.name}</span><span className="shrink-0 font-mono text-xs text-cs-faint">added</span></span>
@@ -120,6 +133,34 @@ export function HarnessSettings() {
       <AddThroughAcp taken={agents.map((agent) => agent.command.join(" "))} />
       <div className="flex gap-5 pt-5"><button type="button" onClick={() => openFull("models")} className={LINK}>Models</button><button type="button" onClick={() => openFull("providers")} className={LINK}>Accounts, paths and install commands</button></div>
     </>
+  );
+}
+
+/** One program that is here, with its sign-in while it has none. */
+function InstalledRow({ id, version, signedIn, onSignedIn, children }: { id: HarnessId; version: string; signedIn?: boolean; onSignedIn: () => void; children: ReactNode }) {
+  const signIn = useSignIn(id);
+  const { step } = signIn;
+  useEffect(() => {
+    if (step === "done") onSignedIn();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step]);
+  const waiting = step === "browser";
+  const line = waiting ? { text: "Finish in your browser" } : modelsLine(id, signedIn ?? (step === "done" || undefined));
+  const name = HARNESS_TITLE[id];
+  return (
+    <li data-harness-row={id} className="group border-b border-cs-line text-[13px]">
+      <div className={`${COLUMNS} h-[53px]`}>
+        <span className="flex min-w-0 items-baseline gap-2.5"><span className="truncate text-sm font-medium">{name}</span><span className="shrink-0 font-mono text-xs text-cs-faint">{version}</span></span>
+        <span className="truncate text-cs-muted">{THROUGH_ACP.includes(id) ? "ACP" : "Its own interface"}</span>
+        <span className={`truncate ${line.warn ? "text-cs-wait" : "text-cs-muted"}`}>{line.text}</span>
+        {waiting ? (
+          <span className="flex justify-end"><button type="button" aria-label={`Stop signing in to ${name}`} onClick={signIn.cancel} className={LINK}>Cancel</button></span>
+        ) : line.warn && supportsHarnessLogin(id) ? (
+          <span className="flex justify-end"><button type="button" aria-label={`Sign in to ${name}`} onClick={signIn.start} className={BUTTON}>Sign in</button></span>
+        ) : children}
+      </div>
+      {signIn.trouble ? <p role="alert" className="pb-3 text-cs-wait">{signIn.trouble}</p> : null}
+    </li>
   );
 }
 

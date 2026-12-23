@@ -229,6 +229,8 @@ export type HostCommand =
       planBlockId?: string;
       /** Sends the message that waits under this ID, whatever `text` says. */
       queuedMessageId?: string;
+      /** Sends this message again in place of its failure, whatever `text` says. */
+      retryBlockId?: string;
     }
   | {
       /** A message for when the running turn ends, or for that turn itself. */

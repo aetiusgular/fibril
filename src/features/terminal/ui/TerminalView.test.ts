@@ -42,6 +42,7 @@ vi.mock("@xterm/xterm", () => ({
       onBufferChange: () => ({ dispose() {} }),
     };
     open() {}
+    write() {}
     /** Accept addon registration without activating addons in the terminal mock. */
     loadAddon = xterm.loadAddon;
     focus() {}
@@ -335,5 +336,37 @@ it.each([["dark", "#141517", "#4da3f5"], ["light", "#ffffff", "#4078f2"]])("give
     host.remove();
     page.classList.remove("theme-light");
     page.style.cssText = "";
+  }
+});
+
+it("types the command a terminal was opened for once, when the shell has greeted", async () => {
+  const { host, root } = setup();
+  vi.useFakeTimers();
+  try {
+    const greet = () => {
+      const [, said] = pty.subscribePty.mock.calls.at(-1) as unknown as [string, (data: Uint8Array) => void];
+      said(new TextEncoder().encode("$ "));
+    };
+    const open = (typed?: string) =>
+      act(async () => {
+        root.render(createElement(TerminalView, { key: Math.random(), id: "sign-in", cwd: "remote://env/home/ada", active: true, typed }));
+      });
+    await open("claude auth login");
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(pty.writePty).not.toHaveBeenCalled();
+    greet();
+    greet();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(pty.writePty.mock.calls).toEqual([["sign-in", "claude auth login\r"]]);
+    // Drawn again in another place, the terminal does not run it twice.
+    await open("claude auth login");
+    await vi.advanceTimersByTimeAsync(1_000);
+    greet();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(pty.writePty).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+    await act(async () => root.unmount());
+    host.remove();
   }
 });

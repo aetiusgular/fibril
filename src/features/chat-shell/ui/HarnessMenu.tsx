@@ -36,12 +36,16 @@ export function HarnessMenu({ harness, model, values, project, allowed, disabled
   const placeText = (where: ModelPlace) => (where === "local" && source.machine ? `On ${source.machine}` : PLACE_LABEL[where]);
   const effort = modelEffortLabel(current, values);
   const name = modelLabelFor(current, model).replace(/^Claude /, "");
+  // A machine's answer brings a new source: asking again for each would never
+  // end, and would throw out the harness picked meanwhile.
+  const asks = useRef(source);
+  asks.current = source;
   useEffect(() => {
     if (!open) return;
     setShown(harness);
     setQuery("");
-    source.refresh([harness]);
-  }, [open, harness, source]);
+    asks.current.refresh([harness]);
+  }, [open, harness]);
   const harnesses = useMemo(() => {
     const list = HARNESSES.filter((id) => (!allowed || allowed.includes(id)) && isPickerProviderVisible(id) && !isProviderHidden(project, id));
     // What is installed first, in the app's own order, and the current one leading.

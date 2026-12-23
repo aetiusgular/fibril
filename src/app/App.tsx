@@ -423,6 +423,7 @@ import { useSessionChangeTotals } from "../features/sessions/ui/SessionReview";
 import {
   createEditedResendAttempt,
   createEditedResendCoordinator,
+  truncateBeforeLastUserTurn,
 } from "../features/sessions/model/editLastTurn";
 import {
   beginSessionTurn,
@@ -814,7 +815,10 @@ import { SessionSurface } from "../features/sessions/ui/SessionSurface";
 import { ProjectTerminalDock } from "../features/terminal/ui/ProjectTerminalDock";
 import { lazySurface } from "../shared/ui/lazySurface";
 import { preloadNavigationWhenIdle } from "./model/preloadNavigation";
-import { conversationToMarkdown } from "../features/conversation-export/model/exportMarkdown";
+import {
+  conversationRecap,
+  conversationToMarkdown,
+} from "../features/conversation-export/model/exportMarkdown";
 import { requestTranscriptJump } from "../features/sessions/model/transcriptJump";
 import { ProjectInstructions } from "../features/chat-shell/ui/ProjectInstructions";
 import { ProjectSchedule, SchedulePage } from "../features/chat-shell/ui/ProjectSchedule";
@@ -2580,6 +2584,8 @@ function Workspace({
   ]);
   const activeProviderSignInRequest = useMemo(() => {
     if (
+      // A chat has a card for it, which signs in as its own account.
+      chatLayout ||
       !active ||
       !supportsHarnessLogin(active.harness) ||
       !latestTurnNeedsHarnessLogin(active.blocks)
@@ -2591,7 +2597,7 @@ function Workspace({
       sessionId: active.id,
       harness: active.harness,
     };
-  }, [active]);
+  }, [active, chatLayout]);
   useEffect(() => {
     if (!activeProviderSignInRequest) return;
     if (seenProviderSignInRequests.has(activeProviderSignInRequest.key)) {
@@ -3692,17 +3698,20 @@ function Workspace({
   }, []);
 
   const openProjectTerminal = useCallback(
-    (cwd: string) => {
+    (cwd: string, typed?: string) => {
       const workdir = cwd || projectCwdRef.current;
       const projectPath = projectCwdRef.current;
       if (!looksLikeProject(projectPath)) return false;
       setProjectTerminals((prev) => {
         const existing = findProjectTerminal(prev, projectPath);
-        const file = newTerminalFile(
-          workdir,
-          existing ? nextDockTerminalTitle(existing, workdir) : undefined,
-          projectPath,
-        );
+        const file = {
+          ...newTerminalFile(
+            workdir,
+            existing ? nextDockTerminalTitle(existing, workdir) : undefined,
+            projectPath,
+          ),
+          typed,
+        };
         if (!existing) {
           return [
             ...prev,
@@ -9153,6 +9162,15 @@ function Workspace({
               ...preambleNative,
               text,
               attachments: turnAttachments,
+              // Asked for only when the harness has lost the conversation.
+              recap: () => {
+                const chat =
+                  sessionsRef.current.find((s) => s.id === sessionId) ?? current;
+                return conversationRecap({
+                  harness: chat.harness,
+                  blocks: truncateBeforeLastUserTurn(chat.blocks),
+                });
+              },
               ...(editedResend ? { onAccepted: acceptEditedResend } : {}),
               onEvent: routeTurnEvent,
             });
@@ -16083,6 +16101,7 @@ function Workspace({
         if (home) onCwdChange(sessionId, home);
       },
       showCommand,
+      signInThere: openProjectTerminal,
       splitTerminal,
       addProject: (start?: NewProjectStart) => setNewProjectOpen(start ?? {}),
       chatOnBranch: async (
@@ -16172,6 +16191,7 @@ function Workspace({
       onCwdChange,
       onWorktreeChange,
       openBeside,
+      openProjectTerminal,
       openSavedArtifact,
       openSettings,
       shellProjectOf,

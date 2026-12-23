@@ -3,6 +3,7 @@ import { act, createElement, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FilePaneTab } from "../model/layout";
+import { IS_MAC, IS_WIN } from "../../../platform/tauri/platform";
 import { SurfaceTabs } from "./SurfaceTabs";
 
 const actions = vi.hoisted(() => ({
@@ -129,9 +130,9 @@ describe("file tab context menu", () => {
     await pick("Open in Default App");
     expect(actions.openPathWithDefaultApp).toHaveBeenCalledWith("/repo/src/app.ts");
 
-    const revealLabel = /Mac/.test(navigator.platform)
+    const revealLabel = IS_MAC
       ? "Reveal in Finder"
-      : /Win/i.test(navigator.platform)
+      : IS_WIN
         ? "Reveal in File Explorer"
         : "Open Containing Folder";
     await pick(revealLabel);

@@ -39,6 +39,8 @@ type Props = {
   cwd: string;
   active: boolean;
   onMetaChange?: (patch: TerminalMetaPatch) => void;
+  /** A command to run when the shell is up, once for this terminal. */
+  typed?: string;
 };
 
 function cssColor(expr: string, fallback: string): string {
@@ -165,7 +167,10 @@ function openTerminalLink(uri: string) {
   void openUrl(uri).catch(() => undefined);
 }
 
-export function TerminalView({ id, cwd, active, onMetaChange }: Props) {
+/** Terminals whose opening command has been typed; a view can be drawn anew. */
+const typedInto = new Set<string>();
+
+export function TerminalView({ id, cwd, active, onMetaChange, typed }: Props) {
   const outerRef = useRef<HTMLDivElement>(null);
   const hostRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<Terminal | null>(null);
@@ -174,6 +179,7 @@ export function TerminalView({ id, cwd, active, onMetaChange }: Props) {
   const onMetaChangeRef = useRef(onMetaChange);
   onMetaChangeRef.current = onMetaChange;
   const runningProcessRef = useRef<string | null>(null);
+  const typedRef = useRef(typed);
 
   useEffect(() => {
     const outer = outerRef.current;
@@ -275,6 +281,12 @@ export function TerminalView({ id, cwd, active, onMetaChange }: Props) {
             }
           }
           term.write(data);
+          const command = typedRef.current;
+          if (command && !typedInto.has(id)) {
+            typedInto.add(id);
+            // The shell's first words may still be half written.
+            setTimeout(() => void writePty(id, `${command}\r`).catch(() => undefined), 250);
+          }
         },
         (code) => {
           if (closed) return;

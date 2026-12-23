@@ -1020,6 +1020,8 @@ html.has-chat-background.chat-background-effect-ready.chat-background-gradient-b
  * turn gap so revealing the controls never shifts or over-spaces the chat. */
 .user-message-actions {
   width: fit-content;
+  /* Under a short message the row is wider than the bubble and grows leftwards. */
+  white-space: nowrap;
 }
 
 @media (hover: hover) and (pointer: fine) {

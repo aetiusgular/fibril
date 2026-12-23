@@ -33,7 +33,9 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0)) await cleanup();
 });
 
-async function setup(providers: RemoteProvider[] = ["codex"]) {
+async function setup(
+  providers: Parameters<typeof createHostServer>[1] = ["codex"],
+) {
   const directory = mkdtempSync(join(tmpdir(), "fibril-server-test-"));
   const store = new HostStore(join(directory, "host.db"));
   let turn: SendTurnInput | undefined;
@@ -298,6 +300,18 @@ describe("remote host API", () => {
     ]);
     expect(modelProbe).toHaveBeenCalledTimes(2);
   });
+  it("offers a program that was installed after the host started", async () => {
+    const installed: RemoteProvider[] = ["codex"];
+    const s = await setup(async () => [...installed]);
+    const offered = async () =>
+      (await s.call("environment.describe", {
+        supportedProviders: ["codex", "claude", "cursor"],
+      })).value.result.providers;
+    expect(await offered()).toEqual(["codex"]);
+    installed.push("claude");
+    expect(await offered()).toEqual(["codex", "claude"]);
+  });
+
   it("advertises newer providers only to desktops that request them", async () => {
     const s = await setup(["codex", "cursor"]);
     expect((await s.call("environment.describe")).value.result.providers)

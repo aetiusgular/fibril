@@ -355,8 +355,13 @@ function handleLine(session: LiveText, line: string): void {
   }
   if (type === "result") {
     const result = turnStatusFromResult(rec);
-    if (result.status === "failed") {
-      session.turnFailed?.(new Error(result.error ?? "Claude turn failed"));
+    if (result.status === "failed" || rec.is_error === true) {
+      // Claude Code puts why a request failed where the answer goes, and calls
+      // the turn a success: "Not logged in" must not become a title or a
+      // commit message.
+      session.turnFailed?.(
+        new Error(result.error ?? (session.output.trim() || "Claude turn failed")),
+      );
     } else {
       session.turnDone?.();
     }

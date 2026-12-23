@@ -27,7 +27,10 @@ import {
   canDispatchQueuedHead,
   dequeueQueuedMessage,
 } from "../src/features/sessions/model/messageQueue";
-import { lastTurnError } from "../src/features/sessions/model/sessionDone";
+import {
+  failedMessage,
+  lastTurnError,
+} from "../src/features/sessions/model/sessionDone";
 import { namedWorktreeBranch } from "../src/features/source-control/model/worktrees";
 import {
   isRemoteProvider,
@@ -54,6 +57,8 @@ import {
   harnessToolAccess,
   sanitizeToolAccess,
 } from "../src/features/tool-access/model/toolAccess";
+import { conversationRecap } from "../src/features/conversation-export/model/exportMarkdown";
+import { truncateBeforeLastUserTurn } from "../src/features/sessions/model/editLastTurn";
 import { withPreambleBlock } from "../src/features/session-preamble/model/preamble";
 
 // Streamed output is written in batches. Anything a user may need to act on
@@ -220,7 +225,12 @@ export function parseCommand(input: unknown): HostCommand {
       v.text.includes("\0") ||
       (!v.text.trim() &&
         attachments.length === 0 &&
-        !(v.type === "send" && (v.draftBlockId !== undefined || v.queuedMessageId !== undefined)))
+        !(
+          v.type === "send" &&
+          (v.draftBlockId !== undefined ||
+            v.queuedMessageId !== undefined ||
+            v.retryBlockId !== undefined)
+        ))
     )
       throw new Error("Invalid prompt");
     if (
@@ -255,6 +265,9 @@ export function parseCommand(input: unknown): HostCommand {
         : {}),
       ...(v.queuedMessageId !== undefined
         ? { queuedMessageId: text(v.queuedMessageId, "message ID") }
+        : {}),
+      ...(v.retryBlockId !== undefined
+        ? { retryBlockId: text(v.retryBlockId, "message ID") }
         : {}),
     };
   }
@@ -756,14 +769,28 @@ export class HostEngine {
             command.type === "send" && command.queuedMessageId
               ? queued(value.session, command.queuedMessageId)
               : undefined;
+          const { blocks } = value.session;
+          const again =
+            command.type === "send" && command.retryBlockId
+              ? failedMessage(blocks)
+              : undefined;
+          if (
+            command.type === "send" &&
+            command.retryBlockId &&
+            again?.id !== command.retryBlockId
+          )
+            throw new Error(
+              "This message cannot be sent again: the agent had begun on it",
+            );
           const prompt =
             command.type === "compact"
               ? "/compact"
-              : (waiting?.text ?? command.text);
+              : (waiting?.text ?? again?.text ?? command.text);
+          const planned = waiting ?? again;
           const intent =
             command.type === "send"
-              ? waiting
-                ? waiting.intent === "plan"
+              ? planned
+                ? planned.intent === "plan"
                   ? "plan"
                   : undefined
                 : command.intent
@@ -800,19 +827,25 @@ export class HostEngine {
           const attachments =
             command.type === "send"
               ? (waiting?.attachments ??
+                again?.attachments ??
                 draft?.attachments ??
                 resolveAttachments(this.store, command.attachments ?? []))
               : [];
           const runId = randomUUID();
+          const earlier = again
+            ? blocks.slice(0, blocks.indexOf(again))
+            : blocks;
           const firstTurn =
-            command.type === "send" &&
-            !value.session.blocks.some((block) => !block.draft);
+            command.type === "send" && !earlier.some((block) => !block.draft);
           const placeholderTitle =
             value.session.title === "New remote session" ||
             canReplaceSessionTitle(
               value.session.title,
               value.session.harness,
-              HARNESS_LABEL[value.session.harness],
+              // The failed first try has named the chat after its message.
+              again
+                ? titleFromPrompt(prompt, value.session.harness, attachments)
+                : HARNESS_LABEL[value.session.harness],
             );
           const model = resolveModel(
             value.session.harness,
@@ -839,7 +872,7 @@ export class HostEngine {
                     )
                   : value.session.title,
               blocks: [
-                ...value.session.blocks
+                ...earlier
                   .filter((block) => !block.draft)
                   .map((block) =>
                     block === plan
@@ -858,6 +891,7 @@ export class HostEngine {
                   role: "user",
                   text: prompt,
                   ...(attachments.length ? { attachments } : {}),
+                  ...(intent === "plan" ? { intent } : {}),
                   startedAt: Date.now(),
                   turnModel: {
                     harness: value.session.harness,
@@ -1168,6 +1202,12 @@ export class HostEngine {
                       )
                     : given,
                 attachments: attachments && withPictures(attachments),
+                // Asked for only when the agent has lost the conversation.
+                recap: () =>
+                  conversationRecap({
+                    harness: session.harness,
+                    blocks: truncateBeforeLastUserTurn(session.blocks),
+                  }),
               });
             }
           }

@@ -40,6 +40,8 @@ import {
   claudeSkillDenyRules,
   claudeToolDenyRules,
   extractAskUserQuestionTitle,
+  failedRequestText,
+  isLostConversation,
   extractExitPlanModePlan,
   initMcpServers,
   inputJsonDeltaFromEvent,
@@ -94,6 +96,7 @@ import { noteReportedMcpServers } from "../../../../features/session-tools/model
 import { keepToolResultImages } from "../../../../features/tool-images/data/toolImageStore";
 import type { ToolResultImage } from "../../../../features/tool-images/model/toolImages";
 import { isAgentToolName } from "../../core/preview";
+import { beginAnew } from "../../core/recap";
 import { joinStreamText, snapshotRemainder } from "../../core/streamText";
 import {
   questionPromptTitle,
@@ -272,6 +275,10 @@ type Live = {
   initDone: (() => void) | null;
   initialized: boolean;
   emittedAssistant: string;
+  /** A failed request in Claude Code's words, until the turn ends or goes on. */
+  failedRequest?: string;
+  /** Claude Code no longer has the conversation this process was to resume. */
+  lost?: boolean;
   emittedReasoning: string;
   pendingAssistantBoundary: boolean;
   manualCompaction: boolean;
@@ -369,12 +376,29 @@ export function setClaudeBinaryResolver(
   resolveClaudeBinaryImpl = fn;
 }
 
+/** Claude Code has deleted the conversation a chat was to go on with. */
+class LostConversation extends Error {
+  constructor() {
+    super("Claude Code no longer has this conversation.");
+  }
+}
+
 export async function sendClaudeTurn(input: SendTurnInput): Promise<void> {
   let live: Live;
   try {
-    live = await ensureLive(input);
+    live = await ensureLive(input).catch(async (error: unknown) => {
+      if (
+        !(error instanceof LostConversation) ||
+        cancelledThreads.has(input.sessionId)
+      )
+        throw error;
+      await forgetClaudeSession(input.sessionId);
+      input = beginAnew(input, "Claude Code");
+      return ensureLive(input);
+    });
   } catch (error) {
-    cancelledThreads.delete(input.sessionId);
+    // Stopped by the person before it was known to be gone: nothing to say.
+    if (cancelledThreads.delete(input.sessionId) && error instanceof LostConversation) return;
     throw error;
   }
   if (cancelledThreads.delete(input.sessionId)) return;
@@ -915,7 +939,9 @@ async function ensureLive(
       if (!current?.muteUpdates) {
         (current?.onEvent ?? input.onEvent)({ type: "session.ended", code });
       }
-      current?.turnFailed?.(new Error("Claude Code exited"));
+      current?.turnFailed?.(
+        new Error(current.failedRequest || "Claude Code exited"),
+      );
       current?.initDone?.();
       if (current) {
         current.turnDone = null;
@@ -948,6 +974,7 @@ async function ensureLive(
       buildControlRequest(nextControlId(live), { subtype: "initialize" }),
     );
     await waitForInit(live, initTimeoutMs);
+    if (live.lost) throw new LostConversation();
     live.onEvent({
       type: "session.providerBound",
       providerSessionId: live.claudeSessionId,
@@ -955,10 +982,17 @@ async function ensureLive(
     live.onEvent({ type: "session.started" });
     return live;
   } catch (error) {
+    // A program that ends at once says why on its way out, and what it said
+    // can still be on its way here when the write to it fails.
+    if (canResume && !live.lost) await pause(150);
+    const cancelled = cancelledThreads.has(input.sessionId);
     await stopClaudeSession(input.sessionId);
-    throw error;
+    if (cancelled) cancelledThreads.add(input.sessionId);
+    throw live.lost ? new LostConversation() : error;
   }
 }
+
+const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
 async function runTurn(live: Live, input: SendTurnInput): Promise<void> {
   const effort = input.modelSettings?.effort;
@@ -986,6 +1020,7 @@ async function runTurn(live: Live, input: SendTurnInput): Promise<void> {
   live.taskNotes = [];
   live.turnResultSeen = false;
   live.turnUuids = new Set([uuid]);
+  live.failedRequest = undefined;
   if (!live.manualCompaction)
     noteHarnessTurnUserMessages(input.sessionId, live.turnUuids);
   // An idle still to come from a stopped turn must not count for this one.
@@ -1169,6 +1204,7 @@ function handleLine(sessionId: string, live: Live, line: string): void {
 
 function handleStreamEvent(live: Live, rec: Record<string, unknown>): void {
   const subagent = isSubagentMessage(rec);
+  if (!subagent) showFailedRequest(live);
   const delta = streamDeltaFromEvent(rec);
   if (delta) {
     if (subagent) return;
@@ -1251,6 +1287,13 @@ function handleAssistant(live: Live, rec: Record<string, unknown>): void {
     return;
   }
 
+  showFailedRequest(live);
+  const failed = failedRequestText(rec);
+  if (failed) {
+    live.failedRequest = failed;
+    return;
+  }
+
   const used = contextUsedFromAssistant(rec);
   if (used !== undefined) live.onEvent({ type: "context", used });
 
@@ -1322,6 +1365,16 @@ function handleAssistant(live: Live, rec: Record<string, unknown>): void {
   live.pendingAssistantBoundary = !!(snapshot || live.emittedAssistant);
   live.emittedAssistant = "";
   live.emittedReasoning = "";
+}
+
+/** The turn went on after a failed request: its words are a message like any other. */
+function showFailedRequest(live: Live): void {
+  const text = live.failedRequest;
+  if (!text) return;
+  live.failedRequest = undefined;
+  closePendingAssistantMessage(live);
+  live.onEvent({ type: "message.delta", text });
+  live.pendingAssistantBoundary = true;
 }
 
 function closePendingAssistantMessage(live: Live): void {
@@ -1409,6 +1462,13 @@ function settleInlineAgentTask(live: Live, toolUseId: string): void {
 
 function handleResult(live: Live, rec: Record<string, unknown>): void {
   if (isSubagentMessage(rec)) return;
+  if (!live.initialized && !live.fresh && isLostConversation(rec)) {
+    live.lost = true;
+    // The chat begins anew; this process's end is not the chat's.
+    live.muteUpdates = true;
+    live.initDone?.();
+    return;
+  }
   if (isReplayedTaskNotificationResult(rec)) {
     // A limit reported for the replay must not carry over to the real turn.
     live.usageLimit = null;
@@ -1430,12 +1490,15 @@ function handleResult(live: Live, rec: Record<string, unknown>): void {
   if (metrics) live.onEvent({ type: "turn.metrics", ...metrics });
 
   const result = turnStatusFromResult(rec);
-  if (result.status === "failed" && result.error && !live.cancelled) {
-    live.onEvent({ type: "session.error", message: result.error });
-  }
   // A refused window can still fall back to another model, so only a turn
   // that ended in error was stopped by it.
   const turnErrored = rec.is_error === true || result.status === "failed";
+  const failure = (turnErrored && live.failedRequest) || result.error;
+  if (turnErrored) live.failedRequest = undefined;
+  else showFailedRequest(live);
+  if (failure && !live.cancelled) {
+    live.onEvent({ type: "session.error", message: failure });
+  }
   const usageLimit = live.usageLimit ?? (isUsageLimitResult(rec) ? {} : null);
   live.usageLimit = null;
   if (usageLimit && turnErrored && !live.cancelled) {

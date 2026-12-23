@@ -144,7 +144,7 @@ const waitFor = async (predicate: () => boolean, label: string) => {
 
 function turn(
   events: HarnessEvent[],
-  options: { runtimeMode?: RuntimeMode; onAccepted?: () => void } = {},
+  options: { runtimeMode?: RuntimeMode; onAccepted?: () => void; recap?: () => string } = {},
 ) {
   return sendOpenCodeTurn({
     sessionId: "opencode-live",
@@ -154,6 +154,7 @@ function turn(
     text: "delegate the investigation",
     attachments: [],
     onAccepted: options.onAccepted,
+    recap: options.recap,
     onEvent: (event) => events.push(event),
   });
 }
@@ -422,6 +423,28 @@ describe("OpenCode 2.x resumed session folders", () => {
     await expect(turn([])).rejects.toThrow("did not move the forked session");
     expect(paths()).toContain("DELETE /api/session/session_fork");
     expect(paths().some((path) => path.endsWith("/prompt"))).toBe(false);
+  });
+
+  it("tells a session it had to begin anew what was said before", async () => {
+    bindOpenCodeSession("opencode-live", "session_gone", "/repo");
+    const usual = harnessHttp.getMockImplementation()!;
+    harnessHttp.mockImplementation(async (input) =>
+      new URL(input.url).pathname === "/api/session/session_gone"
+        ? { status: 404, body: JSON.stringify({ _tag: "NotFoundError", message: "Session not found" }) }
+        : usual(input),
+    );
+    const events: HarnessEvent[] = [];
+    const done = turn(events, { recap: () => "You: name two fruits. OpenCode: plum and fig." });
+    await waitFor(() => paths().some((path) => path.endsWith("/prompt")), "prompt");
+    const prompt = harnessHttp.mock.calls.find(([input]) => new URL(input.url).pathname.endsWith("/prompt"))![0];
+    expect(prompt.body).toContain("plum and fig");
+    onSseEvent?.({ type: "session.execution.succeeded", data: { sessionID: "session_1" } });
+    await done;
+    expect(events).toContainEqual({
+      type: "status",
+      text: "OpenCode no longer has this conversation, so it goes on from what is written here.",
+    });
+    harnessHttp.mockImplementation(usual);
   });
 
   it("starts a new session when the other folder's session has no history", async () => {

@@ -31,6 +31,8 @@ export type ShellContextValue = {
   openSaved: (id: string) => void;
   /** Shows the output of a command an agent runs in the terminal dock. */
   showCommand: (sessionId: string, blockId: string, command: string) => void;
+  /** Opens a terminal in a folder of another machine and runs a program's sign-in there. */
+  signInThere: (cwd: string, command: string) => void;
   /** Another terminal beside this one, in the same tab. */
   splitTerminal: (paneId: string) => void;
   stop: (sessionId: string) => void;

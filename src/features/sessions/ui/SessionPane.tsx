@@ -336,6 +336,8 @@ type Props = SessionPaneProps & {
   /** An opened host conversation whose transcript has not arrived yet. */
   remoteSessionLoading?: boolean;
   remoteSessionStarted?: boolean;
+  /** Sends a message on another machine again that only got an error. */
+  onSendAgain?: () => void;
   /** A word on the machine this chat runs on, right above the message box. */
   aboveComposer?: ReactNode;
   allowedModelHarnesses?: readonly HarnessId[];
@@ -367,6 +369,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
   remoteFeatures,
   remoteSessionLoading = false,
   remoteSessionStarted = false,
+  onSendAgain,
   aboveComposer,
   allowedModelHarnesses,
   session,
@@ -1308,6 +1311,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
                     daySeparators={!!agent}
                     hideTurnMetrics={!!agent}
                     harness={session.harness}
+                    providerAccountId={session.providerAccountId}
                     model={session.model}
                     modelSettings={session.modelSettings}
                     pendingQuestion={!!session.pendingQuestion}
@@ -1386,7 +1390,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
                     onRetryLastTurn={
                       editLastTurnSupported && !monoTranscript.viewingOlderPage
                         ? retryLastTurn.retry
-                        : undefined
+                        : onSendAgain
                     }
                     latestTurnAccessory={
                       reviewHidden || agent ? undefined : (

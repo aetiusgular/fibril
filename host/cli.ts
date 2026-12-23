@@ -253,22 +253,25 @@ Connect another computer using an SSH forward to the loopback port.`);
   try {
     configureChildBackend(backend);
     const release = await acquireHarnessBridge();
-    const available: RemoteProvider[] = [];
-    for (const provider of REMOTE_PROVIDERS) {
-      try {
-        await backend.resolve(provider);
-        available.push(provider);
-      } catch {
-        /* report via descriptor */
-      }
-    }
+    // The host runs for months: a program installed meanwhile is offered too.
+    const installed = async (): Promise<RemoteProvider[]> => {
+      const found = await Promise.all(
+        REMOTE_PROVIDERS.map((provider) =>
+          backend.resolve(provider).then(
+            () => [provider],
+            () => [],
+          ),
+        ),
+      );
+      return found.flat();
+    };
     const engine = new HostEngine(store, hostProviders);
     const secret = randomBytes(32).toString("base64url");
     let stopping = false;
     let stop: () => Promise<void>;
     // A separate local administrative credential cannot be used as a paired
     // client credential, and is never sent to the desktop.
-    const server = createHostServer(engine, available, (request, response) => {
+    const server = createHostServer(engine, installed, (request, response) => {
       if (
         request.method !== "POST" ||
         request.headers.origin ||
@@ -326,6 +329,7 @@ Connect another computer using an SSH forward to the loopback port.`);
     console.log(
       `Fibril Host ${store.environmentId} listening on 127.0.0.1:${port}`,
     );
+    const available = await installed();
     console.log(
       `Providers: ${available.join(", ") || "none found; install and authenticate a supported provider on this host"}`,
     );

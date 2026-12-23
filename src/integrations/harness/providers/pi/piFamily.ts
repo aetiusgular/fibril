@@ -25,6 +25,7 @@ import {
 import type { PiFlavor } from "./piFlavor";
 import { PiRpc } from "./piClient";
 import { piSubagentEvents } from "./piSubagents";
+import { beginAnew } from "../../core/recap";
 import { exitReason } from "./piText";
 import {
   addPiTurnUsage,
@@ -117,6 +118,8 @@ type Live = {
   toolsByIndex: Map<number, InFlightTool>;
   toolsById: Map<string, InFlightTool>;
   cancelled: boolean;
+  /** The saved session did not start; the next message tells the new one what was said. */
+  begunAnew?: boolean;
   muteUpdates: boolean;
   compacting: boolean;
   retrying: boolean;
@@ -243,6 +246,10 @@ export async function sendTurn(
     throw error;
   }
   if (cancelledThreads.delete(input.sessionId)) return;
+  if (live.begunAnew) {
+    live.begunAnew = false;
+    input = beginAnew(input, flavor.label);
+  }
 
   live.onEvent = input.onEvent;
   live.turns = live.turns
@@ -499,10 +506,20 @@ async function ensureLive(
       canResume ? resume?.sessionId : undefined,
     );
   } catch (error) {
-    if (!canResume) throw error;
+    // A start that took too long says nothing about the conversation.
+    if (!canResume || !resume || /\btimed out\b/.test(String(error))) throw error;
     resumeByThread.delete(input.sessionId);
     await stopSession(flavor, input.sessionId);
-    return startLive(flavor, input, undefined);
+    try {
+      const live = await startLive(flavor, input, undefined);
+      live.begunAnew = true;
+      return live;
+    } catch (again) {
+      // Nothing starts, such as with a model that is not there: the
+      // conversation was not the reason, so the chat keeps it.
+      resumeByThread.set(input.sessionId, resume);
+      throw again;
+    }
   }
 }
 

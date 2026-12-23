@@ -177,23 +177,23 @@ export function applyHarnessEvent(
       return { ...session, backgroundTasks: event.tasks };
     case "plan":
       return upsertPlan(session, event);
-    case "session.error":
-      return appendBlock(
-        failStreaming({
-          ...session,
-          usageLimit: session.usageLimit ?? usageLimitFromError(event.message),
-          // Do not drain remaining messages into the same failed connection.
-          queueStatus: session.queuedMessages?.length
-            ? "paused"
-            : session.queueStatus,
-        }),
-        {
-          id: crypto.randomUUID(),
-          role: "system",
-          text: event.message,
-          notice: "error",
-        },
-      );
+    case "session.error": {
+      const stopped = failStreaming({
+        ...session,
+        usageLimit: session.usageLimit ?? usageLimitFromError(event.message),
+        // Do not drain remaining messages into the same failed connection.
+        queueStatus: session.queuedMessages?.length
+          ? "paused"
+          : session.queueStatus,
+      });
+      if (failureShown(session, event.message)) return stopped;
+      return appendBlock(stopped, {
+        id: crypto.randomUUID(),
+        role: "system",
+        text: event.message,
+        notice: "error",
+      });
+    }
     case "session.providerBound":
       return { ...session, providerSessionId: event.providerSessionId };
     case "turn.started": {
@@ -482,6 +482,25 @@ function preserveTaskListLabels(
       ? { ...item, text: previous.text }
       : item;
   });
+}
+
+/** What the adapters say of a program that has ended, whatever ended it. */
+const PROGRAM_GONE = /^[\w -]{1,40} (?:exited|is not running)$/;
+
+/**
+ * Whether this turn already shows the failure, or why the program ended. A
+ * program can report one failure twice (Codex: an error, then a failed turn),
+ * and the reason it gives comes before the news that it is gone.
+ */
+function failureShown(session: Session, message: string): boolean {
+  const waiting = new Set(session.queuedMessages?.map((one) => one.blockId));
+  for (let index = session.blocks.length - 1; index >= 0; index -= 1) {
+    const block = session.blocks[index];
+    if (block.role === "user" && !waiting.has(block.id)) return false;
+    if (block.notice !== "error") continue;
+    if (block.text === message || PROGRAM_GONE.test(message)) return true;
+  }
+  return false;
 }
 
 function lastMatchingBlock(

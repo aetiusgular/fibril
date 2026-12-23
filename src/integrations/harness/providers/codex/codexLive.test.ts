@@ -414,6 +414,59 @@ describe("codex live turn sequence", () => {
     expect(parse().some((m) => m.method === "thread/start")).toBe(false);
   });
 
+  it("tells a thread it had to begin anew what was said before", async () => {
+    bindCodexSession("codex-live", "thr_gone", "/repo");
+    const events: HarnessEvent[] = [];
+    const turn = sendCodexTurn({
+      sessionId: "codex-live",
+      cwd: "/repo",
+      model: "codex:gpt-5.4",
+      runtimeMode: "supervised",
+      text: "And a third?",
+      recap: () => "You: name two fruits. Codex: plum and fig.",
+      onEvent: (event) => events.push(event),
+    });
+    const sentAs = async (method: string) => {
+      await waitFor(() => parse().some((m) => m.method === method), method);
+      return parse().find((m) => m.method === method)!;
+    };
+    reply((await sentAs("initialize")).id as number, {});
+    onLine!(
+      JSON.stringify({
+        id: (await sentAs("thread/resume")).id,
+        error: { code: -32600, message: "no rollout found for thread id thr_gone" },
+      }),
+    );
+    reply((await sentAs("thread/start")).id as number, { thread: { id: "thr_1" } });
+    const start = await sentAs("turn/start");
+    expect(JSON.stringify(start.params)).toContain("plum and fig");
+    expect(JSON.stringify(start.params)).toContain("And a third?");
+    reply(start.id as number, { turn: { id: "turn_1", status: "inProgress" } });
+    notify("turn/started", { turn: { id: "turn_1", status: "inProgress" } });
+    notify("turn/completed", { turn: { id: "turn_1", status: "completed" } });
+    await turn;
+    expect(events).toContainEqual({
+      type: "status",
+      text: "Codex no longer has this conversation, so it goes on from what is written here.",
+    });
+    // Told once: the new thread has it from here on.
+    sent.length = 0;
+    const next = sendCodexTurn({
+      sessionId: "codex-live",
+      cwd: "/repo",
+      model: "codex:gpt-5.4",
+      runtimeMode: "supervised",
+      text: "Thanks",
+      recap: () => "You: name two fruits. Codex: plum and fig.",
+      onEvent: () => undefined,
+    });
+    const second = await sentAs("turn/start");
+    expect(JSON.stringify(second.params)).not.toContain("plum and fig");
+    reply(second.id as number, { turn: { id: "turn_2", status: "inProgress" } });
+    notify("turn/completed", { turn: { id: "turn_2", status: "completed" } });
+    await next;
+  });
+
   it("does not reopen a parked ephemeral helper just to rewind or compact it", async () => {
     const input = {
       sessionId: "codex-live",

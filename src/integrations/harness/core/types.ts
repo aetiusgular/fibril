@@ -362,6 +362,8 @@ export type HarnessSessionInput = {
 export type SendTurnInput = HarnessSessionInput & {
   text: string;
   attachments?: Attachment[];
+  /** What was said before this message, for a program that lost the conversation. */
+  recap?: () => string;
   /** Called once the provider has accepted the user turn. */
   onAccepted?: () => void;
 };

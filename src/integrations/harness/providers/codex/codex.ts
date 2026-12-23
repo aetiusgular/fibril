@@ -59,6 +59,7 @@ import {
   codexElicitationSignIn,
   codexMcpConfirmation,
 } from "./codexElicitation";
+import { beginAnew } from "../../core/recap";
 import { snapshotRemainder } from "../../core/streamText";
 import { ruleDecision, toolRules, type ToolRules } from "../../core/toolRules";
 import { CODEX_COMMAND_TOOL } from "../../../../features/tool-access/model/toolAccess";
@@ -192,6 +193,8 @@ type Live = {
   visibleQuestionId: number | null;
   nextApprovalUiId: number;
   cancelled: boolean;
+  /** The saved thread was gone; the next message tells the new one what was said. */
+  begunAnew: boolean;
   muteUpdates: boolean;
   activeTurnId: string | null;
   /** The turn whose `turn.started` went out, so it goes once. */
@@ -272,6 +275,10 @@ export async function sendCodexTurn(input: SendTurnInput): Promise<void> {
     throw error;
   }
   if (cancelledThreads.delete(input.sessionId)) return;
+  if (live.begunAnew) {
+    live.begunAnew = false;
+    input = beginAnew(input, "Codex");
+  }
 
   live.onEvent = input.onEvent;
   live.toolRules = toolRules(input.toolAccess);
@@ -960,6 +967,7 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
       }
     };
 
+    let begunAnew = false;
     if (canResume && resume) {
       try {
         const params = buildThreadStartParams({
@@ -985,6 +993,7 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
           );
         if (!isRecoverableThreadResumeError(error)) throw error;
         threadId = undefined;
+        begunAnew = true;
       }
     }
 
@@ -1037,6 +1046,7 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
       visibleQuestionId: null,
       nextApprovalUiId: 1,
       cancelled: false,
+      begunAnew,
       muteUpdates: didResume,
       activeTurnId: null,
       startedTurnId: null,

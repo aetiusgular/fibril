@@ -121,6 +121,31 @@ export function conversationToMarkdown(
   return `${out.join("\n").replace(/\n{3,}/g, "\n\n").trimEnd()}\n`;
 }
 
+/** Enough to go on from, and small enough for a model on your own machine. */
+const RECAP_LIMIT = 40_000;
+const YOUR_TURN = "---\n\n## You";
+
+/**
+ * What was said in a chat, for a program that no longer has the conversation.
+ * When it is long, the newest part, from the start of one of your messages.
+ */
+export function conversationRecap(
+  chat: Pick<ExportableSession, "harness" | "blocks">,
+  limit = RECAP_LIMIT,
+): string {
+  const text = conversationToMarkdown(
+    { ...chat, title: "", model: "", cwd: "" },
+    { maxToolDetail: 300 },
+  );
+  const start = text.indexOf(YOUR_TURN);
+  if (start < 0) return "";
+  const said = text.slice(start).trimEnd();
+  if (said.length <= limit) return said;
+  const newest = said.slice(-limit);
+  const at = newest.indexOf(YOUR_TURN);
+  return `(Earlier messages are left out.)\n\n${at < 0 ? newest : newest.slice(at)}`;
+}
+
 function workSection(blocks: Block[], maxDetail: number): string[] {
   const steps = blocks.filter((block) => block.role !== "system" || block.text.trim());
   if (steps.length === 0) return [];

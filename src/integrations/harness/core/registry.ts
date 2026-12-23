@@ -1,3 +1,4 @@
+import { isHarnessAuthError } from "./authSupport";
 import { withoutFenceFor } from "./noteFence";
 import type {
   Block,
@@ -460,11 +461,15 @@ export function sendHarnessTurn(input: SendTurnInput & { harness: HarnessId }) {
     // send settles (Claude's finishActiveTurn, Codex's turn/completed, any
     // other adapter's return).
     let status: "completed" | "interrupted" | "failed" = "completed";
+    let signedOut = false;
     try {
       await adapter.sendTurn({
         ...input,
         onEvent: (event) => {
-          if (event.type === "session.error") status = "failed";
+          if (event.type === "session.error") {
+            status = "failed";
+            signedOut ||= isHarnessAuthError(event.message);
+          }
           input.onEvent(event);
         },
         onAccepted: () => {
@@ -474,6 +479,7 @@ export function sendHarnessTurn(input: SendTurnInput & { harness: HarnessId }) {
       });
     } catch (error) {
       status = "failed";
+      signedOut ||= isHarnessAuthError(error instanceof Error ? error.message : String(error));
       throw error;
     } finally {
       activeTurnSessions.delete(input.sessionId);
@@ -484,7 +490,10 @@ export function sendHarnessTurn(input: SendTurnInput & { harness: HarnessId }) {
         await markPlanTurn(input.sessionId, false);
         await invoke("control_turn_finished", { sessionId: input.sessionId });
       }
-      scheduleIdlePark(input.harness, input.sessionId);
+      // A program reads its sign-in when it starts. Kept warm, it would go on
+      // refusing after the person signed in.
+      if (signedOut) await stopHarnessSession(input.harness, input.sessionId);
+      else scheduleIdlePark(input.harness, input.sessionId);
     }
   });
 }

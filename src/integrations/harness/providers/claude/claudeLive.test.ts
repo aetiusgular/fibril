@@ -1650,6 +1650,62 @@ describe("claude subagents", () => {
     expect(settled).toBe(true);
   });
 
+  /** What Claude Code itself puts in place of an answer when a request fails. */
+  const failedRequest = (error: string, text: string) =>
+    emit({
+      type: "assistant",
+      session_id: "sess_1",
+      error,
+      message: { model: "<synthetic>", content: [{ type: "text", text }] },
+    });
+  const saidIn = (events: HarnessEvent[]) =>
+    events.flatMap((event) => (event.type === "message.delta" ? [event.text] : []));
+
+  it("shows a missing sign-in as an error, not as an answer of Claude's", async () => {
+    const { events, turn } = await startTurn("s1");
+    failedRequest("authentication_failed", "Not logged in · Please run /login");
+    emit({
+      type: "result",
+      subtype: "success",
+      session_id: "sess_1",
+      is_error: true,
+      num_turns: 1,
+      terminal_reason: "api_error",
+      result: "Not logged in · Please run /login",
+    });
+    await turn;
+    expect(events.filter((event) => event.type === "session.error")).toEqual([
+      { type: "session.error", message: "Not logged in · Please run /login" },
+    ]);
+    expect(saidIn(events)).toEqual([]);
+  });
+
+  it("keeps the words of a failed request as they were when Claude goes on after it", async () => {
+    const { events, turn } = await startTurn("s1");
+    failedRequest("max_output_tokens", "API Error: the answer was cut off.");
+    emitFollowUpTurn("And here is the rest.");
+    await turn;
+    expect(saidIn(events)).toEqual(["API Error: the answer was cut off.", "And here is the rest."]);
+    expect(events.some((event) => event.type === "session.error")).toBe(false);
+  });
+
+  it("leaves a reached limit in the chat's words: the limit has its own card", async () => {
+    const { events, turn } = await startTurn("s1");
+    failedRequest("rate_limit", "You've hit your limit · resets 3am");
+    emit({
+      type: "result",
+      subtype: "success",
+      session_id: "sess_1",
+      is_error: true,
+      num_turns: 1,
+      result: "You've hit your limit · resets 3am",
+    });
+    await turn;
+    expect(saidIn(events)).toEqual(["You've hit your limit · resets 3am"]);
+    expect(events.some((event) => event.type === "usage.limited")).toBe(true);
+    expect(events.some((event) => event.type === "session.error")).toBe(false);
+  });
+
   it("drops a usage limit reported for a replayed background task", async () => {
     const { events, turn } = await startTurn("s1");
 
@@ -2733,5 +2789,60 @@ describe("servers Claude Code reports at turn start", () => {
     ]);
     emit({ type: "result", subtype: "success", session_id: "sess_1" });
     await turn;
+  });
+});
+
+describe("a conversation Claude Code no longer has", () => {
+  const initialized = async (count: number) => {
+    await waitFor(() => parse().filter((m) => (m.request as { subtype?: string } | undefined)?.subtype === "initialize").length === count, "initialize");
+    emit({ type: "system", subtype: "init", session_id: "sess_1" });
+    emit({ type: "control_response", response: { subtype: "success", request_id: "fibril_1" } });
+  };
+  const send = (events: HarnessEvent[]) =>
+    sendClaudeTurn({
+      sessionId: "s1", cwd: "/repo", model: "claude:claude-sonnet-5", modelSettings: {}, runtimeMode: "supervised",
+      text: "And a third?", attachments: [], recap: () => "You: name two fruits. Claude: plum and fig.",
+      onEvent: (event) => events.push(event),
+    });
+  const gone = () => {
+    emit({ type: "result", subtype: "error_during_execution", is_error: true, num_turns: 0, session_id: "old", errors: ["No conversation found with session ID: old"] });
+    onExit!(1);
+  };
+
+  it("begins anew with what was said, instead of failing for good", async () => {
+    bindClaudeSession("s1", "old", "/repo");
+    const events: HarnessEvent[] = [];
+    const turn = send(events);
+    await waitFor(() => spawned.length === 1 && !!onExit, "the first start");
+    expect(spawned[0]).toContain("--resume");
+    gone();
+    await waitFor(() => spawned.length === 2, "the second start");
+    expect(spawned[1]).not.toContain("--resume");
+    await initialized(2);
+    await waitFor(() => parse().some((m) => m.type === "user"), "user prompt");
+    const said = JSON.stringify(parse().find((m) => m.type === "user"));
+    expect(said).toContain("plum and fig");
+    expect(said).toContain("And a third?");
+    emitFollowUpTurn("Pear.");
+    await turn;
+    expect(events.filter((event) => event.type === "session.error" || event.type === "session.ended")).toEqual([]);
+    expect(events.filter((event) => event.type === "status").map((event) => event.type === "status" && event.text)).toEqual([
+      "Claude Code no longer has this conversation, so it goes on from what is written here.",
+    ]);
+    const bound = events.flatMap((event) => (event.type === "session.providerBound" ? [event.providerSessionId] : []));
+    expect(bound.length).toBeGreaterThan(0);
+    expect(bound).not.toContain("old");
+  });
+
+  it("says nothing when the person stopped the message meanwhile", async () => {
+    bindClaudeSession("s1", "old", "/repo");
+    const events: HarnessEvent[] = [];
+    const turn = send(events);
+    await waitFor(() => spawned.length === 1 && !!onExit, "the first start");
+    await cancelClaudeTurn("s1");
+    gone();
+    await turn;
+    expect(spawned).toHaveLength(1);
+    expect(events.filter((event) => event.type === "session.error" || event.type === "status")).toEqual([]);
   });
 });
