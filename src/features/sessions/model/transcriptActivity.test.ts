@@ -1008,6 +1008,13 @@ sed -n '330,430p' src/lib/harness/codexProtocol.test.ts"`,
     ).toBe("Read 2 files · Ran a command");
   });
 
+  it("says a file while the agent has not written yet which one, never the step's own id", () => {
+    const early = (id: string, kind: string, verb: string): Block => ({ id, role: "tool", text: verb, tool: { kind, title: verb, status: "pending" } });
+    expect(title([early("8fe033ac-49ad-4d18-8c3e-3bb15f84be6c", "read", "Read")], true)).toBe("Reading a file");
+    expect(title([early("8fe033ac-49ad-4d18-8c3e-3bb15f84be6c", "edit", "Edit")], true)).toBe("Editing a file");
+    expect(title([read("r1", "a.ts"), early("r2", "read", "Read")], true)).toBe("Reading 2 files");
+  });
+
   it("puts only the call in flight in the present tense", () => {
     expect(
       title([edit("e1", "a.ts"), edit("e2", "b.ts"), shell("c1")], true),
@@ -1464,9 +1471,11 @@ describe("the settled work trail", () => {
 
   it("labels a group that only reported status", () => {
     const statuses = [status("s1"), status("s2", "Working on it")];
-    expect(workSummaryLine(statuses)).toBe("Status update");
+    // By what it said last. A name for the kind of line would say nothing.
+    expect(workSummaryLine(statuses)).toBe("Working on it");
     const phases = buildActivityPhases(statuses);
-    expect(activityPhaseTitle(phases[0])).toBe("Status update");
+    expect(activityPhaseTitle(phases[0])).toBe("Working on it");
+    expect(workSummaryLine([status("s3", " ")])).toBe("Status update");
     expect(workKind(statuses)).toBe("note");
     // A thought among the statuses still reads as thinking, not a status line.
     expect(workSummaryLine([status("s1"), thought("r1")])).toBe("Thought");

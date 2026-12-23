@@ -6,7 +6,7 @@
 //! Downloads, cloud drives and other volumes, or inside another app's data.
 //! Nothing here looks inside one of those before the person opened it. Its
 //! parent lists it by name alone: no search for `.git`, no count of what is in
-//! it (research note CT).
+//! it.
 
 use serde::Serialize;
 use std::collections::VecDeque;

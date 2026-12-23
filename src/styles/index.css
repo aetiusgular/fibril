@@ -221,6 +221,31 @@ html.theme-light {
   --selection-emphasis-strength: 14%;
   --color-diff-add-fg: #047857;
   --color-diff-del-fg: #be123c;
+  /* Pale tones are for text on dark. Here the same names give darker ones. */
+  --color-red-50: oklch(39.6% 0.141 25.723);
+  --color-red-100: oklch(39.6% 0.141 25.723);
+  --color-red-200: oklch(44.4% 0.177 26.899);
+  --color-red-300: oklch(50.5% 0.213 27.518);
+  --color-red-400: oklch(54.5% 0.231 27.4);
+  --color-amber-200: oklch(47.3% 0.137 46.201);
+  --color-amber-300: oklch(50.5% 0.148 47.5);
+  --color-amber-400: oklch(52.5% 0.154 48.2);
+  --color-yellow-100: oklch(42.1% 0.095 57.708);
+  --color-yellow-200: oklch(47.6% 0.114 61.907);
+  --color-yellow-300: oklch(47.6% 0.114 61.907);
+  --color-emerald-200: oklch(43.2% 0.095 166.913);
+  --color-emerald-300: oklch(47% 0.108 166.2);
+  --color-emerald-400: oklch(50.8% 0.118 165.612);
+  --color-teal-300: oklch(43.7% 0.078 188.216);
+  --color-teal-400: oklch(48.5% 0.09 187);
+  --color-sky-200: oklch(44.3% 0.11 240.79);
+  --color-sky-300: oklch(47% 0.122 241.8);
+  --color-sky-400: oklch(50% 0.134 242.749);
+  --color-blue-400: oklch(48.8% 0.243 264.376);
+  --color-violet-400: oklch(49.1% 0.27 292.581);
+  --color-fuchsia-200: oklch(45.2% 0.211 324.591);
+  --color-fuchsia-300: oklch(48.5% 0.232 324.2);
+  --color-rose-400: oklch(51.4% 0.222 16.935);
   --syntax-keyword: #0000ff;
   --syntax-callable: #795e26;
   --syntax-string: #a31515;
@@ -1889,6 +1914,17 @@ html.is-resizing * {
   [data-access-picker-trigger] > span,
   [data-access-picker-trigger] > svg:last-child {
     display: none;
+  }
+}
+
+/* What the agent may do stays in view. Where its model runs gives way, unless
+   someone picked that for the chat. */
+@container composer-toolbar (width < 300px) {
+  .cs-composer [data-provider-badge]:not([data-picked]) {
+    display: none;
+  }
+  .cs-composer [data-provider-badge] > button {
+    max-width: 88px;
   }
 }
 

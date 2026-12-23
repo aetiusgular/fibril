@@ -8,17 +8,50 @@
  *
  * Fibril holds the first turn of each opened thread until every server it
  * heard about, and every gateway connector it launched, has finished
- * starting, up to a cap.
+ * starting, up to a cap. A thread is opened again after a few idle minutes,
+ * so a server that was not up at the cap is not waited for a second time,
+ * until it has come up once.
  */
 
 export const MCP_STARTUP_METHOD = "mcpServer/startupStatus/updated";
 export const MCP_STARTUP_CAP_MS = 20_000;
 export const MCP_STARTUP_STATUS_KEY = "codex-mcp-startup";
 export const MCP_STARTUP_WAITING = "Waiting for connectors to start…";
-export const MCP_STARTUP_TIMED_OUT =
-  "Connectors still starting: this turn may not see their tools.";
+export const mcpTimedOut = (names: string[]) =>
+  `${names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : (names[0] ?? "A connector")} did not start within ${MCP_STARTUP_CAP_MS / 1000} seconds. This answer may not have ${names.length > 1 ? "their" : "its"} tools, and later ones will not wait for ${names.length > 1 ? "them" : "it"}.`;
 
 const MAX_SERVERS = 200;
+const LATE_KEY = "fibril.lateConnectors";
+let late: Set<string> | undefined;
+
+function lateConnectors(): Set<string> {
+  if (late) return late;
+  late = new Set();
+  try {
+    const stored: unknown = JSON.parse(localStorage.getItem(LATE_KEY) ?? "[]");
+    if (Array.isArray(stored))
+      for (const name of stored) if (typeof name === "string") late.add(name);
+  } catch {
+    /* found out again */
+  }
+  return late;
+}
+
+function keepLate() {
+  try {
+    localStorage.setItem(
+      LATE_KEY,
+      JSON.stringify([...lateConnectors()].slice(-MAX_SERVERS)),
+    );
+  } catch {
+    /* found out again at the next start */
+  }
+}
+
+export function forgetLateConnectors() {
+  lateConnectors().clear();
+  keepLate();
+}
 
 export type McpStartup = {
   /** The thread whose servers count; reports for other threads are ignored. */
@@ -60,6 +93,7 @@ export function noteMcpStartup(
   }
   if (!byName.has(name) && byName.size >= MAX_SERVERS) return true;
   byName.set(name, status);
+  if (status === "ready" && lateConnectors().delete(name)) keepLate();
   state.wake?.();
   return true;
 }
@@ -113,7 +147,9 @@ export async function waitForMcpStartup(
 ): Promise<"ready" | "timeout" | "stopped"> {
   const start = Date.now();
   const left = () =>
-    mcpStillStarting(state, Date.now() - start < MCP_UNHEARD_GRACE_MS).length;
+    mcpStillStarting(state, Date.now() - start < MCP_UNHEARD_GRACE_MS).filter(
+      (name) => !lateConnectors().has(name),
+    ).length;
   if (left() === 0) return "ready";
   options.onWaiting?.();
   const deadline = start + (options.capMs ?? MCP_STARTUP_CAP_MS);
@@ -122,7 +158,12 @@ export async function waitForMcpStartup(
       if (options.stop?.()) return "stopped";
       if (left() === 0) return "ready";
       const remaining = deadline - Date.now();
-      if (remaining <= 0) return "timeout";
+      if (remaining <= 0) {
+        for (const name of mcpStillStarting(state, false))
+          lateConnectors().add(name);
+        keepLate();
+        return "timeout";
+      }
       await new Promise<void>((resolve) => {
         const timer = setTimeout(resolve, Math.min(remaining, 250));
         state.wake = () => {

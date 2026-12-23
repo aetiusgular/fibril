@@ -439,9 +439,9 @@ fn build(
     let toggle_session_sidebar = menu_item(
         app,
         "toggle_session_sidebar",
-        "Toggle Session Sidebar",
+        "Toggle Side Panel",
         "CmdOrCtrl+Shift+B",
-        "App: Toggle Session Sidebar",
+        "App: Toggle Side Panel",
         overrides,
     )?;
     let open_model_picker = menu_item(

@@ -841,6 +841,7 @@ export const CHAT_LAYOUT_HIDDEN_SETTINGS: ReadonlySet<string> = new Set([
   "inset-layout",
   "collapsed-project-rail",
   "tabs-across-projects",
+  "show-archived",
 ]);
 
 /** Individual settings first, then whole sections, so a row wins its own name. */
@@ -1450,7 +1451,7 @@ export const KEYBINDINGS: KeybindingRow[] = [
     : []),
   { command: "App: Toggle Sidebar", keys: `${MOD}B`, when: "Always" },
   {
-    command: "App: Toggle Session Sidebar",
+    command: "App: Toggle Side Panel",
     keys: `${MOD}${SHIFT}B`,
     when: "Always",
   },

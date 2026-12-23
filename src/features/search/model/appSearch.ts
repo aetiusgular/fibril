@@ -1,4 +1,5 @@
-import { fuzzyMatch } from "../../../shared/lib/fuzzy";
+import { fuzzyMatch, type FuzzyHit } from "../../../shared/lib/fuzzy";
+import { parseRemotePath } from "../../connections/model/remoteProjects";
 import { projectLabel } from "../../workspace/model/tabGroups";
 import { sameProjectPath, type RecentProject } from "../../projects/model/recents";
 import {
@@ -26,6 +27,7 @@ export type ConversationHit = {
   harness: HarnessId;
   title: string;
   updatedAt: number;
+  archived?: boolean;
   score: number;
   positions: number[];
 };
@@ -38,6 +40,7 @@ export type MessageHit = {
   harness: HarnessId;
   title: string;
   updatedAt: number;
+  archived?: boolean;
   blockId: string;
   role: string;
   preview: string;
@@ -155,6 +158,32 @@ export function snippetAround(
   return snippet;
 }
 
+/**
+ * For a sentence or a path. Each word that is asked for has to be in it, or be
+ * short for one of its words, and not just have its letters somewhere in it.
+ */
+function matchWords(query: string, title: string): FuzzyHit | null {
+  const lower = title.toLowerCase();
+  const positions = new Set<number>();
+  let score = query.length - title.length;
+  for (const token of query.toLowerCase().split(/\s+/)) {
+    const at = lower.indexOf(token);
+    const parts = at >= 0
+      ? [{ index: at, text: title.slice(at, at + token.length) }]
+      : [...title.matchAll(/[\p{L}\p{N}]+/gu)].filter(({ 0: word }) => word[0].toLowerCase() === token[0]).map(({ 0: text, index }) => ({ index, text }));
+    let best: FuzzyHit | null = null;
+    for (const { index, text } of parts) {
+      const hit = fuzzyMatch(token, text);
+      if (hit && (!best || hit.score > best.score))
+        best = { score: hit.score, positions: hit.positions.map((position) => position + index) };
+    }
+    if (!best) return null;
+    score += best.score;
+    best.positions.forEach((position) => positions.add(position));
+  }
+  return { score, positions: [...positions].sort((a, b) => a - b) };
+}
+
 export function searchConversationTitles(
   rows: Array<{
     id: string;
@@ -162,6 +191,7 @@ export function searchConversationTitles(
     harness: HarnessId;
     title: string;
     updatedAt: number;
+    archived?: boolean;
   }>,
   query: string,
 ): ConversationHit[] {
@@ -170,8 +200,8 @@ export function searchConversationTitles(
   const hits: ConversationHit[] = [];
   for (const row of rows) {
     const title = sessionDisplayTitle(row.title, row.harness);
-    const displayHit = fuzzyMatch(needle, title);
-    const rawHit = displayHit ? null : fuzzyMatch(needle, row.title);
+    const displayHit = matchWords(needle, title);
+    const rawHit = displayHit ? null : matchWords(needle, row.title);
     const match = displayHit ?? rawHit;
     if (!match) continue;
     hits.push({
@@ -182,6 +212,7 @@ export function searchConversationTitles(
       harness: row.harness,
       title,
       updatedAt: row.updatedAt,
+      ...(row.archived ? { archived: true } : {}),
       score: match.score + recencyBonus(row.updatedAt),
       positions: displayHit ? match.positions : [],
     });
@@ -237,7 +268,7 @@ export function searchRecentProjects(
   for (const recent of recents) {
     const name = projectLabel(recent.path);
     const nameHit = fuzzyMatch(needle, name);
-    const pathHit = nameHit ? null : fuzzyMatch(needle, recent.path);
+    const pathHit = nameHit ? null : matchWords(needle, parseRemotePath(recent.path)?.hostPath ?? recent.path);
     const match = nameHit ?? pathHit;
     if (!match) continue;
     hits.push({
@@ -295,6 +326,7 @@ export function hitsFromSessionSearch(
         harness,
         title,
         updatedAt: row.updatedAt,
+        ...(row.archived ? { archived: true } : {}),
         score: 10 + recencyBonus(row.updatedAt),
         positions: [],
       });
@@ -309,6 +341,7 @@ export function hitsFromSessionSearch(
       harness,
       title,
       updatedAt: row.updatedAt,
+      ...(row.archived ? { archived: true } : {}),
       blockId: row.blockId,
       role: row.role ?? "assistant",
       preview: row.preview,
@@ -327,6 +360,7 @@ export function conversationRowsFrom(
   harness: HarnessId;
   title: string;
   updatedAt: number;
+  archived?: boolean;
 }> {
   const rows = new Map<
     string,
@@ -336,6 +370,7 @@ export function conversationRowsFrom(
       harness: HarnessId;
       title: string;
       updatedAt: number;
+      archived?: boolean;
     }
   >();
   for (const row of history) {
@@ -345,6 +380,7 @@ export function conversationRowsFrom(
       harness: row.harness,
       title: row.title,
       updatedAt: row.updatedAt,
+      ...(row.archived ? { archived: true } : {}),
     });
   }
   for (const session of sessions) {
@@ -355,6 +391,7 @@ export function conversationRowsFrom(
       harness: session.harness,
       title: session.title,
       updatedAt: previous?.updatedAt ?? Date.now(),
+      ...(previous?.archived ? { archived: true } : {}),
     });
   }
   return [...rows.values()];

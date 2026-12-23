@@ -130,6 +130,22 @@ export async function recallChat(environmentId: string, sessionId: string): Prom
   }
 }
 
+/** The kept chats of a machine that have a text in them. */
+export async function keptChatsWith(environmentId: string, text: string): Promise<HostSession[]> {
+  const stored = JSON.stringify(text.toLowerCase()).slice(1, -1);
+  const found: HostSession[] = [];
+  try {
+    for (const key of (await store?.keys()) ?? []) {
+      if (!key.startsWith(`${environmentId}/`)) continue;
+      const entry = await store?.get(key);
+      if (entry?.text.toLowerCase().includes(stored)) found.push(JSON.parse(entry.text) as HostSession);
+    }
+  } catch {
+    /* what was found until now */
+  }
+  return found;
+}
+
 function drop(keys: string[]) {
   for (const key of keys) {
     clearTimeout(waiting.get(key)?.timer);

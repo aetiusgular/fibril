@@ -125,7 +125,7 @@ export function HarnessMenu({ harness, model, values, project, allowed, disabled
         {/* The same model can run in two harnesses, so a narrow box keeps the mark. */}
         <HarnessIcon harness={harness} className="size-3.5 shrink-0 @lg:hidden" />
         <span className="shrink-0 @max-lg:hidden">{HARNESS_TITLE[harness]}</span>
-        <span className="min-w-0 truncate font-medium text-cs-text">{name}</span>
+        <span data-model-name className="min-w-0 truncate font-medium text-cs-text">{name}</span>
         {effort ? <span className="shrink-0 @max-sm:hidden">{effort}</span> : null}
         <ShellIcon name="down" size={12} className="text-cs-faint" />
       </button>
@@ -190,8 +190,9 @@ export function HarnessMenu({ harness, model, values, project, allowed, disabled
                 {source.available(shown) && models.length === 0 ? <p className="px-2.5 py-2 text-[13px] text-cs-muted">{query ? "No model matches." : "Asking it for its models…"}</p> : null}
               </div>
               {effortSetting ? (
-                <div className="mt-1 flex min-h-9 shrink-0 flex-wrap items-center gap-0.5 border-t border-cs-line pl-2.5 pt-1">
-                  <span className="mr-auto text-[13px] text-cs-muted">Effort</span>
+                // Five levels do not fit beside the word, so they get the line below it.
+                <div className={`mt-1 flex min-h-9 shrink-0 flex-wrap items-center gap-0.5 border-t border-cs-line pt-1 ${effortSetting.options.length > 4 ? "pl-0.5" : "pl-2.5"}`}>
+                  <span className={`text-[13px] text-cs-muted ${effortSetting.options.length > 4 ? "basis-full pl-2 pt-1" : "mr-auto"}`}>Effort</span>
                   {effortSetting.options.map((option) => (
                     <button
                       key={option.value} type="button" aria-pressed={option.value === effortValue}

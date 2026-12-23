@@ -122,7 +122,12 @@ export function ProviderBadge({
   const { label, locality, title } = providerBadgeView(session);
 
   return (
-    <div ref={root} className="relative" data-provider-badge>
+    <div
+      ref={root}
+      className="relative"
+      data-provider-badge
+      data-picked={session.modelProvider ? "" : undefined}
+    >
       <button
         type="button"
         disabled={!onChange}

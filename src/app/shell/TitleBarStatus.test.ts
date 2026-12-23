@@ -119,7 +119,7 @@ it.each([true, false])(
     );
 
     const toggle = container.querySelector<HTMLButtonElement>(
-      'button[aria-label^="Toggle Session Sidebar"]',
+      'button[aria-label^="Toggle Side Panel"]',
     );
     expect(toggle).not.toBeNull();
     act(() => toggle?.click());

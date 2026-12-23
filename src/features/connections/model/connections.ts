@@ -217,6 +217,9 @@ export function knownRemoteMachine(
   return cachedMachines.find((entry) => entry.environmentId === environmentId);
 }
 
+/** All of them, from the last machine list read. */
+export const knownRemoteMachines = (): readonly RemoteMachine[] => cachedMachines;
+
 setMachineNames((environmentId) => knownRemoteMachine(environmentId)?.name);
 setMachineChatIsNew(({ id, cwd }) => {
   if (remoteSessionFor(id)) return false;

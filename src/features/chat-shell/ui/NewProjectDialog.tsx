@@ -125,6 +125,7 @@ export function NewProjectDialog({ given, onCreate, onClose, onAddMachine }: {
       setBusy(false);
     }
   };
+  const nameField = useRef<HTMLInputElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null;
@@ -168,7 +169,7 @@ export function NewProjectDialog({ given, onCreate, onClose, onAddMachine }: {
         <Label>Start from</Label>
         <div role="radiogroup" aria-label="Start from" className="overflow-hidden rounded-[10px] border border-cs-line">
           {STARTS.map(([id, icon, title, text]) => (
-            <button key={id} type="button" role="radio" aria-checked={start === id} disabled={busy} onClick={() => { setStart(id); setError(""); }} className={`flex h-[58px] w-full cursor-default items-center gap-3.5 border-b border-cs-line px-4 text-left outline-none last:border-0 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cs-local ${start === id ? "bg-cs-selected" : "hover:bg-cs-selected/40"}`}>
+            <button key={id} type="button" role="radio" aria-checked={start === id} disabled={busy} onClick={() => { setStart(id); setError(""); if (id === "empty") nameField.current?.focus(); }} className={`flex h-[58px] w-full cursor-default items-center gap-3.5 border-b border-cs-line px-4 text-left outline-none last:border-0 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cs-local ${start === id ? "bg-cs-selected" : "hover:bg-cs-selected/40"}`}>
               <ShellIcon name={icon} size={17} className={start === id ? "" : "text-cs-muted"} />
               <span className="flex-1"><span className="block text-sm font-medium leading-5">{title}</span><span className="block text-[13px] leading-[19px] text-cs-muted">{text}</span></span>
               {start === id ? <ShellIcon name="check" size={15} /> : null}
@@ -188,7 +189,7 @@ export function NewProjectDialog({ given, onCreate, onClose, onAddMachine }: {
           <button type="button" disabled={busy} onClick={() => void choose()} className="h-7 cursor-default rounded-md px-2 text-[13px] font-medium outline-none hover:bg-cs-selected focus-visible:ring-2 focus-visible:ring-cs-local">Choose</button>
         </div>
         <Label>Name</Label>
-        <input value={name} disabled={busy} onChange={(event) => { named.current = !!event.target.value; setName(event.target.value); }} aria-label="Name" autoCapitalize="off" maxLength={60} className="h-10 w-full rounded-lg border border-cs-line bg-cs-canvas px-3 text-sm outline-none focus:border-cs-local" />
+        <input ref={nameField} value={name} disabled={busy} onChange={(event) => { named.current = !!event.target.value; setName(event.target.value); }} aria-label="Name" autoCapitalize="off" maxLength={60} className="h-10 w-full rounded-lg border border-cs-line bg-cs-canvas px-3 text-sm outline-none focus:border-cs-local" />
         <div className="min-h-[52px] pt-4 text-[13px] leading-[19px] text-cs-muted">
           {error ? <p role="alert" className="cs-selectable break-words text-cs-wait">{error}</p>
             : busy && start === "github" ? <p role="status">Cloning{on ? ` on ${machineName(on)}` : ""}. A large repo takes a while.</p>

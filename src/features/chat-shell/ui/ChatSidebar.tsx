@@ -70,6 +70,8 @@ export type ChatSidebarProps = {
   onRenameChat: (id: string, title: string) => void;
   onPinChat: (id: string, pinned: boolean) => void;
   onArchiveChat: (id: string) => void;
+  /** Shows the chats that were archived. */
+  onArchived: () => void;
   onDeleteChat: (id: string) => void;
   onSettings: () => void;
   /** Takes the place above the foot where a line of news can go. */
@@ -325,12 +327,17 @@ function ChatSidebarView(props: ChatSidebarProps) {
       ) : null}
       {menu?.kind === "group" ? (
         <ExplorerMenu
-          anchor={menu.anchor} width={150}
-          items={(["date", "project", "state"] as const).map((id) => ({ kind: "item", id, label: GROUP_LABEL[id].replace("by", "By"), checked: by === id }))}
+          anchor={menu.anchor} width={170}
+          items={[
+            ...(["date", "project", "state"] as const).map((id) => ({ kind: "item" as const, id, label: GROUP_LABEL[id].replace("by", "By"), checked: by === id })),
+            { kind: "sep" },
+            { kind: "item", id: "archived", label: "Archived chats…" },
+          ]}
           ariaLabel="Group chats"
           onClose={() => setMenu(null)}
           onPick={(id) => {
             setMenu(null);
+            if (id === "archived") return props.onArchived();
             setBy(id as ChatGroupBy);
             try {
               localStorage.setItem(GROUP_KEY, id);

@@ -206,7 +206,7 @@ function AddMachine({ target, port, busy, known, progress, onTarget, onPort, onC
     <form aria-label="Add a machine" onSubmit={(event: FormEvent) => { event.preventDefault(); if (target.trim() && !busy) onConnect(); }} className="flex flex-col gap-3 rounded-[10px] border border-cs-line p-4">
       <div className="flex gap-3">
         <label className="flex min-w-0 flex-1 flex-col gap-1.5 text-[13px]">SSH address<input autoFocus required disabled={busy} value={target} onChange={(event) => onTarget(event.target.value)} placeholder="user@host, or a name from your SSH config" className={FIELD} /></label>
-        <label className="flex w-28 flex-col gap-1.5 text-[13px]">Port<input type="number" min={1} max={65535} disabled={busy} value={port} onChange={(event) => onPort(event.target.value)} placeholder="Usual one" className={FIELD} /></label>
+        <label className="flex w-28 flex-col gap-1.5 text-[13px]">Port<input type="number" min={1} max={65535} disabled={busy} value={port} onChange={(event) => onPort(event.target.value)} placeholder="Usual one" className={`${FIELD} [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none`} /></label>
       </div>
       {suggested.length ? (
         <div className="flex flex-wrap items-center gap-1.5 text-[13px] text-cs-muted">

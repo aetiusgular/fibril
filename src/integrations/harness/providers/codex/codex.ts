@@ -103,7 +103,8 @@ import {
 import type { Locality } from "../../../../features/server-locality/model/locality";
 import {
   MCP_STARTUP_STATUS_KEY,
-  MCP_STARTUP_TIMED_OUT,
+  mcpStillStarting,
+  mcpTimedOut,
   MCP_STARTUP_WAITING,
   newMcpStartup,
   noteMcpStartup,
@@ -1204,7 +1205,10 @@ async function runTurn(live: Live, input: SendTurnInput): Promise<void> {
       live.onEvent({
         type: "status",
         key: MCP_STARTUP_STATUS_KEY,
-        text: outcome === "timeout" ? MCP_STARTUP_TIMED_OUT : "",
+        text:
+          outcome === "timeout"
+            ? mcpTimedOut(mcpStillStarting(live.mcpStartup, false))
+            : "",
       });
     if (outcome === "stopped") return;
   }

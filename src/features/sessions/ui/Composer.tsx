@@ -629,7 +629,6 @@ export function Composer({
   /** Pasted and dropped files still reading when Send is pressed. */
   const pasteFlightRef = useRef<Promise<void> | null>(null);
   const submitLockRef = useRef(false);
-  const positionedInitialDraft = useRef(false);
   const slashRef = useRef<ComposerSlashToken | null>(null);
   const mentionRef = useRef<MentionToken | null>(null);
   const [draft, setDraft] = useState(initialDraft ?? "");
@@ -1235,17 +1234,14 @@ export function Composer({
     );
   }, [rankedFiles.length]);
 
+  // Only the draft it starts with. What the owner passes later is this box's
+  // own text as it was, and putting that back would undo the letter typed since.
   useEffect(() => {
     const el = ref.current;
-    if (!el || !initialDraft) return;
-    if (el.value !== initialDraft) el.value = initialDraft;
-    if (!positionedInitialDraft.current) {
-      const end = el.value.length;
-      el.setSelectionRange(end, end);
-      positionedInitialDraft.current = true;
-    }
+    if (!el || !mountDraft) return;
+    el.setSelectionRange(el.value.length, el.value.length);
     resizeComposer(el);
-  }, [initialDraft]);
+  }, [mountDraft]);
 
   // Measure once the browser has laid out the activated pane. A synchronous
   // read here forces layout before the pooled transcript has been attached,
@@ -2274,6 +2270,17 @@ export function Composer({
       </div>
     </div>
   );
+  const providerBadge = privacySession ? (
+    <ProviderBadge
+      quiet={chatBox}
+      session={privacySession}
+      onChange={
+        onPrivacyPatch
+          ? (modelProvider) => onPrivacyPatch({ modelProvider })
+          : undefined
+      }
+    />
+  ) : null;
   return (
     <div
       data-composer
@@ -3124,7 +3131,8 @@ export function Composer({
               />
             ) : null}
             <div
-              className="composer-toolbar flex min-w-0 flex-1 items-center"
+              // The chat box always has room for the access button's mark.
+              className={`composer-toolbar flex flex-1 items-center ${chatBox ? "min-w-8" : "min-w-0"}`}
               onWheel={(e) => {
                 if (
                   e.target instanceof Element &&
@@ -3140,17 +3148,7 @@ export function Composer({
               }}
             >
               <div className="flex shrink-0 items-center gap-1">
-                {privacySession ? (
-                  <ProviderBadge
-                    quiet={chatBox}
-                    session={privacySession}
-                    onChange={
-                      onPrivacyPatch
-                        ? (modelProvider) => onPrivacyPatch({ modelProvider })
-                        : undefined
-                    }
-                  />
-                ) : null}
+                {chatBox ? null : providerBadge}
                 {privacySession && !compact ? (
                   <SessionPrivateBadge session={privacySession} />
                 ) : null}
@@ -3211,6 +3209,7 @@ export function Composer({
                     }
                   />
                 ) : null}
+                {chatBox ? providerBadge : null}
               </div>
             </div>
 
@@ -3227,7 +3226,9 @@ export function Composer({
                 <span>Cancel edit</span>
               </button>
             ) : null}
-            <div className="flex shrink-0 items-center gap-1">
+            <div
+              className={`flex items-center gap-1 ${chatBox ? "min-w-0 *:shrink-0 [&>[data-harness-menu]]:shrink" : "shrink-0"}`}
+            >
               {/* [w3-a] actions */}
               {/* [w3-b] actions */}
               {/* [w3-c] actions */}

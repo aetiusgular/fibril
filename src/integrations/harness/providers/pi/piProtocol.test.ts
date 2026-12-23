@@ -30,7 +30,22 @@ import {
   toolTitle,
   turnErrorFromEvent,
 } from "./piProtocol";
+import { statusFromPiEvent } from "./piProtocol";
 import { OMP_FLAVOR, PI_FLAVOR } from "./piFlavor";
+
+describe("statusFromPiEvent", () => {
+  it("says why it tries again, in one line that goes when that is over", () => {
+    const start = (attempt: number, errorMessage?: string) =>
+      statusFromPiEvent({ type: "auto_retry_start", attempt, maxAttempts: 3, delayMs: 2000, errorMessage });
+    expect(start(1, "529 overloaded\n    at fetch")).toEqual({ key: "pi-retry", text: "Trying again (1 of 3): 529 overloaded" });
+    expect(start(2)).toEqual({ key: "pi-retry", text: "Trying again (2 of 3)…" });
+    expect(start(3, "Connection error.: connect ECONNREFUSED 127.0.0.1:8899")).toEqual({ key: "pi-retry", text: "Trying again (3 of 3): Nothing answers at 127.0.0.1:8899." });
+    expect(start(1, "x".repeat(500))!.text.length).toBeLessThan(240);
+    for (const success of [true, false])
+      expect(statusFromPiEvent({ type: "auto_retry_end", success, attempt: 2 })).toEqual({ key: "pi-retry", text: "" });
+    expect(statusFromPiEvent({ type: "agent_start" })).toBeNull();
+  });
+});
 
 describe("buildPiSpawnArgs", () => {
   it("starts RPC without stripping the user's extensions", () => {

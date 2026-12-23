@@ -944,6 +944,39 @@ describe("settings search", () => {
     expect(section?.querySelector(".border-accent\\/60")).not.toBeNull();
   });
 
+  it("lists the archived chats of every project and machine in the chat layout", async () => {
+    saveChatLayout(true);
+    const row = (id: string, cwd: string, updatedAt: number, archived = true) =>
+      ({ id, cwd, harness: "pi", model: "", runtimeMode: "supervised", title: `Chat ${id}`, createdAt: 1, updatedAt, archived }) as const;
+    const onArchiveSession = vi.fn();
+    const onDeleteSession = vi.fn();
+    const onOpenSession = vi.fn();
+    const options = {
+      cwd: "~", onArchiveSession, onDeleteSession, onOpenSession,
+      placeOf: (cwd: string) => (cwd.startsWith("remote://") ? "site, on tower" : "kit"),
+    };
+    await render("archive", { ...options, sessions: [row("a", "/kit", 1), row("b", "remote://t/site", 2), row("c", "/kit", 3, false)] });
+    const lines = () => [...container.querySelectorAll<HTMLElement>("[data-archived-chat]")];
+    expect(lines().map((line) => [line.dataset.archivedChat, line.textContent])).toEqual([
+      ["b", expect.stringContaining("Chat bsite, on tower")],
+      ["a", expect.stringContaining("Chat akit")],
+    ]);
+    // Nothing in this layout archives a project, or shows archived chats in the list.
+    expect(container.textContent).not.toContain("Archived projects");
+    expect(container.querySelector('[role="switch"]')).toBeNull();
+    const press = (line: number, name: string) =>
+      act(async () => [...lines()[line].querySelectorAll("button")].find((button) => button.textContent?.includes(name))!.click());
+    await press(0, "Unarchive");
+    await press(1, "Delete");
+    await press(1, "Chat a");
+    expect(onArchiveSession).toHaveBeenCalledWith("b", false);
+    expect(onDeleteSession).toHaveBeenCalledWith("a");
+    expect(onOpenSession).toHaveBeenCalledWith("a");
+
+    await render("archive", { ...options, sessions: [] });
+    expect(container.textContent).toContain("No archived chats.");
+  });
+
   // A page whose name starts with the query beats a setting that merely
   // mentions it; anything weaker loses to the settings themselves.
   it("ranks a page against the settings that mention it", async () => {

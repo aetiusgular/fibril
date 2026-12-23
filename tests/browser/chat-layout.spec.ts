@@ -274,6 +274,48 @@ test("a low pane drops the chat box's extra rows, so the box fits and the chat s
   await expect(tab.locator("[data-place-bar]")).toBeVisible();
 });
 
+test("in a narrow pane what a Codex chat may do stays in reach, and where its model runs gives way", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 800 });
+  await page.goto("/tests/browser/workspace-performance.html?harness=codex");
+  await expect(page.locator("[data-deck]")).toBeVisible({ timeout: 30_000 });
+  const box = page.locator("[data-composer-box]:visible").last();
+  const access = box.locator("[data-access-picker-trigger]");
+  const provider = box.locator("[data-provider-badge]");
+  await expect(access).toBeInViewport({ ratio: 1 });
+  await expect(provider).toBeVisible();
+  expect((await provider.boundingBox())!.x).toBeGreaterThan((await access.boundingBox())!.x);
+  await page.setViewportSize({ width: 980, height: 800 });
+  await page.keyboard.press("Meta+d");
+  await expect(page.locator("[data-pane-strip]")).toHaveCount(2);
+  await expect(access).toBeInViewport({ ratio: 1 });
+  await expect(provider).toBeHidden();
+  // A pane as narrow as they get, and a model with a long name.
+  await page.setViewportSize({ width: 800, height: 800 });
+  await box.locator("[data-harness-menu] [data-model-name]").evaluate((name) => { name.textContent = "Mistral 5 Nano Preview 95B-A7B Q8_0+MXFP4 (local)"; });
+  await expect(access).toBeInViewport({ ratio: 1 });
+  await expect(box.getByRole("button", { name: "Send" })).toBeInViewport({ ratio: 1 });
+});
+
+test("an empty chat that waits unseen in another pane comes to the pane a new one was asked for in", async ({ page }) => {
+  await page.goto("/tests/browser/workspace-performance.html");
+  await expect(page.locator("[data-deck]")).toBeVisible({ timeout: 30_000 });
+  await page.keyboard.press("Meta+d");
+  const strips = page.locator("[data-pane-strip]");
+  await expect(strips).toHaveCount(2);
+  const empty = (at: number) => strips.nth(at).getByRole("tab", { name: /^New chat/ });
+  await expect(empty(1)).toHaveCount(1);
+  // A page covers it, so nobody sees it there.
+  await strips.nth(1).getByRole("button", { name: /^New tab/ }).click();
+  await page.keyboard.type("localhost:4000");
+  await page.keyboard.press("Enter");
+  await expect(strips.nth(1).getByRole("tab", { selected: true })).toContainText("localhost");
+  await strips.nth(0).getByRole("button", { name: /^New tab/ }).click();
+  await page.getByRole("listbox", { name: "Projects" }).getByRole("option", { name: /^project/ }).click();
+  await expect(empty(0)).toHaveCount(1);
+  await expect(empty(0)).toHaveAttribute("aria-selected", "true");
+  await expect(empty(1)).toHaveCount(0);
+});
+
 test("pressing a notification brings its chat to the front, from any page", async ({ page }) => {
   await withAnotherWindow(page);
   await page.goto("/tests/browser/workspace-performance.html");

@@ -2,10 +2,9 @@
 // argument list, never through a shell.
 //
 // Its stdout and stderr pass through `InvokeKeyFilter`, which hides the line
-// Tauri prints with the expected invoke key when a page sends a wrong one
-// (research note AD; Mac test 0.8). Piping means the CLI and cargo no longer
-// see a terminal, so their colours and cargo's progress bar are off; stdin
-// stays the terminal's.
+// Tauri prints with the expected invoke key when a page sends a wrong one.
+// Piping means the CLI and cargo no longer see a terminal, so their colours
+// and cargo's progress bar are off; stdin stays the terminal's.
 import { execFileSync, spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import { constants } from "node:os";

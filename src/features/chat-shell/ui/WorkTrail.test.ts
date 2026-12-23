@@ -65,6 +65,25 @@ it("does not show what Pi may do as begun while it asks about the next step", ()
   expect(box.querySelector("[data-command-card]")!.textContent).toContain("running, 9s");
 });
 
+it("shows a command as it was meant, without the shell a harness starts it with", () => {
+  const command = '/bin/zsh -lc "ls docs"';
+  show([{ ...run("r"), tool: { ...run("r").tool!, command } }]);
+  const card = box.querySelector("[data-command-card]")!;
+  expect(card.textContent).toContain("ls docs");
+  expect(card.textContent).not.toContain("zsh");
+  // What you are asked to allow is there to the letter.
+  show([{ ...run("a"), approval: { requestId: 1 }, tool: { ...run("a").tool!, command } }]);
+  expect(box.querySelector("[data-ask-card]")!.textContent).toContain(command);
+});
+
+it("shows what the app says about a turn whole, with nothing to open", () => {
+  const long = "figma did not start within 20 seconds. This answer may not have its tools, and later ones will not wait for it.";
+  show([{ id: "s", role: "system", text: long }]);
+  const trail = box.querySelector("[data-work-trail]")!;
+  expect(trail.textContent).toBe(long);
+  expect(trail.querySelector("button, .truncate")).toBeNull();
+});
+
 it("says a file was read, not that it is being read, while the chat waits for you", () => {
   const read = (status: string): Block => ({ id: "f", role: "tool", text: "Read a.py", tool: { callId: "f", title: "Read a.py", kind: "read", status, preview: { kind: "read", path: "/r/a.py" } } });
   const trail = (block: Block, asks: boolean) => {

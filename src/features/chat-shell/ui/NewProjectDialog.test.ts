@@ -97,6 +97,15 @@ it("brings a project to a machine from where its repo came from", async () => {
   expect(projectOn).toHaveBeenCalledWith("rig", { url: "https://github.com/me/kit.git", parent: "~/Projects" });
 });
 
+it("goes to the name when there is no folder or repo to take one from", async () => {
+  await show();
+  expect(document.activeElement).not.toBe(field("Name"));
+  await press("Nothing yetOnly chats, instructions and files.");
+  expect(document.activeElement).toBe(field("Name"));
+  await press("A repo from GitHubCloned to a folder you choose.");
+  expect(document.activeElement).toBe(field("Repo"));
+});
+
 it("keeps the window open and says why it could not", async () => {
   await show({ on: "rig", from: { path: "/code/kit", name: "kit" } });
   projectOn.mockRejectedValueOnce(new Error("This folder is already there."));

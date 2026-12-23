@@ -1145,6 +1145,7 @@ function AgentTranscriptComponent({
       };
       align();
       requestAnimationFrame(align);
+      holdWhileFilling(el, align);
       return true;
     },
     [revealBlock, rememberScroll],
@@ -3730,6 +3731,25 @@ function useLivePhaseScroll(
       observer.disconnect();
     };
   }, [el, enabled, pin]);
+}
+
+/**
+ * Cards above a message fill some time after it was scrolled to, and would push
+ * it out of view. This puts it back until they are done or the reader moves.
+ */
+function holdWhileFilling(el: HTMLElement, align: () => void) {
+  const inner = el.firstElementChild;
+  if (!inner) return;
+  const moves = ["wheel", "pointerdown", "touchstart", "keydown"] as const;
+  const observer = new ResizeObserver(align);
+  const stop = () => {
+    clearTimeout(timer);
+    observer.disconnect();
+    for (const move of moves) el.removeEventListener(move, stop);
+  };
+  const timer = setTimeout(stop, 2000);
+  for (const move of moves) el.addEventListener(move, stop, { passive: true });
+  observer.observe(inner);
 }
 
 /** Flags the edges with more to scroll to, so only those fade. */

@@ -623,6 +623,7 @@ export type SessionSearchHit = {
   blockId?: string;
   role?: string;
   preview: string;
+  archived?: boolean;
 };
 
 export type SessionSearchResult = {

@@ -1,5 +1,6 @@
 import { acpMcpServers } from "../../core/acp";
 import type { HarnessLaunchMcpServer } from "../../core/types";
+import { connectionWords } from "../../../../shared/lib/connectionWords";
 import type { ToolResultImage } from "../../../../features/tool-images/model/toolImages";
 import { urlPlace } from "../../../../features/chat-shell/model/modelPlace";
 import type { Attachment, ToolPreview, TurnMetrics } from "../../../../features/sessions/model/session";
@@ -657,17 +658,25 @@ export function agentEndWillRetry(
   return rec.willRetry === true;
 }
 
-export function statusFromPiEvent(rec: Record<string, unknown>): string | null {
+/** A line with a key takes the place of the last one, and an empty text ends it. */
+export function statusFromPiEvent(
+  rec: Record<string, unknown>,
+): { text: string; key?: string } | null {
   const type = stringField(rec, "type");
-  if (type === "compaction_start") return "Compacting context…";
+  if (type === "compaction_start") return { text: "Compacting context…" };
   if (type === "auto_retry_start") {
     const attempt = numberField(rec, "attempt");
     const max = numberField(rec, "maxAttempts");
-    if (attempt && max) return `Retrying (${attempt}/${max})…`;
-    return "Retrying…";
+    const said = stringField(rec, "errorMessage")?.trim();
+    const reason = said && (connectionWords(said) ?? said.split("\n")[0]);
+    return {
+      key: "pi-retry",
+      text: `Trying again${attempt && max ? ` (${attempt} of ${max})` : ""}${reason ? `: ${reason.length > 200 ? `${reason.slice(0, 200)}…` : reason}` : "…"}`,
+    };
   }
+  if (type === "auto_retry_end") return { key: "pi-retry", text: "" };
   if (type === "extension_error") {
-    return stringField(rec, "error") ?? "Pi extension error";
+    return { text: stringField(rec, "error") ?? "Pi extension error" };
   }
   return null;
 }

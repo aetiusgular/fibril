@@ -1,9 +1,10 @@
 import { memo, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { ApprovalDecision } from "../../../integrations/harness";
+import { unwrapShellCommand } from "../../../integrations/harness/core/shellIntent";
 import { Shimmer } from "../../../shared/ui/Shimmer";
 import { HARNESS_TITLE, type Block, type HarnessId, type ToolPreview } from "../../sessions/model/session";
 import { toolCallDetail } from "../../sessions/model/toolCallDetail";
-import { isFailedStatus, isToolBlock, toolCallLabel, toolCallState, workKind } from "../../sessions/model/transcriptActivity";
+import { isFailedStatus, isStatusStep, isToolBlock, toolCallLabel, toolCallState, workKind } from "../../sessions/model/transcriptActivity";
 import { ToolDetailSession, useToolDetail } from "../../sessions/ui/useToolDetail";
 import { TranscriptVisibility } from "../../sessions/ui/transcriptVisibility";
 import { ASK_CARD_CLASS } from "../../sessions/model/transcriptEnd";
@@ -58,6 +59,7 @@ export const WorkTrail = memo(function WorkTrail({ blocks, told, asks, asksAbove
           const waits = !shared.done && held && pending;
           // A step that has ended is not under way while the chat waits.
           const live = !shared.done && index === parts.length - 1 && !waits && (!asks || pending);
+          if (part.steps.every(isStatusStep)) return <StatusLines key={part.id} steps={part.steps} live={live} />;
           return told && parts.length === 1 ? <Steps key={part.id} steps={part.steps} live={live} shared={shared} /> : <WorkGroup key={part.id} steps={part.steps} live={live} waits={waits} shared={shared} />;
         }
         if (part.type === "waiting") return <WaitingSteps key={part.id} cards={part.cards} shared={shared} />;
@@ -92,6 +94,20 @@ export function FoldLine({ steps, title, time, note, live = false, open, onToggl
         {onToggle ? <ShellIcon name="right" size={12} className={`text-cs-faint transition-transform ${open ? "rotate-90" : ""}`} /> : null}
       </button>
       {images.length > 0 ? <Shots images={images} live={live} /> : null}
+    </div>
+  );
+}
+
+/** What the app says about the turn, such as what it waits for. */
+function StatusLines({ steps, live }: { steps: Block[]; live: boolean }) {
+  return (
+    <div className="flex min-w-0 items-start gap-2 text-sm leading-5 text-cs-muted">
+      <ShellIcon name="list" size={14} className="mt-[3px] shrink-0 opacity-80" />
+      <div className="min-w-0 flex-1 break-words">
+        {steps.map((step, index) => (
+          <p key={step.id}>{live && index === steps.length - 1 ? <Shimmer duration={1.6}>{step.text}</Shimmer> : step.text}</p>
+        ))}
+      </div>
     </div>
   );
 }
@@ -192,7 +208,7 @@ function CommandCard({ block, cwd, done, held }: Card) {
   const running = !done && state === "pending";
   const elapsed = useElapsed(running && !held ? block.tool?.startedAt : undefined);
   const whole = output.omitted && block.tool ? { ...block, tool: { ...block.tool, detail: output.detail ?? "Loading output…" } } : block;
-  const command = block.tool?.command ?? toolCallLabel(block, cwd);
+  const command = block.tool?.command ? unwrapShellCommand(block.tool.command) : toolCallLabel(block, cwd);
   const text = repeats ? command : failed ? whole.tool?.detail?.trim() : toolCallDetail(whole, cwd, !done)?.response;
   const lines = text?.split("\n") ?? [];
   const shown = override === null && lines.length > LIVE_LINES ? lines.slice(-LIVE_LINES) : lines;

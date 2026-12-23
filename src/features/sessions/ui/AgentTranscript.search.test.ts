@@ -150,3 +150,62 @@ it("paints matching words and clears them when find closes", () => {
   });
   expect(registry.size).toBe(0);
 });
+
+it("stays at the found message while cards above it fill, until the reader moves", () => {
+  vi.useFakeTimers();
+  const running = new Set<(entries: unknown[]) => void>();
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(private run: (entries: unknown[]) => void) {}
+      observe() {
+        running.add(this.run);
+      }
+      disconnect() {
+        running.delete(this.run);
+      }
+    },
+  );
+  act(() =>
+    root.render(
+      createElement(AgentTranscript, {
+        blocks: [
+          { id: "user", role: "user", text: "Check the repository" },
+          { id: "tool", role: "tool", text: "Inspect it", tool: { kind: "shell", status: "completed" } },
+          { id: "found", role: "assistant", text: "Found a needle." },
+          { id: "tool2", role: "tool", text: "Fix it", tool: { kind: "shell", status: "completed" } },
+          { id: "answer", role: "assistant", text: "Done." },
+        ],
+        onNavigateReady: (callback) => {
+          navigate = callback;
+        },
+      }),
+    ),
+  );
+  const el = container.querySelector<HTMLElement>(".agent-transcript")!;
+  // How far down the message is in the content, which grows as cards fill.
+  let down = 500;
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    const top = this === el ? 0 : down - el.scrollTop;
+    return { top, bottom: top + 20, left: 0, right: 0, width: 0, height: 20, x: 0, y: top, toJSON: () => ({}) } as DOMRect;
+  });
+  const fill = (next: number) => {
+    down = next;
+    act(() => [...running].forEach((run) => run([])));
+  };
+  act(() => void navigate?.("found"));
+  expect(el.scrollTop).toBe(458);
+  fill(900);
+  expect(el.scrollTop).toBe(858);
+  el.dispatchEvent(new WheelEvent("wheel", { deltaY: -10 }));
+  fill(1200);
+  expect(el.scrollTop).toBe(858);
+
+  // It does not hold on for ever either.
+  act(() => void navigate?.("found"));
+  expect(el.scrollTop).toBe(1158);
+  act(() => vi.advanceTimersByTime(5000));
+  fill(1500);
+  expect(el.scrollTop).toBe(1158);
+  vi.useRealTimers();
+});

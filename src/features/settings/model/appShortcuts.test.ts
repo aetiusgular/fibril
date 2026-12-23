@@ -49,7 +49,7 @@ describe("resolveAppShortcut", () => {
     );
     expect(
       resolveAppShortcut(key({ key: "b", metaKey: true, shiftKey: true })),
-    ).toBe("App: Toggle Session Sidebar");
+    ).toBe("App: Toggle Side Panel");
   });
 
   it("ignores a chord while an IME is composing", () => {

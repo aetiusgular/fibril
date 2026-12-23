@@ -102,7 +102,7 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
     );
   return (
     <div className="pb-12 pt-7">
-      {away ? <p className="px-1 text-[13px] leading-[19px] text-cs-muted">Scheduled tasks are started by this computer, so for now they only work in projects that are on it. This one is on {machineName(away)}.</p> : null}
+      {away ? <p className="text-[13px] leading-[19px] text-cs-muted">Scheduled tasks are started by this computer, so for now they only work in projects that are on it. This one is on {machineName(away)}.</p> : null}
       {path ? <form onSubmit={(event) => { event.preventDefault(); add(); }} className="flex h-[52px] items-center gap-3 rounded-xl border border-cs-line bg-cs-raised pl-4 pr-2.5 focus-within:border-cs-local">
         <ShellIcon name="clock" size={16} className="text-cs-muted" />
         <input value={line} onChange={(event) => { setLine(event.target.value); setError(""); }} aria-label="Schedule a task" placeholder="Every weekday at 8:40, check that main is green and tell me what broke" className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-cs-faint" />

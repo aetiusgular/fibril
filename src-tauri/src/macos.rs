@@ -979,7 +979,7 @@ fn write_dev_bundle_icons(
 /// `tauri dev --config src-tauri/tauri.dev.conf.json`. macOS relaunches an app
 /// by its bundle identifier and keeps one privacy entry per identifier, so a
 /// dev build that shared the release id reopened the installed app on "Quit &
-/// Reopen" (Mac test 4.4; research note AA, appendix A).
+/// Reopen".
 #[cfg(debug_assertions)]
 const DEV_BUNDLE_DEFAULT_NAME: &str = crate::PRODUCT_NAME;
 #[cfg(debug_assertions)]

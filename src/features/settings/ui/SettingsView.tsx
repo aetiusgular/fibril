@@ -511,6 +511,8 @@ type Props = {
   onOpenSession: (sessionId: string) => void;
   onArchiveSession: (sessionId: string, archived: boolean) => void;
   onDeleteSession: (sessionId: string) => void;
+  /** Names the project a chat is in, and its machine. */
+  placeOf?: (cwd: string) => string;
   onRestoreProject?: (path: string) => void;
   onDeleteProject?: (path: string) => void;
   onOpenWhatsNew: (version: string) => void;
@@ -539,6 +541,7 @@ export function SettingsView({
   onOpenSession,
   onArchiveSession,
   onDeleteSession,
+  placeOf,
   onRestoreProject,
   onDeleteProject,
   onOpenWhatsNew,
@@ -743,7 +746,16 @@ export function SettingsView({
                   notificationSettingsRequest={notificationSettingsRequest}
                 />
               ) : null}
-              {section === "archive" ? (
+              {section === "archive" && chat ? (
+                <ArchivedChats
+                  chats={sessions}
+                  placeOf={placeOf}
+                  onOpen={onOpenSession}
+                  onUnarchive={(id) => onArchiveSession(id, false)}
+                  onDelete={onDeleteSession}
+                />
+              ) : null}
+              {section === "archive" && !chat ? (
                 <ArchivePage
                   cwd={cwd}
                   sessions={sessions}
@@ -4223,6 +4235,75 @@ function archivedProjectLabel(path: string): string {
     projectKey(path),
     loadTabGroupLabels(),
     projectName(path),
+  );
+}
+
+/** The chat layout's: the archived chats of all projects, here and on machines. */
+function ArchivedChats({
+  chats,
+  placeOf = archivedProjectLabel,
+  onOpen,
+  onUnarchive,
+  onDelete,
+}: {
+  chats: SessionSummary[];
+  placeOf?: (cwd: string) => string;
+  onOpen: (sessionId: string) => void;
+  onUnarchive: (sessionId: string) => void;
+  onDelete: (sessionId: string) => void;
+}) {
+  const archived = useMemo(
+    () =>
+      chats
+        .filter((chat) => chat.archived)
+        .sort((a, b) => b.updatedAt - a.updatedAt),
+    [chats],
+  );
+  return (
+    <Group
+      title="Archived chats"
+      description="They keep everything they had. A message sent in one brings it back to the list."
+    >
+      {archived.length === 0 ? (
+        <p className="px-4 py-3.5 text-[12px] text-content/45">
+          No archived chats.
+        </p>
+      ) : (
+        archived.map((chat) => (
+          <div
+            key={chat.id}
+            data-archived-chat={chat.id}
+            className="flex items-center gap-3 border-b border-content/5 px-4 py-2.5 last:border-b-0"
+          >
+            <HarnessIcon
+              harness={chat.harness}
+              className="size-3.5 shrink-0"
+            />
+            <button
+              type="button"
+              onClick={() => onOpen(chat.id)}
+              className="min-w-0 flex-1 text-left text-[13px] hover:text-content"
+            >
+              <span className="block truncate">
+                {sessionDisplayTitle(chat.title, chat.harness)}
+              </span>
+              <span className="block truncate text-[11px] text-content/40">
+                {placeOf(chat.cwd)}
+              </span>
+            </button>
+            <span className="shrink-0 text-[11px] text-content/35 tabular-nums">
+              {formatDate(chat.updatedAt)}
+            </span>
+            <SecondaryButton onClick={() => onUnarchive(chat.id)}>
+              Unarchive
+            </SecondaryButton>
+            <SecondaryButton danger onClick={() => onDelete(chat.id)}>
+              Delete
+            </SecondaryButton>
+          </div>
+        ))
+      )}
+    </Group>
   );
 }
 

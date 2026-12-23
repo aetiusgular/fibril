@@ -1,20 +1,7 @@
-import type { HostSession } from "../src/features/connections/model/protocol";
+import type { HostSearch, HostSearchHit, HostSession } from "../src/features/connections/model/protocol";
 import type { Block } from "../src/features/sessions/model/session";
 import { transcriptBlockText } from "../src/features/sessions/model/transcriptFind";
 import type { HostStore } from "./store";
-
-export type HostSearchHit = {
-  kind: "conversation" | "message";
-  sessionId: string;
-  projectId: string;
-  harness: string;
-  title: string;
-  updatedAt: number;
-  archived?: boolean;
-  blockId?: string;
-  role?: string;
-  preview: string;
-};
 
 const MOST = 80;
 const MOST_IN_ONE = 5;
@@ -31,7 +18,7 @@ function around(text: string, needle: string, radius = 42): string {
 }
 
 /** Finds a text in all chats on this machine, the newest chat first. */
-export async function searchChats(store: HostStore, query: string): Promise<{ hits: HostSearchHit[]; truncated: boolean }> {
+export async function searchChats(store: HostStore, query: string): Promise<HostSearch> {
   const needle = query.trim().toLowerCase();
   const hits: HostSearchHit[] = [];
   if (!needle) return { hits, truncated: false };

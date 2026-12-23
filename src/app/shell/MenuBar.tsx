@@ -333,9 +333,9 @@ export function MenuBar({
           {
             kind: "item",
             id: "toggle_session_sidebar",
-            label: "Toggle Session Sidebar",
+            label: "Toggle Side Panel",
             shortcut: shortcut(
-              "App: Toggle Session Sidebar",
+              "App: Toggle Side Panel",
               `${MOD}${SHIFT}B`,
             ),
           },

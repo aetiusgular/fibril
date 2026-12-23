@@ -168,6 +168,13 @@ export function moveDeckTab(deck: Deck, tabId: string, paneId: string, beforeId?
   return settle({ ...deck, focusedId: paneId }, root);
 }
 
+/** Moves a tab that nobody sees in its pane into the pane being used. One on screen stays where it is. */
+export function bringDeckTab(deck: Deck, tabId: string): Deck {
+  const from = paneOfTab(deck, tabId);
+  const here = focusedPane(deck);
+  return !from || from.id === here.id || from.activeId === tabId ? deck : moveDeckTab(deck, tabId, here.id);
+}
+
 /** Drops a tab on a pane: its middle adds the tab there, an edge splits that side off. */
 export function dropDeckTab(deck: Deck, tabId: string, paneId: string, edge: DeckEdge): Deck {
   const target = deckPanes(deck.root).find((pane) => pane.id === paneId);

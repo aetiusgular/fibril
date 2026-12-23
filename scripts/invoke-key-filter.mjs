@@ -4,10 +4,9 @@
 // it prints the expected key with `eprintln!`, unless its `tracing` feature
 // is on (`tauri-2.11.5/src/webview/mod.rs:1746-1761`). The feature cannot be
 // on: it makes every `eval_script` wait for the main thread, so an `emit` from
-// another thread deadlocks against the main thread taking the same lock
-// (research note AD, Mac retest R0.8). So `npm run tauri` reads the CLI's
-// output and replaces any line that carries the marker with a note that names
-// no key (Mac test 0.8; rules section 5, item 1).
+// another thread deadlocks against the main thread taking the same lock. So
+// `npm run tauri` reads the CLI's output and replaces any line that carries
+// the marker with a note that names no key.
 //
 // Output is passed on as soon as it arrives, even mid-line, so prompts and
 // progress text are not held back. Only a tail that could be the start of the

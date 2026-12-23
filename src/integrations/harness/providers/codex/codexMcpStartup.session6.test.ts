@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  MCP_STARTUP_TIMED_OUT,
+  forgetLateConnectors,
   MCP_STARTUP_WAITING,
   mcpStillStarting,
+  mcpTimedOut,
   newMcpStartup,
   noteMcpStartup,
   waitForMcpStartup,
@@ -88,8 +89,46 @@ describe("Mac fix 8.3: MCP startup state", () => {
 });
 
 describe("Mac fix 8.3: waiting for connectors", () => {
-  beforeEach(() => vi.useFakeTimers());
+  beforeEach(() => {
+    vi.useFakeTimers();
+    forgetLateConnectors();
+  });
   afterEach(() => vi.useRealTimers());
+
+  it("does not hold every later chat for a server that never comes up", async () => {
+    const opened = (...names: string[]) => {
+      const state = newMcpStartup();
+      for (const name of names)
+        noteMcpStartup(state, "mcpServer/startupStatus/updated", report(name, "starting"));
+      return state;
+    };
+    const first = opened("figma", "time");
+    const done = waitForMcpStartup(first);
+    noteMcpStartup(first, "mcpServer/startupStatus/updated", report("time", "ready"));
+    await vi.advanceTimersByTimeAsync(20_001);
+    expect(await done).toBe("timeout");
+    expect(mcpTimedOut(mcpStillStarting(first, false))).toBe(
+      "figma did not start within 20 seconds. This answer may not have its tools, and later ones will not wait for it.",
+    );
+
+    // The next message in any chat goes out at once, and still waits for the rest.
+    const onWaiting = vi.fn();
+    expect(await waitForMcpStartup(opened("figma"), { onWaiting })).toBe("ready");
+    expect(onWaiting).not.toHaveBeenCalled();
+    const both = opened("figma", "time");
+    const second = waitForMcpStartup(both);
+    await vi.advanceTimersByTimeAsync(1_000);
+    noteMcpStartup(both, "mcpServer/startupStatus/updated", report("time", "ready"));
+    expect(await second).toBe("ready");
+
+    // Once it does come up, it is worth waiting for again.
+    noteMcpStartup(both, "mcpServer/startupStatus/updated", report("figma", "ready"));
+    const third = opened("figma");
+    const waits = waitForMcpStartup(third);
+    await vi.advanceTimersByTimeAsync(2_000);
+    noteMcpStartup(third, "mcpServer/startupStatus/updated", report("figma", "ready"));
+    expect(await waits).toBe("ready");
+  });
 
   it("returns at once when nothing is starting, without a notice", async () => {
     const onWaiting = vi.fn();
@@ -170,6 +209,7 @@ describe("Mac fix 8.3: the first turn of a local Codex chat waits for its connec
   beforeEach(() => {
     sent.length = 0;
     onLine = undefined;
+    forgetLateConnectors();
   });
   afterEach(async () => {
     vi.useRealTimers();
@@ -256,7 +296,7 @@ describe("Mac fix 8.3: the first turn of a local Codex chat waits for its connec
     expect(events).toContainEqual({
       type: "status",
       key: "codex-mcp-startup",
-      text: MCP_STARTUP_TIMED_OUT,
+      text: mcpTimedOut(["time"]),
     });
   });
 });

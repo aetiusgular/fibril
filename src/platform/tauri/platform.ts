@@ -3,7 +3,7 @@ export const IS_MAC =
   /Mac|iPhone|iPad/.test(navigator.platform);
 
 export const IS_WIN =
-  typeof navigator !== "undefined" && /Win/i.test(navigator.platform);
+  typeof navigator !== "undefined" && /^Win/.test(navigator.platform);
 
 export const IS_LINUX =
   typeof navigator !== "undefined" && /Linux/i.test(navigator.platform);

@@ -395,14 +395,14 @@ describe("workspace navigation keybindings", () => {
   it("keeps separate shortcuts for the project rail and session sidebar", () => {
     expect(
       KEYBINDINGS.filter((row) =>
-        ["App: Toggle Sidebar", "App: Toggle Session Sidebar"].includes(
+        ["App: Toggle Sidebar", "App: Toggle Side Panel"].includes(
           row.command,
         ),
       ),
     ).toEqual([
       { command: "App: Toggle Sidebar", keys: `${MOD}B`, when: "Always" },
       {
-        command: "App: Toggle Session Sidebar",
+        command: "App: Toggle Side Panel",
         keys: `${MOD}${SHIFT}B`,
         when: "Always",
       },

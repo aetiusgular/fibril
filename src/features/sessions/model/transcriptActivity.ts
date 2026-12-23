@@ -130,7 +130,7 @@ export function isNoticeBlock(block: Block): boolean {
 }
 
 /** Turn chrome the trail absorbed: a status ping, not a notice. */
-function isStatusStep(block: Block): boolean {
+export function isStatusStep(block: Block): boolean {
   return block.role === "system" && !block.interjection;
 }
 
@@ -959,6 +959,9 @@ type PhaseTally = {
   notes: number;
 };
 
+/** Before a step's id where the file should be: the agent has not written yet which file it means. */
+const UNNAMED = "\0";
+
 function tallySteps(steps: Block[]): PhaseTally {
   const tally: PhaseTally = {
     order: [],
@@ -987,7 +990,7 @@ function tallySteps(steps: Block[]): PhaseTally {
       /^(?:Read|List|Edit|Write)\s+(.+)$/i,
     )?.[1];
     const target =
-      preview?.path ?? preview?.fileName ?? labelledTarget ?? block.id;
+      preview?.path ?? preview?.fileName ?? labelledTarget ?? `${UNNAMED}${block.id}`;
     const category = toolCategory(block);
     if (!tally.order.includes(category)) tally.order.push(category);
     switch (category) {
@@ -1024,7 +1027,9 @@ function tallySteps(steps: Block[]): PhaseTally {
 
 function fileLabel(paths: Set<string>): string {
   const [first] = paths;
-  if (paths.size === 1 && first) return leafName(first) || first;
+  if (paths.size === 1 && first) {
+    return first.startsWith(UNNAMED) ? "a file" : leafName(first) || first;
+  }
   return `${paths.size} files`;
 }
 
@@ -1102,7 +1107,8 @@ export function workSummaryLine(steps: Block[], live = false): string {
         : "";
   if (tally.order.length === 0) {
     if (notes) return notes;
-    if (steps.length > 0 && steps.every(isStatusStep)) return "Status update";
+    if (steps.length > 0 && steps.every(isStatusStep))
+      return steps[steps.length - 1].text.trim() || "Status update";
     return live ? "Thinking" : "Thought";
   }
   const running = live ? currentWorkKind(steps) : undefined;

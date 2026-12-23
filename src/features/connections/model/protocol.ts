@@ -307,6 +307,21 @@ export type SshSetup = {
   machine?: RemoteMachine | null;
 };
 
+/** Where a text was found in the chats on a machine. */
+export type HostSearchHit = {
+  kind: "conversation" | "message";
+  sessionId: string;
+  projectId: string;
+  harness: string;
+  title: string;
+  updatedAt: number;
+  archived?: boolean;
+  blockId?: string;
+  role?: string;
+  preview: string;
+};
+export type HostSearch = { hits: HostSearchHit[]; truncated: boolean };
+
 export function isRemoteProvider(value: unknown): value is RemoteProvider {
   return (
     typeof value === "string" &&

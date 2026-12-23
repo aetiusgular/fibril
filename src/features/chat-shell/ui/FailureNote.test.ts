@@ -43,3 +43,8 @@ it("offers to try again only for the last message, and not while the agent works
   show([ask("u"), failed("e")], { onRetryLastTurn: vi.fn(), busy: true });
   expect(notes().some((note) => !!button(note, "Try again"))).toBe(false);
 });
+
+it("says in plain words that nothing answers at a model's address, above the error itself", () => {
+  show([ask("u"), { ...failed("e"), text: "Connection error.: connect ECONNREFUSED 127.0.0.1:8899" }]);
+  expect([...notes()[0].querySelectorAll("p")].map((line) => line.textContent)).toEqual(["Nothing answers at 127.0.0.1:8899.", "Connection error.: connect ECONNREFUSED 127.0.0.1:8899"]);
+});

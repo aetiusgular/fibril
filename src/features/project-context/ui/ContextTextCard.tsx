@@ -5,8 +5,8 @@ import { CHARS_PER_TOKEN } from "../../session-preamble/model/preamble";
 const NOTE = "text-[11px] leading-4 text-content/45";
 
 /**
- * What a save says. Finding 2.2 (13 Oct, your decision): a change reaches new
- * chats only, so the line says so, as the page's own note does.
+ * What a save says. A change reaches new chats only, so the line says so, as
+ * the page's own note does.
  */
 export const SAVED_STATUS =
   "Saved. New chats get it. Open chats keep what they started with.";

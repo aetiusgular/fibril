@@ -38,7 +38,8 @@ import {
 import { prettyCwd } from "../../../shared/lib/paths";
 import { projectLabel } from "../../workspace/model/tabGroups";
 import { IS_MAC } from "../../../platform/tauri/platform";
-import { isLocalProject, type RecentProject } from "../../projects/model/recents";
+import { looksLikeProject, type RecentProject } from "../../projects/model/recents";
+import { searchMachineChats } from "../../connections/model/machineSearch";
 import {
   cancelProjectSearch,
   searchProject,
@@ -73,6 +74,10 @@ type Props = {
   onOpenFile: OpenFileFn;
   onOpenSession: (sessionId: string, blockId?: string, query?: string) => void;
   onOpenProject: (path: string) => void;
+  /** Chats in the archive are found too, and marked. */
+  includeArchived?: boolean;
+  /** Names the project a chat is in, and its machine. */
+  placeOf?: (cwd: string) => string;
 };
 
 export function SearchView({
@@ -90,6 +95,8 @@ export function SearchView({
   onOpenFile,
   onOpenSession,
   onOpenProject,
+  includeArchived = false,
+  placeOf = projectLabel,
 }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
   const activeProjectSearchId = useRef<string | null>(null);
@@ -103,11 +110,13 @@ export function SearchView({
   const [files, setFiles] = useState(() => peekProjectFiles(cwd) ?? []);
   const [contentHits, setContentHits] = useState<AppSearchHit[]>([]);
   const [remoteHits, setRemoteHits] = useState<AppSearchHit[]>([]);
+  const [machineHits, setMachineHits] = useState<AppSearchHit[]>([]);
   const [contentTruncated, setContentTruncated] = useState(false);
   const [sessionTruncated, setSessionTruncated] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const inProject = looksLikeProject(cwd);
   const trimmed = query.trim();
   const truncated = contentTruncated || sessionTruncated;
 
@@ -118,6 +127,7 @@ export function SearchView({
     setActive(0);
     setContentHits([]);
     setRemoteHits([]);
+    setMachineHits([]);
     setContentTruncated(false);
     setSessionTruncated(false);
     setError(null);
@@ -147,7 +157,7 @@ export function SearchView({
 
   useEffect(() => {
     if (!open) return;
-    if (!isLocalProject(cwd)) {
+    if (!looksLikeProject(cwd)) {
       setFiles([]);
       return;
     }
@@ -168,12 +178,12 @@ export function SearchView({
   );
   const fileHits = useMemo(
     () =>
-      trimmed && isLocalProject(cwd)
+      trimmed && inProject
         ? hitsFromFileRanks(
             rankProjectFiles(files, trimmed, recentOpenedFiles(cwd), 40),
           )
         : [],
-    [cwd, files, trimmed],
+    [cwd, files, inProject, trimmed],
   );
   const titleHits = useMemo(
     () => (trimmed ? searchConversationTitles(conversationRows, trimmed) : []),
@@ -204,6 +214,7 @@ export function SearchView({
   useEffect(() => {
     if (!open || !trimmed) {
       setRemoteHits([]);
+      setMachineHits([]);
       setContentHits([]);
       setSessionTruncated(false);
       setContentTruncated(false);
@@ -223,7 +234,20 @@ export function SearchView({
         activeSessionOwner.current = searchOwner;
         setLoading(true);
         jobs.push(
-          searchSessions({ query: trimmed, searchOwner })
+          searchMachineChats(trimmed).then(
+            ({ hits }) => {
+              if (!cancelled)
+                setMachineHits(
+                  hitsFromSessionSearch(
+                    hits.filter((hit) => includeArchived || !hit.archived),
+                  ),
+                );
+            },
+            () => {
+              if (!cancelled) setMachineHits([]);
+            },
+          ),
+          searchSessions({ query: trimmed, searchOwner, includeArchived })
             .then((result) => {
               if (cancelled) return;
               setRemoteHits(hitsFromSessionSearch(result.hits));
@@ -242,10 +266,11 @@ export function SearchView({
         );
       } else {
         setRemoteHits([]);
+        setMachineHits([]);
         setSessionTruncated(false);
       }
 
-      if (wantFiles && isLocalProject(cwd)) {
+      if (wantFiles && looksLikeProject(cwd)) {
         const searchId = crypto.randomUUID();
         activeProjectSearchId.current = searchId;
         setLoading(true);
@@ -293,11 +318,11 @@ export function SearchView({
       }
       const searchId = activeProjectSearchId.current;
       activeProjectSearchId.current = null;
-      if (searchId && isLocalProject(cwd)) {
+      if (searchId) {
         void cancelProjectSearch(cwd, searchId).catch(() => undefined);
       }
     };
-  }, [cwd, open, scope, trimmed]);
+  }, [cwd, includeArchived, open, scope, trimmed]);
 
   const hits = useMemo(() => {
     if (!trimmed) return [];
@@ -307,6 +332,7 @@ export function SearchView({
           titleHits,
           liveMessageHits,
           remoteHits,
+          machineHits,
           fileHits,
           contentHits,
           projectHits,
@@ -318,6 +344,7 @@ export function SearchView({
     contentHits,
     fileHits,
     liveMessageHits,
+    machineHits,
     projectHits,
     remoteHits,
     scope,
@@ -471,6 +498,7 @@ export function SearchView({
               hits={hits}
               active={active}
               query={trimmed}
+              placeOf={placeOf}
               onActive={setActive}
               onOpen={openHit}
             />
@@ -520,12 +548,14 @@ function ResultList({
   hits,
   active,
   query,
+  placeOf,
   onActive,
   onOpen,
 }: {
   hits: AppSearchHit[];
   active: number;
   query: string;
+  placeOf: (cwd: string) => string;
   onActive: (index: number) => void;
   onOpen: (hit: AppSearchHit) => void;
 }) {
@@ -570,7 +600,7 @@ function ResultList({
     >
       {hits.map((hit, index) => {
         const highlighted = index === active;
-        const row = rowCopy(hit, query);
+        const row = rowCopy(hit, query, placeOf);
         return (
           <button
             key={hit.id}
@@ -590,8 +620,15 @@ function ResultList({
             </span>
             <span className="min-w-0 flex-1 truncate leading-label">{row.title}</span>
             {row.meta ? (
-              <span className="min-w-0 max-w-[45%] truncate leading-label font-mono text-[11px] text-content/40">
+              <span
+                className={`min-w-0 max-w-[45%] truncate leading-label text-content/40 ${row.path ? "font-mono text-[11px]" : "text-[12px]"}`}
+              >
                 {row.meta}
+              </span>
+            ) : null}
+            {row.archived ? (
+              <span className="shrink-0 rounded bg-content/8 px-1.5 py-1 text-[11px] text-content/50">
+                archived
               </span>
             ) : null}
           </button>
@@ -604,12 +641,20 @@ function ResultList({
 function rowCopy(
   hit: AppSearchHit,
   query: string,
-): { icon: ReactNode; title: ReactNode; meta: string } {
+  placeOf: (cwd: string) => string,
+): {
+  icon: ReactNode;
+  title: ReactNode;
+  meta: string;
+  path?: boolean;
+  archived?: boolean;
+} {
   if (hit.kind === "conversation") {
     return {
       icon: <HarnessIcon harness={hit.harness} className="size-3.5" />,
       title: <MatchText text={hit.title} positions={hit.positions} active />,
-      meta: projectLabel(hit.cwd),
+      meta: placeOf(hit.cwd),
+      archived: hit.archived,
     };
   }
   if (hit.kind === "message") {
@@ -620,8 +665,9 @@ function rowCopy(
           strokeWidth={1.75}
         />
       ),
-      title: <Highlight text={hit.preview || hit.title} query={query} />,
+      title: <Highlight text={withoutMarks(hit.preview, query) || hit.title} query={query} />,
       meta: hit.title,
+      archived: hit.archived,
     };
   }
   if (hit.kind === "file") {
@@ -631,6 +677,7 @@ function rowCopy(
         <MatchText text={hit.name} positions={namePositions(hit)} active />
       ),
       meta: hit.relative,
+      path: true,
     };
   }
   if (hit.kind === "content") {
@@ -638,6 +685,7 @@ function rowCopy(
       icon: <FileTypeIcon name={hit.name} isDir={false} size={16} />,
       title: <Highlight text={hit.preview} query={query} />,
       meta: `${hit.relative}:${hit.line}`,
+      path: true,
     };
   }
   return {
@@ -650,8 +698,12 @@ function rowCopy(
     ),
     title: <MatchText text={hit.name} positions={hit.positions} active />,
     meta: prettyCwd(hit.path),
+    path: true,
   };
 }
+
+/** A message in one line: its bold and code marks only stay when they are part of what was asked for. */
+const withoutMarks = (text: string, query: string) => (/\*\*|`/.test(query) ? text : text.replace(/\*\*|`/g, ""));
 
 function Highlight({ text, query }: { text: string; query: string }) {
   const needle = query.trim();

@@ -907,7 +907,7 @@ function handleFrame(
   if (type === "auto_retry_end") live.retrying = false;
 
   const status = statusFromPiEvent(rec);
-  if (status) live.onEvent({ type: "status", text: status });
+  if (status) live.onEvent({ type: "status", ...status });
 
   const turnError = turnErrorFromEvent(rec);
   if (turnError !== null) live.turnError = turnError;

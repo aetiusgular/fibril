@@ -540,7 +540,7 @@ import { titleTabClosable } from "./shell/TitleBar";
 import { useDeck, useLastSeen, useShellProjects } from "../features/chat-shell/hooks";
 import { ShellContext, type ShellContextValue } from "../features/chat-shell/ui/ShellContext";
 import { ChatSidebar, HeadButton, type ShellPage } from "../features/chat-shell/ui/ChatSidebar";
-import { deckPanes, focusedPane, tabAfterClose, dropDeckTab, paneOfTab, showDeckTabBeside, visibleDeckTabs, type DeckEdge } from "../features/chat-shell/model/deck";
+import { bringDeckTab, deckPanes, focusedPane, tabAfterClose, dropDeckTab, paneOfTab, showDeckTabBeside, visibleDeckTabs, type DeckEdge } from "../features/chat-shell/model/deck";
 import { DeckView } from "../features/chat-shell/ui/DeckView";
 import { NewTabMenu, type NewTabKind } from "../features/chat-shell/ui/NewTabMenu";
 import type { StripTab } from "../features/chat-shell/ui/PaneStrip";
@@ -9528,11 +9528,19 @@ function Workspace({
   submitAfterProjectSyncRef.current = submitSession;
   // Interactive callers use the immediate result to clear their composer. The
   // queued-launch receiver uses submitSession to await the actual acceptance.
+  /** A chat you write in again is not put away any more. */
+  const bringBackRef = useRef<(sessionId: string) => void>(() => {});
+  bringBackRef.current = (sessionId) => {
+    if (history.some((row) => row.id === sessionId && row.archived))
+      void onArchiveHistorySession(sessionId, false);
+  };
+
   const onSubmit = useCallback(
     (...args: Parameters<Submit>): boolean => {
       // Reject before async preparation can make the composer clear its draft.
       if (workspaceNavigation.isSwitching(args[0])) return false;
       const result = submitSession(...args);
+      if (result !== false) bringBackRef.current(args[0]);
       if (typeof result === "boolean") return result;
       // Deferred errors have already been displayed by submitAfterProjectSync.
       void result.catch(() => undefined);
@@ -14242,7 +14250,7 @@ function Workspace({
           run("browse_files", () => browseFiles());
         else if (shortcut === "App: Toggle Sidebar")
           run("toggle_sidebar", a.onToggleSidebar);
-        else if (shortcut === "App: Toggle Session Sidebar")
+        else if (shortcut === "App: Toggle Side Panel")
           run("toggle_session_sidebar", a.onToggleSessionSidebar);
         else if (shortcut === "App: Toggle Mono")
           run("toggle_mono", a.onToggleMono);
@@ -15688,6 +15696,14 @@ function Workspace({
     ],
   );
   const allChats = useStableValue(allChatRows, sameSessionSummaries);
+  /** The project a chat is in and its machine, for a line about the chat. */
+  const placeOfChat = (cwd: string) => {
+    const machine = parseRemotePath(cwd)?.environmentId;
+    return [
+      shellProjectOf(cwd)?.name ?? "No project",
+      ...(machine ? [`on ${machineName(machine)}`] : []),
+    ].join(", ");
+  };
   const busyElsewhere = useSyncExternalStore(subscribeElsewhere, chatsElsewhere);
   const chatStateOf = useCallback(
     (id: string) => {
@@ -15856,6 +15872,7 @@ function Workspace({
             );
           });
       if (blank) {
+        changeDeck((now) => bringDeckTab(now, blank.id));
         activateTab(blank.id);
         setComposerFocused(true);
         setComposerFocusToken((token) => token + 1);
@@ -15888,6 +15905,7 @@ function Workspace({
     [
       activateTab,
       appendTab,
+      changeDeck,
       chatLayout,
       chatPlace,
       leavePages,
@@ -16314,6 +16332,7 @@ function Workspace({
         onRenameChat={onRenameHistorySession}
         onPinChat={onPinHistorySession}
         onArchiveChat={(id) => onArchiveHistorySession(id, true)}
+        onArchived={() => openSettings("archive")}
         onDeleteChat={(id) => void onDeleteHistorySession(id)}
         onSettings={onOpenSettings}
       />
@@ -16673,7 +16692,8 @@ sidebarOpener
                       notificationSettingsRequest={notificationSettingsRequest}
                       recents={recents}
                       cwd={sidebarCwd}
-                      sessions={sidebarHistory}
+                      sessions={chatLayout ? allChats : sidebarHistory}
+                      placeOf={chatLayout ? placeOfChat : undefined}
                       liveSessions={sessions}
                       onRemoveWorktree={onRemoveWorktree}
                       onCheckWorktreeRemoval={onCheckWorktreeRemoval}
@@ -17110,7 +17130,9 @@ sidebarOpener
                         open={searchViewOpen}
                         cwd={gitCwd}
                         recents={recents}
-                        history={projectHistory}
+                        history={chatLayout ? allChats : projectHistory}
+                        includeArchived={chatLayout}
+                        placeOf={chatLayout ? placeOfChat : undefined}
                         sessions={sessions.filter((session) => !session.inboxAsk)}
                         focusToken={searchViewFocusToken}
                         besideRail={

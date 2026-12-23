@@ -264,7 +264,7 @@ const sessions = Array.from({ length: 6 }, (_, index) => {
     },
   ]).flat();
   return {
-    ...newSession("claude", projectRoot),
+    ...newSession(params.get("harness") === "codex" ? "codex" : "claude", projectRoot),
     id: `workspace-session-${index}`,
     title: `Session ${index + 1}`,
     blocks,

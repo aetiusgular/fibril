@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { newSession } from "../../sessions/model/session";
 import type { SessionSummary } from "../../sessions/data/sessionStore";
+import { remotePath } from "../../connections/model/remoteProjects";
 import {
   conversationRowsFrom,
   filterHitsByProject,
@@ -73,6 +74,19 @@ describe("searchConversationTitles", () => {
     expect(hits.map((hit) => hit.sessionId)).toEqual(["s1"]);
     expect(hits[0]?.title).toBe("Fix sidebar search");
   });
+
+  it("looks for words, not for letters strewn over a sentence", () => {
+    const rows = [
+      "Run ls and tell me how many entries it printed. Reply with one short sentence.",
+      "Convert square meters",
+      "Parameters of the clamp function",
+    ].map((title, index) => ({ id: `s${index}`, cwd: "/tmp/a", harness: "pi" as const, title, updatedAt: 1 }));
+    const found = (query: string) => searchConversationTitles(rows, query).map((hit) => hit.sessionId);
+    expect(found("meters")).toEqual(["s1", "s2"]);
+    expect(found("clamp param")).toEqual(["s2"]);
+    expect(found("clamp square")).toEqual([]);
+    expect(searchConversationTitles(rows, "METERS")[0].positions).toEqual([15, 16, 17, 18, 19, 20]);
+  });
 });
 
 describe("searchSessionMessages", () => {
@@ -121,6 +135,21 @@ describe("searchRecentProjects", () => {
     expect(searchRecentProjects(recents, "unit").map((hit) => hit.name)).toEqual(["Unit kit"]);
     expect(searchRecentProjects(recents, "demo").map((hit) => hit.name)).toEqual(["Unit kit"]);
     vi.unstubAllGlobals();
+  });
+
+  it("needs the words in a project's folder, not their letters strewn over it", () => {
+    const recents = [
+      { path: "/work/home/code/search-kit", openedAt: 2 },
+      { path: remotePath("env-7f3a", "/home/ada/Projects/note-pad"), openedAt: 1 },
+    ];
+    const names = (query: string) => searchRecentProjects(recents, query).map((hit) => hit.name);
+    expect(names("homesearch")).toEqual([]);
+    expect(names("code/search")).toEqual(["search-kit"]);
+    expect(names("home code")).toEqual(["search-kit"]);
+    expect(names("skit")).toEqual(["search-kit"]);
+    expect(names("ada")).toEqual(["note-pad"]);
+    expect(names("7f3a")).toEqual([]);
+    expect(names("remote")).toEqual([]);
   });
 });
 

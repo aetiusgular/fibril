@@ -11,6 +11,7 @@ import type { Block, Session } from "../../sessions/model/session";
 import type { AgentModel } from "../../sessions/model/models";
 import { rememberRemoteProject } from "../model/remoteProjects";
 import { preloadRemoteSession } from "./RemoteSession";
+import { ShellContext, type ShellContextValue } from "../../chat-shell/ui/ShellContext";
 import { rememberRemoteSession, remoteSessionFor, reportRemoteMachineStatus } from "../model/connections";
 import { setKeptStore, type KeptChat } from "../model/keptChats";
 import "../model/remoteCommands";
@@ -1229,4 +1230,109 @@ it("ignores a late create response after its tab has switched conversations", as
   expect(remoteSessionFor("shell")).toBe("different-session");
   expect(commands.map((command) => command.type)).toEqual(["create"]);
   expect(container.textContent).not.toContain("Pending first message");
+});
+
+/** A chat on the machine, in the middle of a turn. */
+async function working() {
+  await render();
+  await send("First");
+  host = { ...host!, revision: host!.revision + 1, status: "running", runId: "run", session: { ...host!.session, busy: true } };
+  await vi.waitFor(() => expect(byLabel("Stop")).not.toBeNull(), { timeout: 4_000 });
+}
+const queued = () => container.querySelector<HTMLElement>("[data-message-queue]");
+const press = async (name: string) => {
+  const button = [...queued()!.querySelectorAll("button")].find((one) => one.textContent === name || one.getAttribute("aria-label") === name)!;
+  await act(async () => button.click());
+  await settle();
+};
+
+it("lets a message sent during a turn wait on the machine, or hands it to the agent right away", async () => {
+  localStorage.setItem("fibril.followUpBehavior", "queue");
+  await working();
+  await send("Second");
+  expect(commands.at(-1)).toMatchObject({ type: "queue", text: "Second", sessionId: "host-session" });
+  expect(commands.at(-1)).not.toHaveProperty("steer");
+  // On screen at once, before the machine's own copy arrives.
+  expect(queued()?.textContent).toContain("Second");
+  localStorage.setItem("fibril.followUpBehavior", "steer");
+  await send("Third");
+  expect(commands.at(-1)).toMatchObject({ type: "queue", text: "Third", steer: true });
+});
+
+it("keeps a waiting message the machine refused, with its reason, and sends the same one again", async () => {
+  await working();
+  const before = vi.mocked(invoke).getMockImplementation()!;
+  const tries: HostCommand[] = [];
+  vi.mocked(invoke).mockImplementation(async (command, input) => {
+    const request = input as { method?: string; params?: HostCommand } | undefined;
+    if (request?.method === "commands.dispatch" && request.params?.type === "queue") {
+      tries.push(request.params);
+      if (tries.length === 1) throw "Host rejected request: The disk is full.";
+    }
+    return before(command, input);
+  });
+  await send("Second");
+  expect(queued()?.textContent).toContain("A message couldn't be sent");
+  expect(queued()?.querySelector("[role=alert]")?.textContent).toBe("The disk is full.");
+  await press("Retry");
+  expect(tries).toHaveLength(2);
+  expect(tries[1]).toEqual(tries[0]);
+  expect(queued()?.querySelector("[role=alert]") ?? null).toBeNull();
+});
+
+it("changes, hands over and removes a message that waits on the machine", async () => {
+  await working();
+  host = { ...host!, revision: host!.revision + 1, session: { ...host!.session, queuedMessages: [{ id: "q1", text: "Later", attachments: [] }] } };
+  await vi.waitFor(() => expect(queued()?.textContent).toContain("Later"), { timeout: 4_000 });
+  await press("Edit queued message");
+  const box = queued()!.querySelector("textarea")!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(box, "Much later");
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await press("Save queued message");
+  expect(commands.at(-1)).toMatchObject({ type: "queueEdit", messageId: "q1", text: "Much later" });
+  await press("Steer");
+  expect(commands.at(-1)).toMatchObject({ type: "queueSteer", messageId: "q1" });
+  await press("Remove queued message");
+  expect(commands.at(-1)).toMatchObject({ type: "queueEdit", messageId: "q1" });
+  expect(commands.at(-1)).not.toHaveProperty("text");
+});
+
+it("takes back what a chat on a machine may do without asking", async () => {
+  const before = vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation(async (command, input) => {
+    const answer = await before(command, input);
+    return (input as { method?: string } | undefined)?.method === "environment.describe"
+      ? { ...(answer as HostDescriptor), capabilities: [...(answer as HostDescriptor).capabilities, "sessions.rules"] }
+      : answer;
+  });
+  const props = { session: shell(), visible: true, focused: true, inSplit: false, composerFocused: false, recents: [], onFocus: vi.fn(), onClose: vi.fn() } as unknown as SessionPaneProps;
+  await act(async () => root.render(createElement(ShellContext.Provider, { value: { projectOf: () => null } as unknown as ShellContextValue }, createElement(SessionPane, props))));
+  await settle();
+  await send("First");
+  host = { ...host!, revision: host!.revision + 1, session: { ...host!.session, toolAccess: { "codex:file-change": "always" } } };
+  await vi.waitFor(() => expect(byLabel("Ask first, 1 rule")).not.toBeNull(), { timeout: 4_000 });
+  await act(async () => byLabel("Ask first, 1 rule")!.click());
+  await act(async () => document.querySelector<HTMLButtonElement>("[data-access-rules]")!.click());
+  const ask = [...document.querySelectorAll<HTMLButtonElement>('[aria-label="File edits access"] [role=radio]')].find((choice) => choice.textContent === "Ask")!;
+  await act(async () => ask.click());
+  await settle();
+  expect(commands.at(-1)).toMatchObject({ type: "rules", sessionId: "host-session", toolAccess: {} });
+});
+
+it("knows a machine's models from last time while the machine is away", async () => {
+  await render();
+  expect(JSON.parse(localStorage.getItem("fibril.machineModels.v1:env")!)).toEqual(catalog);
+  // One that nothing in memory knows, as after a restart of the app.
+  const other = { ...machine, id: "resting", environmentId: "resting", name: "Attic" };
+  localStorage.setItem("fibril.machineModels.v1:resting", JSON.stringify(catalog));
+  const cwd = rememberRemoteProject("resting", { id: "project", name: "repo", cwd: "/home/me/repo" }).key;
+  const before = vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation(async (command, input) => (command === "remote_machines" ? [other] : before(command, input)));
+  away = "SSH connection failed: ssh: connect to host attic port 22: Operation timed out.";
+  act(() => root.unmount());
+  root = createRoot(container);
+  await render({ ...shell(), harness: "codex", model: "codex:gpt-test", modelSettings: {}, cwd });
+  expect(container.querySelector("[data-composer-box]")?.textContent).toContain("GPT Test");
 });

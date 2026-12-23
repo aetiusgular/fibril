@@ -998,13 +998,13 @@ mod tests {
     /// `getter!` at `:197-204`), while `emit` holds the webviews lock across
     /// its JS emit loop (`tauri-2.11.5/src/manager/mod.rs:548`, `:578`), so a
     /// background `emit` and any main-thread call that takes that lock
-    /// deadlock: the Mac dev build hung at start (retest R0.8, research note
-    /// AD), and a minimal Tauri 2.11.5 app hung 3 of 3 runs on Linux with the
-    /// feature and 0 of 3 without. The lock file shows the feature even when a
-    /// plugin is the one that turns it on: `tracing` is an optional dependency
-    /// of these three crates and nothing else adds it to them.
+    /// deadlock: the Mac dev build hung at start, and a minimal Tauri 2.11.5
+    /// app hung 3 of 3 runs on Linux with the feature and 0 of 3 without. The
+    /// lock file shows the feature even when a plugin is the one that turns it
+    /// on: `tracing` is an optional dependency of these three crates and
+    /// nothing else adds it to them.
     /// The invoke key Tauri then prints on a wrong key is kept out of the dev
-    /// log by `scripts/invoke-key-filter.mjs` (Mac test 0.8).
+    /// log by `scripts/invoke-key-filter.mjs`.
     #[test]
     fn tauri_tracing_stays_off() {
         let manifest = include_str!("../Cargo.toml");

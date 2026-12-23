@@ -1,6 +1,4 @@
-//! The activity log (wave 3, lane B). Detection only: nothing here blocks an
-//! action. Design: research note X, section 4; plan `parallel_build_w3.md`,
-//! lane card B.
+//! The activity log. Detection only: nothing here blocks an action.
 //!
 //! - `record`, `record_approval`: the write side lanes A and C call. Neither
 //!   returns an error or panics; before `init`, or with a full queue, the

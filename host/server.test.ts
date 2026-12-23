@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   mkdirSync,
   mkdtempSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -353,7 +354,8 @@ describe("remote host API", () => {
     expect((await call("projects.clone", { url: "/etc", parent: project.cwd })).value.error).toContain("Enter an https or ssh address");
     const own = (await call("projects.chat")).value.result;
     expect(own).toMatchObject({ chat: true });
-    expect(own.cwd.startsWith(join(directory, "chats"))).toBe(true);
+    // On a Mac the temporary folder is a link, and a chat gets the folder behind it.
+    expect(own.cwd.startsWith(join(realpathSync(directory), "chats"))).toBe(true);
 
     for (const [name, projectId] of [["a", made.id], ["b", own.id]])
       await call("commands.dispatch", { type: "create", commandId: name, projectId, harness: "codex", model: "codex:test", runtimeMode: "supervised" });
