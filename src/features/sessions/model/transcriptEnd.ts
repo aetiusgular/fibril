@@ -10,8 +10,16 @@ const ASK_GAP_PX = 12;
  * it out of view. Then it is the question.
  */
 export function pinToEnd(el: HTMLElement): number {
-  el.scrollTop = el.scrollHeight;
   const end = Math.max(0, el.scrollHeight - el.clientHeight);
+  const top = whereItFollows(el, end);
+  // Written once: a scroll by hand that arrives between two writes would count
+  // from the first, and jump down where it was to go up a little.
+  // The end itself is asked for past it, as heights are rounded.
+  el.scrollTop = top < end ? top : el.scrollHeight;
+  return top;
+}
+
+function whereItFollows(el: HTMLElement, end: number): number {
   const ask = el.getElementsByClassName(ASK_CARD_CLASS)[0];
   const content = ask?.closest("[data-transcript-content]");
   const clip = content?.parentElement;
@@ -22,11 +30,10 @@ export function pinToEnd(el: HTMLElement): number {
     content.getBoundingClientRect().top - clip.getBoundingClientRect().top;
   const gap =
     Number.parseFloat(getComputedStyle(el).scrollPaddingTop) || ASK_GAP_PX;
-  const above =
-    el.getBoundingClientRect().top +
-    gap -
-    (ask.getBoundingClientRect().top - glide);
-  if (above <= 0) return end;
-  el.scrollTop -= above;
-  return Math.max(0, end - above);
+  const askTop =
+    el.scrollTop +
+    ask.getBoundingClientRect().top -
+    glide -
+    el.getBoundingClientRect().top;
+  return Math.max(0, Math.min(end, askTop - gap));
 }
