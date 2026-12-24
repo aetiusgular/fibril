@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 
 /// The largest line from the helper: a tool result with a screenshot.
 #[cfg_attr(
-    all(not(target_os = "macos"), not(test)),
+    all(not(any(target_os = "macos", target_os = "linux")), not(test)),
     expect(dead_code, reason = "the helper is launched on macOS only")
 )]
 pub const MAX_LINE: usize = 64 * 1024 * 1024;
@@ -32,7 +32,7 @@ impl HelperClient {
     /// Takes a connected stream's two halves. `on_event` gets each event line
     /// (`record`, `exited`) and, once, `{"event":"closed"}`.
     #[cfg_attr(
-        all(not(target_os = "macos"), not(test)),
+        all(not(any(target_os = "macos", target_os = "linux")), not(test)),
         expect(dead_code, reason = "the helper is launched on macOS only")
     )]
     pub fn new(
@@ -139,7 +139,7 @@ impl HelperClient {
 }
 
 #[cfg_attr(
-    all(not(target_os = "macos"), not(test)),
+    all(not(any(target_os = "macos", target_os = "linux")), not(test)),
     expect(dead_code, reason = "the helper is launched on macOS only")
 )]
 fn read_line(reader: &mut BufReader<impl Read>) -> Option<Vec<u8>> {

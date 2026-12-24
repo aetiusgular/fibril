@@ -919,6 +919,8 @@ pub async fn browser_tab_open(
         .visible(false)
         // Until its tab is on screen. An agent can work in it before that.
         .inner_size(1280.0, 800.0)
+        // Far away until it has its place, see below.
+        .position(-20_000.0, -20_000.0)
         .on_navigation(|url| {
             allowed(url) || url.as_str() == "about:blank" || url.scheme() == "blob"
         })
@@ -955,6 +957,10 @@ pub async fn browser_tab_open(
     };
     let entry = name.clone();
     let built = page.build().and_then(|page| {
+        // macOS puts a window on screen when it becomes another's child, also
+        // one made invisible. A page that never loaded stayed there as a
+        // white sheet over the whole app.
+        tuck(&page)?;
         #[cfg(target_os = "macos")]
         let watching = with_page(&page, move |view| {
             apple::watch(&app, &name, view, url.as_str());
@@ -1032,6 +1038,52 @@ fn halt(page: &WebviewWindow) -> tauri::Result<()> {
     return page.eval("window.stop()");
 }
 
+/// Shows the page above the app's window.
+///
+/// macOS takes a hidden window out of its parent's children (seen on 27.2).
+/// Shown again by itself it is a window like any other, and the app's next
+/// click puts it behind. Becoming a
+/// child again also brings it on screen, and leaves the keyboard where it is.
+#[cfg(target_os = "macos")]
+fn reveal(window: &WebviewWindow, page: &WebviewWindow) -> tauri::Result<()> {
+    let (window, page_) = (window.clone(), page.clone());
+    page.run_on_main_thread(move || {
+        let parent = crate::macos::ns_window(&window);
+        let child = crate::macos::ns_window(&page_);
+        if let (Some(parent), Some(child)) = (parent, child) {
+            // SAFETY: on the main thread, and both windows are held here.
+            unsafe {
+                parent.addChildWindow_ordered(&child, objc2_app_kit::NSWindowOrderingMode::Above)
+            };
+        }
+    })
+}
+
+#[cfg(not(target_os = "macos"))]
+fn reveal(_window: &WebviewWindow, page: &WebviewWindow) -> tauri::Result<()> {
+    page.show()
+}
+
+/// Puts the page away. On macOS it is taken out of the children first, by name
+/// and not as a side effect of hiding.
+#[cfg(target_os = "macos")]
+fn tuck(page: &WebviewWindow) -> tauri::Result<()> {
+    let page_ = page.clone();
+    page.run_on_main_thread(move || {
+        if let Some(child) = crate::macos::ns_window(&page_) {
+            if let Some(parent) = child.parentWindow() {
+                parent.removeChildWindow(&child);
+            }
+            child.orderOut(None);
+        }
+    })
+}
+
+#[cfg(not(target_os = "macos"))]
+fn tuck(page: &WebviewWindow) -> tauri::Result<()> {
+    page.hide()
+}
+
 /// Lays the page over its tab, or hides it when `place` is absent.
 #[tauri::command]
 pub async fn browser_tab_place(
@@ -1060,7 +1112,7 @@ pub async fn browser_tab_place(
             }
             lay(&window.as_ref().window(), &page, place);
             if before.is_none() {
-                page.show().map_err(|e| e.to_string())?;
+                reveal(&window, &page).map_err(|e| e.to_string())?;
                 // Some window managers place a window only once it is shown.
                 lay(&window.as_ref().window(), &page, place);
                 // Showing it may take the keyboard away from the app.
@@ -1070,7 +1122,7 @@ pub async fn browser_tab_place(
             }
         }
         None if before.is_some() => {
-            page.hide().map_err(|e| e.to_string())?;
+            tuck(&page).map_err(|e| e.to_string())?;
             if ours {
                 let _ = window.set_focus();
             }

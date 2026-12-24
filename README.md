@@ -9,7 +9,7 @@
 Fibril runs the coding agents you already have, with your own sign-ins or your own local models. Every chat from every project is in one list. You can switch the agent in the middle of a chat, put chats from different projects next to each other, and read the whole command or the whole change before you allow it.
 
 > [!NOTE]
-> Fibril is early, and there are no downloads yet. It runs from source on Linux, where it was built and tested, and on macOS, where the main parts have been tried by hand. Computer use, voice input and the iOS simulator tab, which need a Mac, have not been tried yet. The Android tab has only been tried with a stand-in for a phone. Agents in the browser tab have been tried with Claude Code, Codex, Pi and OpenCode. Nobody has tried Windows.
+> Fibril is early, and there are no downloads yet. It runs from source on Linux, where it was built and tested, and on macOS, where the main parts have been tried by hand. Computer use has been tried with Claude Code on macOS and Codex on Linux with X11, each with a calculator; Wayland has not. It needs a helper you build yourself ([how](docs/building.md#computer-use)). Voice input and the iOS simulator tab, which need a Mac, have not been tried yet. The Android tab has only been tried with a stand-in for a phone. Agents in the browser tab have been tried with Claude Code, Codex, Pi and OpenCode. Nobody has tried Windows.
 
 ## What it does
 
@@ -19,6 +19,7 @@ Fibril runs the coding agents you already have, with your own sign-ins or your o
 - **Tabs next to the chat.** Terminal, browser, Markdown, files, and an Android phone or iOS simulator. Drag a tab to split. Two projects can share a split.
 - **Pictures and videos in an answer.** They show in the chat, and a video that is still being written opens once it is done. On Linux, videos need the GStreamer plugins of your system (on Debian and Ubuntu `gstreamer1.0-plugins-good` and `gstreamer1.0-libav`).
 - **Agents in the browser tab.** Claude Code, Codex, Pi and OpenCode can open a page in a tab and click, type and take pictures there while you watch. They ask before each new site, except for servers on this computer. Take the page over, give it back or stop them at any time. Chats on another machine do not have this yet.
+- **Agents in your other apps.** An agent can click and type in an app you allow for that chat, while the panel shows the app live. Stop it or take the app away at any time. macOS and Linux with X11, with [a helper you build](docs/building.md#computer-use).
 - **Projects.** Each has its chats, instructions, scheduled tasks and files.
 - **Your other machines.** Let a chat run on a desktop or a server that stays on, over SSH, with the models and sign-ins that are there. It goes on when you close Fibril ([how it works](docs/remote-access.md)).
 - **Artifacts.** The documents, pages and pictures your agents made, with their versions.
@@ -40,7 +41,7 @@ Fibril starts the agents' own programs and does not sell tokens. For local model
 You need Node.js 22 or newer, a stable Rust toolchain, and at least one agent that is installed and signed in ([agent setup](docs/providers.md)). Linux and macOS also need the usual build packages ([building](docs/building.md)).
 
 ```sh
-git clone https://github.com/opone111/fibril.git
+git clone https://github.com/aetiusgular/fibril.git
 cd fibril
 npm install
 npm run tauri dev

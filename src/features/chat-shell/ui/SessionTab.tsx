@@ -1,6 +1,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { formatFileSize } from "../../files/model/filePreview";
 import { ActivitySection } from "../../activity/ui/ActivitySection";
+import { AllowedApps, LiveApp, useLiveApp } from "../../computer-use/ui/LiveApp";
 import { PreviewServerSection } from "../../app-preview/ui/PreviewServerSection";
 import { SessionPrivacySection } from "../../privacy-view/ui/SessionPrivacy";
 import { sessionFacts } from "../../session-panel/model/sessionFacts";
@@ -62,6 +63,7 @@ function Body({ session, visible, onOpenFile, onOpenDiff, onOpenArtifact, onShow
   session: Session; visible: boolean; onOpenFile: (path: string) => void; onOpenDiff: (path: string) => void; onOpenArtifact: (id: string) => void; onShowInChat: (blockId: string) => void; onNewChatLike?: () => void; onCompact?: () => void;
 }) {
   const cwd = sessionWorkCwd(session);
+  const live = useLiveApp(session.id, !!session.busy, visible);
   const tasks = useMemo(() => latestTaskListBlock(session.blocks), [session.blocks]);
   const outputs = useMemo(() => sessionOutputList(session.blocks, cwd), [session.blocks, cwd]);
   const workers = useMemo(() => sessionWorkers(session.blocks), [session.blocks]);
@@ -93,7 +95,8 @@ function Body({ session, visible, onOpenFile, onOpenDiff, onOpenArtifact, onShow
           })}
         </PanelBlock>
       ) : null}
-      <PreviewSection blocks={session.blocks} cwd={cwd} />
+      {live ? <LiveApp chatId={session.id} frame={live} /> : <PreviewSection blocks={session.blocks} cwd={cwd} />}
+      <AllowedApps chatId={session.id} />
       <PanelBlock title="Progress">
         {tasks ? (
           <ol className="flex flex-col">

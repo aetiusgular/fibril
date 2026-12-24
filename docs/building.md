@@ -34,9 +34,29 @@ The results are under `target/release/bundle/`. On macOS the app is signed for y
 
 There is no update feed. A newer build is installed over the old one and keeps your chats.
 
-## The two Mac programs
+## Computer use
 
-`macos/computer-use-helper` and `macos/activity-collector` are separate programs with their own workspaces. The app works without them. [macos/README.md](../macos/README.md) says what they do.
+Agents reach other apps through a small helper around [Cua Driver](https://github.com/trycua/cua). Fibril works without it and then does not offer computer use. Download Cua Driver 0.84.1 from the project's releases, check it, and build the helper with it.
+
+On macOS, sign Fibril and the helper with the same certificate (a free Apple Development one is enough for your own Mac). The helper answers only a Fibril signed like itself:
+
+```sh
+CUA_DRIVER_BIN=/path/to/cua-driver \
+FIBRIL_HELPER_IDENTITY="Apple Development: You (TEAMID)" \
+macos/computer-use-helper/into-app.sh /path/to/Fibril.app
+```
+
+The first time an agent uses an app, Fibril shows how to switch on Accessibility and Screen Recording for "Fibril Computer Use".
+
+On Linux:
+
+```sh
+CUA_DRIVER_BIN=/path/to/cua-driver macos/computer-use-helper/bundle-linux.sh <prefix>
+```
+
+Fibril looks in `lib/fibril/computer-use` beside the folder its program is in. This was tried on X11 only. Without a compositing window manager, covered parts of a window are black in the pictures.
+
+`macos/activity-collector` is a second separate program, for macOS only. [macos/README.md](../macos/README.md) says what it does.
 
 ## Configuration
 

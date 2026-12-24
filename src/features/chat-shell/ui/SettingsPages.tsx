@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { IS_MAC } from "../../../platform/tauri/platform";
+import { IS_LINUX, IS_MAC } from "../../../platform/tauri/platform";
 import {
   applyChatFont, applySidebarBlur, applySidebarOpacity, applyThemePreference, isLightScheme, loadChatFont, loadInsetGlass, loadSidebarBlur, loadSidebarOpacity, loadThemePreference, loadTranscriptDetail,
   saveChatFont, saveInsetGlass, saveSidebarOpacity, saveThemePreference, saveTranscriptDetail, SIDEBAR_OPACITY_MIN, syncNativeGlass, type ChatFont, type ThemePreference,
@@ -159,7 +159,7 @@ export function CapabilitySettings() {
       <SettingRow title="Run commands" note={`Ask first shows a card before each command or change.${loadAgents().length ? " An agent you added decides itself when to ask." : ""}`}>
         <Choice label="Run commands" value={access} options={[["supervised", "Ask first"], ["auto-accept-edits", "Edit without asking"], ["full-access", "Never ask"]]} onChange={(next) => saveShellSettings({ access: next })} />
       </SettingRow>
-      {CAPABILITY_ROWS.filter(([id]) => id !== "computerUse" || IS_MAC).map(([id, title, note]) => (
+      {CAPABILITY_ROWS.filter(([id]) => id !== "computerUse" || IS_MAC || IS_LINUX).map(([id, title, note]) => (
         <SettingRow key={id} title={title} note={note}><Switch label={title} on={!off.includes(id)} onChange={(on) => setCapability(id, on)} /></SettingRow>
       ))}
     </>

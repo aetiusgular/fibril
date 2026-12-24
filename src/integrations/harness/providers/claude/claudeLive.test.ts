@@ -1068,6 +1068,10 @@ describe("claude Docker gateway connectors", () => {
     expect(spawned[1]).not.toContain("--strict-mcp-config");
     expect(spawned[1]).toEqual(expect.arrayContaining(["--resume", "sess_1"]));
     emit({ type: "system", subtype: "init", session_id: "sess_1" });
+    // The prompt waits until the connector is there.
+    await new Promise((done) => setTimeout(done, 60));
+    expect(parse().filter((message) => message.type === "user")).toHaveLength(userCount);
+    emit({ type: "control_response", response: { subtype: "success", request_id: parse()[added()].request_id, response: { added: ["notion-remote"] } } });
     await waitFor(
       () =>
         parse().filter((message) => message.type === "user").length > userCount,

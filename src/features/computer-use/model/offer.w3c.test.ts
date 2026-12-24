@@ -13,7 +13,7 @@ import {
 
 const on: ChatSwitch = { on: true };
 const context = (over: Partial<OfferContext> = {}): OfferContext => ({
-  isMac: true,
+  supported: true,
   cliPath: "/Applications/Fibril.app/Contents/MacOS/fibril",
   switchFor: () => on,
   readsImages: (model) => model === "claude-opus",
@@ -29,7 +29,7 @@ describe("when computer use is offered", () => {
 
   it("never on another platform", () => {
     expect(
-      computerUseBlock({ harness: "claude", model: "claude-opus" }, context({ isMac: false })),
+      computerUseBlock({ harness: "claude", model: "claude-opus" }, context({ supported: false })),
     ).toBe("platform");
   });
 

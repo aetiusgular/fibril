@@ -3,7 +3,10 @@ import {
   modelRoutePart,
   type LocalitySession,
 } from "../../server-locality/model/locality";
+import { IS_MAC } from "../../../platform/tauri/platform";
 import type { AppInfo, AppWarning } from "./client";
+
+const HERE = IS_MAC ? "this Mac" : "this computer";
 
 /**
  * What the approval card for one app says (C2, C5). Plain strings: the card
@@ -35,9 +38,9 @@ const WARNING_TEXT: Record<AppWarning, string> = {
   terminal:
     "This is a terminal. Typing into it runs commands as you, outside every sandbox and approval rule in Fibril.",
   finder:
-    "Finder can open, move, rename and delete any file you can, in any folder.",
+    "This is a file manager. It can open, move, rename and delete any file you can, in any folder.",
   systemSettings:
-    "System Settings can change privacy grants, the firewall, users and passwords.",
+    "These are the system's settings. They can change privacy grants, the firewall, users and passwords.",
   runsCode:
     "This app runs code or scripts it is given. Typing into it can run commands as you, outside every sandbox.",
 };
@@ -72,12 +75,12 @@ export function cardText(input: {
     reason: input.reason ? oneLine(input.reason) : "",
     scope: `The agent can open and quit ${name}, see all its windows, and click and type in it, outside the chat's sandbox. Its folders, network and permission mode do not change. Until you stop computer use or quit Fibril.`,
     screen: hosted
-      ? `Screenshots of ${name} go to the chat's model, which is not on this Mac: the provider sees them.`
-      : `Screenshots of ${name} go to the chat's model on this Mac.`,
+      ? `Screenshots of ${name} go to the chat's model, which is not on ${HERE}: the provider sees them.`
+      : `Screenshots of ${name} go to the chat's model on ${HERE}.`,
     ...(input.app.warning ? { warning: WARNING_TEXT[input.app.warning] } : {}),
     ...(input.app.path && !inSystemFolders(input.app.path)
       ? {
-          origin: `This copy lives at ${oneLine(input.app.path)}, outside /Applications, where any program you run can put an app. Check it is the one you expect.`,
+          origin: `This copy lives at ${oneLine(input.app.path)}, outside the folders for installed apps, where any program you run can put an app. Check it is the one you expect.`,
         }
       : {}),
     ...(input.withoutVision
@@ -97,7 +100,9 @@ export function inSystemFolders(path: string): boolean {
     !path.includes("/../") &&
     (path.startsWith("/Applications/") ||
       path.startsWith("/System/Applications/") ||
-      path.startsWith("/System/Library/CoreServices/"))
+      path.startsWith("/System/Library/CoreServices/") ||
+      // Linux: what the system, snap or flatpak put there.
+      ["/usr/", "/bin/", "/opt/", "/snap/", "/var/lib/flatpak/"].some((folder) => path.startsWith(folder)))
   );
 }
 

@@ -275,6 +275,8 @@ type Live = {
   turnEndPending: boolean;
   activeTurn: boolean;
   initDone: (() => void) | null;
+  /** The request that adds the app's servers, until it is answered. */
+  serversAsked?: { id: string; done?: () => void };
   initialized: boolean;
   emittedAssistant: string;
   /** A failed request in Claude Code's words, until the turn ends or goes on. */
@@ -945,6 +947,7 @@ async function ensureLive(
         new Error(current.failedRequest || "Claude Code exited"),
       );
       current?.initDone?.();
+      current?.serversAsked?.done?.();
       if (current) {
         current.turnDone = null;
         current.turnFailed = null;
@@ -978,12 +981,14 @@ async function ensureLive(
     // Before the first message, so its turn has them.
     const servers = claudeMcpServers(launch.gatewayConnectors);
     if (servers) {
-      await writeJson(
-        input.sessionId,
-        buildControlRequest(nextControlId(live), { subtype: "mcp_set_servers", servers }),
-      );
+      const id = nextControlId(live);
+      live.serversAsked = { id };
+      await writeJson(input.sessionId, buildControlRequest(id, { subtype: "mcp_set_servers", servers }));
     }
     await waitForInit(live, initTimeoutMs);
+    // A message sent before they are connected starts a turn without them,
+    // and Claude Code then tells the model that they are gone.
+    await waitForServers(live, SERVERS_TIMEOUT_MS);
     if (live.lost) throw new LostConversation();
     live.onEvent({
       type: "session.providerBound",
@@ -1161,6 +1166,12 @@ function handleLine(sessionId: string, live: Live, line: string): void {
   }
 
   if (type === "control_response") {
+    const answered = (rec.response as { request_id?: unknown } | undefined)?.request_id;
+    if (live.serversAsked && answered === live.serversAsked.id) {
+      live.serversAsked.done?.();
+      live.serversAsked = undefined;
+      return;
+    }
     markInitialized(live);
     return;
   }
@@ -2506,6 +2517,21 @@ function markInitialized(live: Live): void {
   live.initialized = true;
   live.initDone?.();
   live.initDone = null;
+}
+
+/** A slow server does not hold up the chat for longer than this. */
+const SERVERS_TIMEOUT_MS = 8000;
+
+function waitForServers(live: Live, timeoutMs: number): Promise<void> {
+  const asked = live.serversAsked;
+  if (!asked || live.exited) return Promise.resolve();
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, timeoutMs);
+    asked.done = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+  });
 }
 
 function waitForInit(live: Live, timeoutMs: number): Promise<void> {

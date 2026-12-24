@@ -1,4 +1,4 @@
-import { browserStep, isBrowserStep } from "../../core/browserStep";
+import { browserStep, screenKind } from "../../core/browserStep";
 import type {
   ApprovalTool,
   Attachment,
@@ -458,7 +458,8 @@ export function inferDefaultAgent(agents: Array<{ name: string }>): string | und
 }
 
 export function toolKindFromName(toolName: string): string {
-  if (isBrowserStep(toolName)) return "browser";
+  const screen = screenKind(toolName);
+  if (screen) return screen;
   const normalized = toolName.toLowerCase();
   if (isTaskListToolName(toolName)) return "tasks";
   if (normalized.includes("bash") || normalized.includes("command") || normalized.includes("shell")) {

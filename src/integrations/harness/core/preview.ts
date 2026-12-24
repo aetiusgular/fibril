@@ -17,6 +17,8 @@ export function extractToolPreview(
   update: Record<string, unknown>,
   tool: Record<string, unknown>,
 ): ToolPreview | undefined {
+  // Claude Code looking up one of its own tools: nothing in the project.
+  if (coerceString(update.name) === "ToolSearch" || coerceString(tool.name) === "ToolSearch") return undefined;
   const title =
     coerceString(update.title) ??
     coerceString(tool.title) ??
@@ -379,6 +381,7 @@ export function titleFromToolInput(
   if (isAgentToolName(name) || isAgentTool(kind)) {
     return agentToolTitle(input, name);
   }
+  if (name === "ToolSearch") return name;
   const preview = extractToolPreview(
     { title: name, name, kind, rawInput: input, input },
     { title: name, name, kind, rawInput: input },

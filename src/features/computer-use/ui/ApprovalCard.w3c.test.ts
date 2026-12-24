@@ -47,7 +47,7 @@ describe("ApprovalCard", () => {
       }),
     );
     expect(html).toContain("runs commands as you");
-    expect(html).toContain("not on this Mac");
+    expect(html).toContain("not on this computer");
   });
 
   it("offers only Deny when the app cannot be granted", () => {

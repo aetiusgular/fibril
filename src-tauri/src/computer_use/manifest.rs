@@ -35,7 +35,6 @@ pub const ALLOWED_TOOLS: &[&str] = &[
     "set_window_frame",
     "invoke_menu",
     "get_window_state",
-    "get_accessibility_tree",
     "verify_state",
     "parse_visual_regions",
     "get_screen_size",
@@ -99,7 +98,12 @@ pub fn manifest_yaml(grants: &[Grant]) -> Option<String> {
     }
     out.push_str("resources:\n  apps:\n");
     for id in ids {
-        out.push_str(&format!("    - bundle_id: {}\n", quote(id)));
+        let key = if id.starts_with('/') {
+            "executable"
+        } else {
+            "bundle_id"
+        };
+        out.push_str(&format!("    - {key}: {}\n", quote(id)));
         out.push_str("      launch: true\n");
         out.push_str("      windows: all\n");
         out.push_str("      terminate: driver_launched\n");
@@ -110,6 +114,9 @@ pub fn manifest_yaml(grants: &[Grant]) -> Option<String> {
 
 /// The same check `apps::parse_bundle_id` makes, for ids already granted.
 fn plain_id(id: &str) -> bool {
+    if id.starts_with('/') {
+        return id.len() <= 1024 && !id.chars().any(char::is_control);
+    }
     !id.is_empty()
         && id.len() <= 255
         && id

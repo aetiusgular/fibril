@@ -1,5 +1,5 @@
 blank_issues_enabled: true
 contact_links:
   - name: Security report
-    url: https://github.com/opone111/fibril/security/advisories/new
+    url: https://github.com/aetiusgular/fibril/security/advisories/new
     about: Report a vulnerability privately. Do not open a public issue.

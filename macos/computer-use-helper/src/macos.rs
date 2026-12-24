@@ -92,6 +92,15 @@ pub fn peer_pid(fd: c_int) -> Option<i32> {
     (rc == 0 && pid > 0).then_some(pid)
 }
 
+/// Whether a process is still there.
+pub fn process_alive(pid: i32) -> bool {
+    extern "C" {
+        fn kill(pid: i32, signal: i32) -> i32;
+    }
+    // SAFETY: signal 0 only looks.
+    unsafe { kill(pid, 0) == 0 }
+}
+
 /// Whether the peer's code meets `requirement`. It is identified by its audit
 /// token, not its pid, so a pid reused after the peer exits cannot pass.
 pub fn peer_meets(fd: c_int, requirement: &str) -> Option<bool> {
@@ -160,6 +169,53 @@ pub fn peer_meets(fd: c_int, requirement: &str) -> Option<bool> {
     }
 }
 
+#[link(name = "CoreFoundation", kind = "framework")]
+extern "C" {
+    static kCFBooleanTrue: CFTypeRef;
+}
+
+#[link(name = "ApplicationServices", kind = "framework")]
+extern "C" {
+    static kAXTrustedCheckOptionPrompt: CFStringRef;
+    fn AXIsProcessTrustedWithOptions(options: CFDictionaryRef) -> u8;
+}
+
+/// Whether macOS lets this app use Accessibility. `ask` has macOS put its
+/// question, and the app on its list, when it does not.
+pub fn accessibility_allowed(ask: bool) -> bool {
+    unsafe {
+        if !ask {
+            return AXIsProcessTrustedWithOptions(std::ptr::null()) != 0;
+        }
+        let keys = [kAXTrustedCheckOptionPrompt];
+        let values = [kCFBooleanTrue];
+        let options = CFDictionaryCreate(
+            std::ptr::null(),
+            keys.as_ptr(),
+            values.as_ptr(),
+            1,
+            &kCFTypeDictionaryKeyCallBacks,
+            &kCFTypeDictionaryValueCallBacks,
+        );
+        let allowed = AXIsProcessTrustedWithOptions(options) != 0;
+        if !options.is_null() {
+            CFRelease(options);
+        }
+        allowed
+    }
+}
+
+/// The same for Screen Recording.
+pub fn screen_recording_allowed(ask: bool) -> bool {
+    unsafe {
+        if ask {
+            CGRequestScreenCaptureAccess()
+        } else {
+            CGPreflightScreenCaptureAccess()
+        }
+    }
+}
+
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct CGPoint {
@@ -175,6 +231,8 @@ extern "C" {
     fn CGEventCreateMouseEvent(source: CFTypeRef, kind: u32, at: CGPoint, button: u32)
         -> CFTypeRef;
     fn CGEventPost(tap: u32, event: CFTypeRef);
+    fn CGPreflightScreenCaptureAccess() -> bool;
+    fn CGRequestScreenCaptureAccess() -> bool;
 }
 
 const COMBINED_SESSION_STATE: i32 = 0;

@@ -52,7 +52,7 @@ const session = {
   modelProvider: "ollama_local",
 };
 const context = {
-  isMac: true,
+  supported: true,
   cliPath: "/Applications/Fibril.app/Contents/MacOS/fibril",
   switchFor: () => ({ on: true }),
 };

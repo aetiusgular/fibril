@@ -21,9 +21,16 @@ mod base64;
 mod caller;
 mod driver;
 mod lines;
+#[cfg(target_os = "linux")]
+mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 mod mcp_client;
+#[cfg(target_os = "linux")]
+use linux as system;
+#[cfg(target_os = "macos")]
+use macos as system;
+mod permissions;
 mod recording;
 mod runtime;
 mod server;
@@ -80,6 +87,10 @@ fn parse_args(args: &[String], debug: bool) -> Result<Args, String> {
 
 fn main() {
     let argv: Vec<String> = std::env::args().skip(1).collect();
+    if argv.len() == 1 && argv[0] == permissions::CHECK_ARG {
+        println!("{}", permissions::own().to_json());
+        return;
+    }
     let args = match parse_args(&argv, cfg!(debug_assertions)) {
         Ok(args) => args,
         Err(error) => {
@@ -90,13 +101,13 @@ fn main() {
     std::process::exit(run(args));
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 fn run(_args: Args) -> i32 {
-    eprintln!("fibril-computer-use-helper: macOS only");
+    eprintln!("fibril-computer-use-helper: macOS and Linux only");
     2
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 fn run(args: Args) -> i32 {
     use std::os::unix::io::AsRawFd;
     use std::os::unix::net::UnixListener;
@@ -128,7 +139,7 @@ fn run(args: Args) -> i32 {
     );
     let shared = Arc::new(server::Shared::new(
         runtimes,
-        Box::new(macos::SystemMouse),
+        Box::new(system::SystemMouse),
         home,
         driver.is_file(),
     ));
@@ -153,7 +164,7 @@ fn run(args: Args) -> i32 {
         let socket = args.socket.clone();
         std::thread::spawn(move || loop {
             std::thread::sleep(Duration::from_secs(2));
-            if !process_alive(pid) {
+            if !system::process_alive(pid) {
                 shared.runtimes.stop_all(shared.mouse.as_ref());
                 let _ = std::fs::remove_file(&socket);
                 std::process::exit(0);
@@ -169,16 +180,16 @@ fn run(args: Args) -> i32 {
             Ok((stream, _)) => {
                 stream.set_nonblocking(false).ok();
                 let fd = stream.as_raw_fd();
+                #[cfg(target_os = "macos")]
                 let signed = requirement.and_then(|req| macos::peer_meets(fd, req));
-                let verdict = caller::decide(
-                    signed,
-                    macos::peer_pid(fd),
-                    args.fibril_pid,
-                    cfg!(debug_assertions),
-                );
+                // Programs carry no signature here: the pid is what there is.
+                #[cfg(target_os = "linux")]
+                let signed = None;
+                let by_pid = cfg!(debug_assertions) || cfg!(target_os = "linux");
+                let verdict = caller::decide(signed, system::peer_pid(fd), args.fibril_pid, by_pid);
                 match verdict {
                     caller::Verdict::Allow => {
-                        if requirement.is_none() {
+                        if cfg!(target_os = "macos") && requirement.is_none() {
                             eprintln!("fibril-computer-use-helper: debug build, caller checked by pid only");
                         }
                         server::serve(shared.clone(), stream);
@@ -202,14 +213,6 @@ fn run(args: Args) -> i32 {
             Err(_) => return 2,
         }
     }
-}
-
-#[cfg(target_os = "macos")]
-fn process_alive(pid: i32) -> bool {
-    extern "C" {
-        fn kill(pid: i32, signal: i32) -> i32;
-    }
-    unsafe { kill(pid, 0) == 0 }
 }
 
 #[cfg(test)]

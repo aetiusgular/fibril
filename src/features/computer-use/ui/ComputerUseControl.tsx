@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { IS_MAC } from "../../../platform/tauri/platform";
+import { IS_LINUX, IS_MAC } from "../../../platform/tauri/platform";
 import { Popover } from "../../../shared/ui/Popover";
 import { CursorMagicSelection, Square, X } from "../../../shared/ui/icons";
 import type { LocalitySession } from "../../server-locality/model/locality";
@@ -54,7 +54,7 @@ export function ComputerUseControl({
   const running = chatRunning(chatId);
   const view = controlView({
     block: computerUseBlock(session, {
-      isMac: IS_MAC,
+      supported: IS_MAC || IS_LINUX,
       cliPath: computerUseCliPath(),
     }, sw),
     on: sw.on,
@@ -126,7 +126,7 @@ export function ComputerUseControl({
           className="flex flex-col gap-2 p-3 text-[12px] text-content"
         >
           <label className="flex items-center justify-between gap-2">
-            <span className="font-medium">Let this chat use apps on this Mac</span>
+            <span className="font-medium">Let this chat use apps on this {IS_MAC ? "Mac" : "computer"}</span>
             <input
               type="checkbox"
               checked={sw.on}
@@ -199,7 +199,7 @@ export function ComputerUseControl({
                     setQuery(event.target.value);
                     setFound(undefined);
                   }}
-                  placeholder="Add an app: name or bundle id"
+                  placeholder={IS_MAC ? "Add an app: name or bundle id" : "Add an app by name"}
                   aria-label="App to add"
                   maxLength={255}
                   className="min-w-0 flex-1 rounded-md border border-content/15 bg-transparent px-2 py-1"
@@ -213,7 +213,7 @@ export function ComputerUseControl({
               </form>
               {found === null ? (
                 <p className="text-content/60">
-                  No app by that name or bundle id was found.
+                  No app by that name{IS_MAC ? " or bundle id" : ""} was found.
                 </p>
               ) : null}
               {found ? (

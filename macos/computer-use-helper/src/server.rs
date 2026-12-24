@@ -6,11 +6,12 @@
 //! | op | takes | answers |
 //! |---|---|---|
 //! | `hello` | `version` | `helperVersion`, `driver` (found or not) |
-//! | `start` | `runtime`, `manifest` | `pid`, `recording` (`on`, `error`) |
+//! | `start` | `runtime`, `manifest`, `watch` (optional) | `pid`, `recording` (`on`, `error`) |
 //! | `tools` | `runtime` | `tools` |
 //! | `call` | `runtime`, `name`, `arguments` | `result` |
 //! | `stop` | `runtime` | `ended`, `releasedButtons`, `warning` |
 //! | `resolve` | `query` | `app` or null |
+//! | `permissions` | `ask` (optional) | `accessibility`, `screenRecording` |
 //!
 //! `pid` is the runtime's one Cua process. `recording` is `{"on": true}`, or
 //! `{"on": false, "error": "<at most 300 chars>"}` when Cua refused to record;
@@ -37,6 +38,7 @@ use serde_json::{json, Value};
 
 use crate::apps::{self, App};
 use crate::lines::read_line_capped;
+use crate::permissions;
 use crate::runtime::Runtimes;
 use crate::stop::Mouse;
 
@@ -57,7 +59,7 @@ pub struct Shared {
 
 impl Shared {
     #[cfg_attr(
-        all(not(target_os = "macos"), not(test)),
+        all(not(any(target_os = "macos", target_os = "linux")), not(test)),
         expect(dead_code, reason = "called only from the macOS `run` in main.rs")
     )]
     pub fn new(
@@ -109,6 +111,16 @@ fn str_field<'a>(request: &'a Value, key: &str) -> Option<&'a str> {
     request.get(key).and_then(Value::as_str)
 }
 
+struct NoMouse;
+impl Mouse for NoMouse {
+    fn held(&self, _button: crate::stop::Button) -> Option<bool> {
+        Some(false)
+    }
+    fn release(&self, _button: crate::stop::Button) -> bool {
+        true
+    }
+}
+
 /// One request, answered.
 pub fn handle(shared: &Shared, request: &Value) -> Value {
     let id = request.get("id").cloned().unwrap_or(Value::Null);
@@ -127,10 +139,13 @@ pub fn handle(shared: &Shared, request: &Value) -> Value {
             ) else {
                 return fail(&id, "start needs runtime and manifest");
             };
-            match shared
-                .runtimes
-                .start(runtime, manifest, shared.mouse.as_ref())
-            {
+            let mouse = shared.mouse.as_ref();
+            let started = if request.get("watch") == Some(&Value::Bool(true)) {
+                shared.runtimes.watch(runtime, manifest, mouse)
+            } else {
+                shared.runtimes.start(runtime, manifest, mouse)
+            };
+            match started {
                 Ok(started) => ok(
                     &id,
                     json!({"pid": started.pid, "recording": started.recording}),
@@ -167,7 +182,13 @@ pub fn handle(shared: &Shared, request: &Value) -> Value {
             let Some(runtime) = str_field(request, "runtime") else {
                 return fail(&id, "stop needs runtime");
             };
-            let report = stop_now(shared, runtime);
+            // One that only looked never held a button: one that is down then
+            // is the person's own.
+            let report = if request.get("watch") == Some(&Value::Bool(true)) {
+                shared.runtimes.stop(runtime, &NoMouse)
+            } else {
+                stop_now(shared, runtime)
+            };
             ok(
                 &id,
                 json!({"ended": report.ended, "releasedButtons": report.released, "warning": report.warning}),
@@ -183,6 +204,12 @@ pub fn handle(shared: &Shared, request: &Value) -> Value {
                 json!({"app": apps::find(query, list).map(App::to_json)}),
             )
         }
+        Some("permissions") => {
+            if let Some(which) = str_field(request, "ask") {
+                permissions::ask(which);
+            }
+            ok(&id, permissions::now().to_json())
+        }
         _ => fail(&id, "unknown op"),
     }
 }
@@ -197,7 +224,7 @@ pub fn stop_now(shared: &Shared, runtime: &str) -> crate::stop::StopReport {
 /// Serves one verified connection until it closes. Every runtime ends when
 /// it does, so no grant outlives Fibril's connection.
 #[cfg_attr(
-    all(not(target_os = "macos"), not(test)),
+    all(not(any(target_os = "macos", target_os = "linux")), not(test)),
     expect(dead_code, reason = "called only from the macOS `run` in main.rs")
 )]
 pub fn serve(shared: Arc<Shared>, stream: UnixStream) {
@@ -297,6 +324,7 @@ mod tests {
                 bundle_id: "com.apple.calculator".into(),
                 name: Some("Calculator".into()),
                 path: "/System/Applications/Calculator.app".into(),
+                also: Vec::new(),
             }]);
         (root, Arc::new(shared))
     }

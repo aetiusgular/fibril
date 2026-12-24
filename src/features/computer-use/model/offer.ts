@@ -34,7 +34,8 @@ export type Offer =
   | { offered: false; switch: ChatSwitch; block?: OfferBlock };
 
 export type OfferContext = {
-  isMac: boolean;
+  /** macOS or Linux. */
+  supported: boolean;
   /** The desktop executable, from `app_cli_path`. */
   cliPath?: string;
   /** For tests; the stored switch otherwise. */
@@ -56,7 +57,7 @@ export function computerUseBlock(
   context: OfferContext,
   sw: ChatSwitch = (context.switchFor ?? chatSwitch)(session.id),
 ): OfferBlock | undefined {
-  if (!context.isMac) return "platform";
+  if (!context.supported) return "platform";
   if (!harnessCan(session.harness, "mcpInject")) return "harness";
   const reads =
     context.readsImages ??

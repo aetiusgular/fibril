@@ -1400,3 +1400,17 @@ describe("mapCodexSubagentSteps", () => {
     expect(steps[0]).not.toHaveProperty("detail");
   });
 });
+
+describe("Codex steps on the screen", () => {
+  const step = (server: string, tool: string, args: unknown) =>
+    mapCodexNotification("item/started", {
+      threadId: "t",
+      item: { type: "mcpToolCall", id: "m", server, tool, status: "inProgress", arguments: args },
+    }).events[0];
+  it("names the app's own computer use and browser by what they do", () => {
+    expect(step("fibril_computer_use", "launch_app", { name: "/usr/bin/galculator" })).toMatchObject({ kind: "computer-use" });
+    expect(step("fibril_computer_use", "click", {})).not.toMatchObject({ title: "fibril_computer_use:click" });
+    expect(step("playwright", "browser_navigate", { url: "https://example.com" })).toMatchObject({ kind: "browser", title: "Opened example.com" });
+    expect(step("other", "click", {})).toMatchObject({ kind: "other", title: "other:click" });
+  });
+});

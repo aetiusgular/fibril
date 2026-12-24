@@ -59,12 +59,17 @@ export type HelperState =
   | "stopped"
   | "running";
 
+/** What macOS lets the helper do. It asks the person for both, once. */
+export type Permissions = { accessibility: boolean; screenRecording: boolean };
+
 export type ComputerUseStatus = {
   helper: HelperState;
   /** Where Fibril looks for the helper, for Settings. */
   helperPath?: string;
   runningChats: string[];
   pending: AccessRequestView[];
+  /** As last read; absent before the helper ran. */
+  permissions?: Permissions;
 };
 
 export type StopReport = {
@@ -275,6 +280,38 @@ export async function stopComputerUse(chatId: string): Promise<StopReport> {
   }
 }
 
+/** The window an agent works in, as it looks now. */
+export type LiveFrame = { app: string; title?: string; src: string };
+
+/** One picture, or null while there is no window to see. Throws never. */
+export async function watchApp(chatId: string): Promise<LiveFrame | null> {
+  if (!inApp()) return null;
+  try {
+    const raw = await invoke<{ app?: unknown; title?: unknown; image?: unknown; mime?: unknown } | null>("computer_use_watch", { chatId });
+    if (!raw || typeof raw.image !== "string" || !/^[A-Za-z0-9+/=]+$/.test(raw.image)) return null;
+    const title = str(raw.title, 200);
+    return { app: str(raw.app, 80) || "An app", ...(title ? { title } : {}), src: `data:${raw.mime === "image/png" ? "image/png" : "image/jpeg"};base64,${raw.image}` };
+  } catch {
+    return null;
+  }
+}
+
+export const stopWatching = (chatId: string): void => { if (inApp()) void invoke("computer_use_watch_end", { chatId }).catch(() => undefined); };
+export const showApp = (chatId: string): void => { if (inApp()) void invoke("computer_use_show", { chatId }).catch(() => undefined); };
+
+/** Reads what macOS allows; with `ask`, has macOS ask and opens its page. */
+export async function checkPermissions(ask?: keyof Permissions): Promise<void> {
+  if (!inApp()) return;
+  try {
+    const permissions = sanitizePermissions(await invoke<unknown>("computer_use_permissions", { ask: ask ?? null }));
+    if (!permissions) return;
+    status = { ...status, permissions };
+    bump();
+  } catch {
+    // The helper is gone: the next request starts it again.
+  }
+}
+
 /** Looks an app up by bundle id or name through the helper. */
 export async function resolveApp(query: string): Promise<AppInfo | null> {
   if (!inApp()) return null;
@@ -366,6 +403,12 @@ export function sanitizeGrants(raw: unknown): GrantView[] {
   return out;
 }
 
+function sanitizePermissions(raw: unknown): Permissions | undefined {
+  const value = raw as Record<string, unknown> | null;
+  if (!value || typeof value.accessibility !== "boolean" || typeof value.screenRecording !== "boolean") return undefined;
+  return { accessibility: value.accessibility, screenRecording: value.screenRecording };
+}
+
 const HELPER_STATES: readonly HelperState[] = [
   "unsupported",
   "missing",
@@ -406,11 +449,13 @@ export function sanitizeStatus(raw: unknown): ComputerUseStatus {
     });
   }
   const helperPath = str(value.helperPath, 2048);
+  const permissions = sanitizePermissions(value.permissions);
   return {
     helper,
     runningChats,
     pending,
     ...(helperPath ? { helperPath } : {}),
+    ...(permissions ? { permissions } : {}),
   };
 }
 

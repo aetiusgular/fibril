@@ -170,7 +170,7 @@ impl GrantTable {
 
     /// Chats that hold at least one grant now.
     #[cfg_attr(
-        all(not(target_os = "macos"), not(test)),
+        all(not(any(target_os = "macos", target_os = "linux")), not(test)),
         expect(
             dead_code,
             reason = "only Core::stop_all, called from the macOS menu bar, uses it"

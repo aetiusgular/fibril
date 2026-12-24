@@ -18,7 +18,7 @@ describe("the approval card", () => {
     expect(card.app).toBe("Calculator (com.apple.calculator)");
     expect(card.scope).toMatch(/outside the chat's sandbox/);
     expect(card.scope).toMatch(/folders, network and permission mode do not change/);
-    expect(card.screen).toMatch(/not on this Mac/);
+    expect(card.screen).toMatch(/not on this computer/);
     expect(card.warning).toBeUndefined();
     expect(card.vision).toBeUndefined();
     expect(card.reason).toBe("to add the numbers");
@@ -34,7 +34,7 @@ describe("the approval card", () => {
       session: hostedSession,
     });
     expect(planted.title).toContain("(com.apple.Terminal)");
-    expect(planted.origin).toMatch(/outside \/Applications/);
+    expect(planted.origin).toMatch(/outside the folders for installed apps/);
     for (const path of [
       "/Applications/Calculator.app",
       "/System/Applications/Calculator.app",

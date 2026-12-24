@@ -31,7 +31,7 @@ fn plain_id(id: &str) -> bool {
 /// (`FIBRIL_HELPER_CERT_SHA1`, set by `bundle.sh`; plan section 3, call 4).
 /// Absent in a build without one.
 #[cfg_attr(
-    all(not(target_os = "macos"), not(test)),
+    all(not(any(target_os = "macos", target_os = "linux")), not(test)),
     expect(dead_code, reason = "called only from the macOS `run` in main.rs")
 )]
 pub fn built_requirement() -> Option<&'static str> {
@@ -78,7 +78,7 @@ pub enum Verdict {
 /// no requirement takes only the pid it was started for, and says so in its
 /// log: an agent that starts the helper itself can name its own pid.
 #[cfg_attr(
-    all(not(target_os = "macos"), not(test)),
+    all(not(any(target_os = "macos", target_os = "linux")), not(test)),
     expect(dead_code, reason = "called only from the macOS `run` in main.rs")
 )]
 pub fn decide(

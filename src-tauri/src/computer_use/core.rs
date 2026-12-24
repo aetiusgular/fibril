@@ -105,6 +105,103 @@ struct Pending {
     answered: Option<Instant>,
 }
 
+/// What Fibril remembers of an agent's windows.
+#[derive(Default)]
+struct Seen {
+    /// Each reading of a window that Cua numbered, newest last. An element's
+    /// token starts with that number and names nothing else.
+    readings: Vec<(String, i64, i64)>,
+    /// The window it last worked in.
+    last: Option<(i64, i64)>,
+}
+
+const MAX_READINGS: usize = 40;
+
+impl Seen {
+    fn note(&mut self, arguments: &Value, result: &Value) {
+        let of = |value: &Value| {
+            Some((
+                value.get("pid")?.as_i64()?,
+                value.get("window_id")?.as_i64()?,
+            ))
+        };
+        let said = result.get("structuredContent").unwrap_or(&Value::Null);
+        // An app that was just opened names its windows in a list.
+        let opened = || of(said.get("windows")?.as_array()?.first()?);
+        let Some(window) = of(said).or_else(|| of(arguments)).or_else(opened) else {
+            return;
+        };
+        self.last = Some(window);
+        if let Some(reading) = said.get("snapshot_id").and_then(Value::as_str) {
+            self.readings
+                .push((reading.to_string(), window.0, window.1));
+            if self.readings.len() > MAX_READINGS {
+                self.readings.remove(0);
+            }
+        }
+    }
+
+    /// Adds the window to a call that names a button by its token alone. Cua
+    /// says a token is enough, and then takes the call for one on the whole
+    /// screen, which no chat may use.
+    fn complete(&self, arguments: &mut Value) {
+        let Some(map) = arguments.as_object_mut() else {
+            return;
+        };
+        if map.contains_key("pid") && map.contains_key("window_id") {
+            return;
+        }
+        let known = map
+            .get("element_token")
+            .and_then(Value::as_str)
+            .and_then(|token| token.split(':').next())
+            .and_then(|reading| self.readings.iter().rev().find(|(id, _, _)| id == reading));
+        if let Some((_, pid, window)) = known {
+            map.insert("pid".into(), json!(pid));
+            map.insert("window_id".into(), json!(window));
+        }
+    }
+}
+
+/// Tools that act at a place or on what has the keyboard.
+const PLACED: &[&str] = &[
+    "click",
+    "double_click",
+    "right_click",
+    "drag",
+    "scroll",
+    "move_cursor",
+    "type_text",
+    "press_key",
+    "hotkey",
+    "set_value",
+];
+
+/// Why a call that says no app would be refused. Cua takes it for input on the
+/// whole screen and answers that the user refused it, which ends the work.
+fn placeless(name: &str, arguments: &Value) -> Option<&'static str> {
+    if !PLACED.contains(&name) || arguments.get("pid").is_some_and(Value::is_i64) {
+        return None;
+    }
+    Some(if arguments.get("element_token").is_some() {
+        "That element_token is from no reading Fibril knows. Call get_window_state for the window and build the token from the snapshot_id in its newest answer, as `<snapshot_id>:<row>`."
+    } else {
+        "Give pid and window_id of the app's window, from launch_app or list_windows."
+    })
+}
+
+/// The live picture of the window an agent works in.
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Frame {
+    pub app: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// Base64, as Cua gives it.
+    pub image: String,
+    pub mime: String,
+}
+
 /// How long an answer is kept for a model to collect.
 const ANSWER_TTL: Duration = Duration::from_secs(5 * 60);
 
@@ -113,6 +210,9 @@ struct RuntimeEntry {
     manifest: String,
     /// The runtime's pid, when the helper named one.
     pid: Option<u32>,
+    /// Started while the system still held something back. It is started again
+    /// once that is allowed: a process keeps the answer it first got.
+    held_back: bool,
 }
 
 /// Records that a runtime ended, so the check stops treating that pid's
@@ -147,6 +247,11 @@ struct Inner {
     /// Chats whose current turn is a plan turn: only look-only tools run
     /// (rules section 5, item 7; security review S6).
     planning: std::collections::HashSet<String>,
+    /// The windows each chat's agent has worked in.
+    seen: HashMap<String, Seen>,
+    /// The process that takes each chat's live picture: its id and manifest.
+    watchers: HashMap<String, (String, String)>,
+    permissions: Option<Permissions>,
 }
 
 impl Inner {
@@ -175,6 +280,30 @@ pub struct StopReport {
     pub warning: Option<String>,
 }
 
+/// What the system lets the helper do. macOS asks the person for both once.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Permissions {
+    pub accessibility: bool,
+    pub screen_recording: bool,
+}
+
+impl Permissions {
+    pub fn all(self) -> bool {
+        self.accessibility && self.screen_recording
+    }
+
+    /// What an agent hears while one is missing.
+    fn missing_text(self) -> String {
+        let missing = match (self.accessibility, self.screen_recording) {
+            (false, false) => "Accessibility and Screen Recording",
+            (false, true) => "Accessibility",
+            _ => "Screen Recording",
+        };
+        format!("macOS does not let Fibril Computer Use work yet: {missing} is off in System Settings, Privacy & Security. Fibril shows the user where to turn it on. Tell them you are waiting for that and end your turn; do not try another way.")
+    }
+}
+
 #[derive(Debug, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Status {
@@ -183,6 +312,9 @@ pub struct Status {
     pub helper_path: Option<String>,
     pub running_chats: Vec<String>,
     pub pending: Vec<PendingView>,
+    /// As last read; None before the helper was asked.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub permissions: Option<Permissions>,
 }
 
 pub struct Core {
@@ -315,7 +447,7 @@ impl Core {
         app_path: Option<&str>,
     ) -> Result<Grant, String> {
         if !self.supported {
-            return Err("Computer use runs on macOS only.".into());
+            return Err("Computer use runs on macOS and Linux only.".into());
         }
         let now = now_ms();
         let (grant, evicted) = {
@@ -376,6 +508,7 @@ impl Core {
                 pending.answer.get_or_insert(AccessAnswer::Denied);
             }
             inner.pending.retain(|_, p| p.view.chat_id != chat);
+            inner.seen.remove(chat);
             (ended, inner.runtimes.remove(chat))
         };
         self.answered.notify_all();
@@ -417,6 +550,7 @@ impl Core {
             }
             None => report.stopped = true,
         }
+        self.end_watch(chat);
         // Recorded once the helper has answered, so the runtime's last
         // recording writes fall inside its span (review W1).
         if let Some(runtime) = &runtime {
@@ -518,6 +652,14 @@ impl Core {
     fn resolve_request(&self, app: &str) -> (Option<AppInfo>, Option<String>) {
         let looked_up = self.resolve(app);
         match parse_bundle_id(app) {
+            // "org.gnome.Calculator" looks like a bundle id, and is an entry's
+            // name here: only the program behind it counts.
+            Ok(id) if cfg!(target_os = "linux") && !cfg!(test) && !id.starts_with('/') => {
+                match looked_up {
+                    Some(found) => (Some(found), None),
+                    None => (None, Some(format!("No app named \"{id}\" was found."))),
+                }
+            }
             Ok(id) => (
                 Some(
                     looked_up
@@ -587,7 +729,7 @@ impl Core {
 
     fn helper_or_launch(&self) -> Result<Arc<HelperClient>, String> {
         if !self.supported {
-            return Err("Computer use runs on macOS only.".into());
+            return Err("Computer use runs on macOS and Linux only.".into());
         }
         let mut guard = self.helper.lock().map_err(|_| "helper state poisoned")?;
         if let Some(helper) = guard.as_ref().filter(|helper| helper.is_open()) {
@@ -610,18 +752,49 @@ impl Core {
         Ok(client)
     }
 
+    /// What the system allows the helper, read now. `ask` names one of the two
+    /// for the system to ask about.
+    pub fn permissions(&self, ask: Option<&str>) -> Result<Permissions, String> {
+        let helper = self.helper_or_launch()?;
+        let reply = helper.request("permissions", json!({"ask": ask}), RESOLVE_TIMEOUT)?;
+        let read = |key: &str| reply.get(key).and_then(Value::as_bool).unwrap_or(false);
+        let now = Permissions {
+            accessibility: read("accessibility"),
+            screen_recording: read("screenRecording"),
+        };
+        let changed = self.lock().permissions.replace(now) != Some(now);
+        if changed {
+            (self.notify)(Notice::Changed {
+                chat: String::new(),
+            });
+        }
+        Ok(now)
+    }
+
+    /// The last answer while everything is allowed, else a new one.
+    fn allowed_now(&self) -> Result<Permissions, String> {
+        let known = self.lock().permissions;
+        match known {
+            Some(known) if known.all() && self.connected_helper().is_some() => Ok(known),
+            _ => self.permissions(None),
+        }
+    }
+
     /// The chat's runtime id, started or restarted to match its grants.
     fn ensure_runtime(&self, chat: &str) -> Result<(Arc<HelperClient>, String), String> {
         let generation = self.lock().generation(chat);
         let grants = self.grants(chat);
         let manifest = manifest_yaml(&grants).ok_or("No app is approved for this chat.")?;
         let helper = self.helper_or_launch()?;
+        let held_back = !self.allowed_now()?.all();
         let current = {
             let inner = self.lock();
-            inner
-                .runtimes
-                .get(chat)
-                .map(|r| (r.id.clone(), r.manifest == manifest))
+            inner.runtimes.get(chat).map(|r| {
+                (
+                    r.id.clone(),
+                    r.manifest == manifest && (held_back || !r.held_back),
+                )
+            })
         };
         if let Some((id, true)) = current {
             return Ok((helper, id));
@@ -664,9 +837,13 @@ impl Core {
                     id: id.clone(),
                     manifest,
                     pid: started_pid,
+                    held_back,
                 },
             );
             if let Some(previous) = previous {
+                drop(inner);
+                // The old one would go on beside it, with the old apps.
+                let _ = helper.request("stop", json!({"runtime": previous.id}), STOP_TIMEOUT);
                 note_runtime_end(chat, &previous);
             }
         }
@@ -676,7 +853,112 @@ impl Core {
         Ok((helper, id))
     }
 
+    /// The picture of the window the chat's agent works in, now. None when it
+    /// has none, or the window is gone.
+    pub fn watch(&self, chat: &str) -> Result<Option<Frame>, String> {
+        let (last, running) = {
+            let inner = self.lock();
+            (
+                inner.seen.get(chat).and_then(|seen| seen.last),
+                inner.runtimes.contains_key(chat),
+            )
+        };
+        let (Some((pid, window)), true) = (last, running) else {
+            self.end_watch(chat);
+            return Ok(None);
+        };
+        let (helper, id) = self.watcher(chat)?;
+        let reply = helper.request(
+            "call",
+            json!({
+                "runtime": id, "name": "get_window_state",
+                "arguments": look(pid, window, cfg!(target_os = "macos"))
+            }),
+            RESOLVE_TIMEOUT,
+        )?;
+        let result = reply.get("result").unwrap_or(&Value::Null);
+        let image = result
+            .get("content")
+            .and_then(Value::as_array)
+            .and_then(|parts| {
+                parts
+                    .iter()
+                    .find(|part| part.get("type").and_then(Value::as_str) == Some("image"))
+            });
+        let text = |value: Option<&Value>, max: usize| {
+            value
+                .and_then(Value::as_str)
+                .map(|text| printable(text, max))
+                .filter(|text| !text.is_empty())
+        };
+        let said = result.get("structuredContent").unwrap_or(&Value::Null);
+        Ok(image.and_then(|image| {
+            Some(Frame {
+                app: text(said.get("app_name"), 80).unwrap_or_else(|| "An app".into()),
+                title: text(said.get("window_title"), 200),
+                image: image.get("data")?.as_str()?.to_string(),
+                mime: match image.get("mimeType").and_then(Value::as_str) {
+                    Some("image/png") => "image/png".into(),
+                    _ => "image/jpeg".into(),
+                },
+            })
+        }))
+    }
+
+    /// Brings that window to the front, on the person's click.
+    pub fn show(&self, chat: &str) -> Result<(), String> {
+        let last = self.lock().seen.get(chat).and_then(|seen| seen.last);
+        let (pid, window) = last.ok_or("There is no window to show.")?;
+        let (helper, id) = self.watcher(chat)?;
+        helper
+            .request(
+                "call",
+                json!({"runtime": id, "name": "bring_to_front", "arguments": {"pid": pid, "window_id": window}}),
+                RESOLVE_TIMEOUT,
+            )
+            .map(|_| ())
+    }
+
+    fn watcher(&self, chat: &str) -> Result<(Arc<HelperClient>, String), String> {
+        let manifest = manifest_yaml(&self.grants(chat)).ok_or("No app is approved.")?;
+        let helper = self.helper_or_launch()?;
+        let known = self.lock().watchers.get(chat).cloned();
+        if let Some((id, same)) = known {
+            if same == manifest {
+                return Ok((helper, id));
+            }
+            self.end_watch(chat);
+        }
+        let id = format!("w-{}", &new_id()[..12]);
+        helper.request(
+            "start",
+            json!({"runtime": id, "manifest": manifest, "watch": true}),
+            START_TIMEOUT,
+        )?;
+        let other = self
+            .lock()
+            .watchers
+            .insert(chat.to_string(), (id.clone(), manifest));
+        if let Some((other, _)) = other {
+            let _ = helper.request(
+                "stop",
+                json!({"runtime": other, "watch": true}),
+                STOP_TIMEOUT,
+            );
+        }
+        Ok((helper, id))
+    }
+
+    /// Nobody looks any more.
+    pub fn end_watch(&self, chat: &str) {
+        let watcher = self.lock().watchers.remove(chat);
+        if let (Some((id, _)), Some(helper)) = (watcher, self.connected_helper()) {
+            let _ = helper.request("stop", json!({"runtime": id, "watch": true}), STOP_TIMEOUT);
+        }
+    }
+
     fn end_runtime(&self, chat: &str) {
+        self.end_watch(chat);
         let runtime = self.lock().runtimes.remove(chat);
         if let (Some(runtime), Some(helper)) = (&runtime, self.connected_helper()) {
             let _ = helper.request("stop", json!({"runtime": runtime.id}), STOP_TIMEOUT);
@@ -721,6 +1003,7 @@ impl Core {
                 };
                 let chat = {
                     let mut inner = self.lock();
+                    inner.watchers.retain(|_, (id, _)| id != runtime);
                     let chat = inner
                         .runtimes
                         .iter()
@@ -738,7 +1021,12 @@ impl Core {
                 }
             }
             Some("closed") => {
-                let gone: Vec<(String, RuntimeEntry)> = self.lock().runtimes.drain().collect();
+                let gone: Vec<(String, RuntimeEntry)> = {
+                    let mut inner = self.lock();
+                    inner.permissions = None;
+                    inner.watchers.clear();
+                    inner.runtimes.drain().collect()
+                };
                 for (chat, entry) in &gone {
                     note_runtime_end(chat, entry);
                 }
@@ -763,6 +1051,7 @@ impl Core {
         };
         let mut inner = self.lock();
         Self::open_cards(&mut inner);
+        let permissions = inner.permissions;
         let mut pending: Vec<PendingView> = inner
             .pending
             .values()
@@ -777,6 +1066,7 @@ impl Core {
             helper_path: self.launcher.location(),
             running_chats,
             pending,
+            permissions,
         }
     }
 
@@ -1051,7 +1341,7 @@ impl Backend for Core {
 
     fn request_access(&self, chat: &str, request: AccessRequest, wait: Duration) -> AccessAnswer {
         if !self.supported {
-            return AccessAnswer::Refused("Computer use runs on macOS only.".into());
+            return AccessAnswer::Refused("Computer use runs on macOS and Linux only.".into());
         }
         // Already granted: no card.
         if let Ok(id) = parse_bundle_id(&request.app) {
@@ -1077,6 +1367,17 @@ impl Backend for Core {
             Some(id) => id,
             None => {
                 let (resolved, refusal) = self.resolve_request(&request.app);
+                // Granted before, and asked for by its name now.
+                let known = resolved.as_ref().filter(|app| {
+                    self.grants(chat)
+                        .iter()
+                        .any(|g| g.bundle_id.eq_ignore_ascii_case(&app.bundle_id))
+                });
+                if let Some(app) = known {
+                    return AccessAnswer::Granted {
+                        bundle_id: app.bundle_id.clone(),
+                    };
+                }
                 if let Some(refusal) = refusal {
                     return AccessAnswer::Refused(refusal);
                 }
@@ -1167,14 +1468,36 @@ impl Backend for Core {
                 "An approval card is open in Fibril. Input waits until the user answers it.".into(),
             );
         }
+        if self.grants(chat).is_empty() {
+            return Err("No app is approved for this chat.".into());
+        }
+        let allowed = self.allowed_now()?;
+        if !allowed.all() {
+            return Err(allowed.missing_text());
+        }
         let (helper, id) = self.ensure_runtime(chat)?;
+        let mut arguments = arguments;
+        if let Some(seen) = self.lock().seen.get(chat) {
+            seen.complete(&mut arguments);
+        }
+        if let Some(why) = placeless(name, &arguments) {
+            return Err(why.into());
+        }
         let reply = helper.request(
             "call",
             json!({"runtime": id, "name": name, "arguments": arguments}),
             CALL_TIMEOUT,
         );
         match reply {
-            Ok(reply) => Ok(reply.get("result").cloned().unwrap_or(Value::Null)),
+            Ok(reply) => {
+                let result = reply.get("result").cloned().unwrap_or(Value::Null);
+                self.lock()
+                    .seen
+                    .entry(chat.to_string())
+                    .or_default()
+                    .note(&arguments, &result);
+                Ok(result)
+            }
             Err(error) => {
                 // A runtime that failed mid-call is started fresh next time.
                 if !helper.is_open() {
@@ -1187,6 +1510,21 @@ impl Backend for Core {
             }
         }
     }
+}
+
+/// What the live picture asks of `get_window_state`. The Linux driver refuses
+/// a call with a `screenshot_format`; its pictures are always PNG.
+fn look(pid: i64, window: i64, jpeg: bool) -> Value {
+    let mut ask = json!({
+        "pid": pid, "window_id": window,
+        "include_accessibility_tree": false,
+        "display_only": true,
+        "max_image_dimension": 1000
+    });
+    if jpeg {
+        ask["screenshot_format"] = json!("jpeg");
+    }
+    ask
 }
 
 #[cfg(test)]
@@ -1204,6 +1542,8 @@ pub mod tests {
         pub working: bool,
         /// How long the fake helper takes to answer `start`.
         pub start_delay: Duration,
+        /// What macOS says about Accessibility.
+        pub allowed: Arc<std::sync::atomic::AtomicBool>,
     }
 
     impl FakeLauncher {
@@ -1213,6 +1553,7 @@ pub mod tests {
                 launches: Arc::default(),
                 working: true,
                 start_delay: Duration::ZERO,
+                allowed: Arc::new(std::sync::atomic::AtomicBool::new(true)),
             }
         }
     }
@@ -1226,6 +1567,7 @@ pub mod tests {
             let (ours, theirs) = UnixStream::pair().unwrap();
             let log = self.log.clone();
             let start_delay = self.start_delay;
+            let allowed = self.allowed.clone();
             thread::spawn(move || {
                 let mut writer = theirs.try_clone().unwrap();
                 let mut pid = 100;
@@ -1236,12 +1578,22 @@ pub mod tests {
                     let id = request["id"].clone();
                     let reply = match request["op"].as_str().unwrap() {
                         "hello" => json!({"id": id, "ok": true}),
+                        "permissions" => {
+                            let on = allowed.load(Ordering::SeqCst);
+                            json!({"id": id, "ok": true, "accessibility": on, "screenRecording": true})
+                        }
                         "start" => {
                             thread::sleep(start_delay);
                             pid += 1;
                             json!({"id": id, "ok": true, "pid": pid})
                         }
                         "tools" => json!({"id": id, "ok": true, "tools": [{"name": "click"}]}),
+                        "call" if request["name"] == "get_window_state" => {
+                            json!({"id": id, "ok": true, "result": {
+                                "content": [{"type": "text", "text": "a tree"}, {"type": "image", "data": "aGk=", "mimeType": "image/jpeg"}],
+                                "structuredContent": {"pid": 7, "window_id": 70, "snapshot_id": "s01", "app_name": "Calculator", "window_title": "Calculator"}
+                            }})
+                        }
                         "call" => {
                             json!({"id": id, "ok": true, "result": {"content": [{"type": "text", "text": "done"}]}})
                         }
@@ -1285,6 +1637,136 @@ pub mod tests {
             true,
         );
         (core, log, notices)
+    }
+
+    #[test]
+    fn a_made_up_token_gets_an_answer_that_helps() {
+        let mut seen = Seen::default();
+        seen.note(
+            &json!({"pid": 7, "window_id": 70}),
+            &json!({"structuredContent": {"snapshot_id": "s00000001"}}),
+        );
+        let mut real = json!({"element_token": "s00000001:4"});
+        seen.complete(&mut real);
+        assert_eq!(placeless("click", &real), None);
+        let mut made_up = json!({"element_token": "s00000006:34"});
+        seen.complete(&mut made_up);
+        assert!(placeless("click", &made_up)
+            .unwrap()
+            .contains("snapshot_id"));
+        assert!(placeless("press_key", &json!({"key": "return"}))
+            .unwrap()
+            .contains("window_id"));
+        assert_eq!(placeless("launch_app", &json!({"name": "x"})), None);
+    }
+
+    #[test]
+    fn the_live_picture_asks_only_for_what_each_driver_takes() {
+        for (text, jpeg) in [
+            (include_str!("tools-macos.json"), true),
+            (include_str!("tools-linux.json"), false),
+        ] {
+            let list: Vec<Value> = serde_json::from_str(text).unwrap();
+            let tool = list
+                .iter()
+                .find(|tool| tool["name"] == "get_window_state")
+                .unwrap();
+            for name in look(1, 2, jpeg).as_object().unwrap().keys() {
+                assert!(
+                    tool["inputSchema"]["properties"].get(name).is_some(),
+                    "{name}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_button_named_by_its_token_gets_the_window_it_was_read_in() {
+        let (core, log, _) = core_with(FakeLauncher::new());
+        core.set_chat("c1", true);
+        core.grant("c1", "claude", "com.apple.calculator", None, None)
+            .unwrap();
+        core.runtime_call("c1", "get_window_state", json!({"pid": 7, "window_id": 70}))
+            .unwrap();
+        let sent = |token: &str| {
+            core.runtime_call("c1", "click", json!({"element_token": token}))
+                .unwrap();
+            log.lock().unwrap().last().unwrap()["arguments"].clone()
+        };
+        assert_eq!(
+            sent("s01:3"),
+            json!({"element_token": "s01:3", "pid": 7, "window_id": 70})
+        );
+        let calls = log.lock().unwrap().len();
+        let error = core
+            .runtime_call("c1", "click", json!({"element_token": "s99:3"}))
+            .unwrap_err();
+        assert!(error.contains("get_window_state"), "{error}");
+        assert_eq!(log.lock().unwrap().len(), calls, "never a guess");
+    }
+
+    #[test]
+    fn the_live_picture_comes_from_a_process_of_its_own() {
+        let (core, log, _) = core_with(FakeLauncher::new());
+        core.set_chat("c1", true);
+        core.grant("c1", "claude", "com.apple.calculator", None, None)
+            .unwrap();
+        assert!(core.watch("c1").unwrap().is_none(), "nothing to see yet");
+        core.runtime_call("c1", "get_window_state", json!({"pid": 7, "window_id": 70}))
+            .unwrap();
+        let frame = core.watch("c1").unwrap().unwrap();
+        assert_eq!(
+            (frame.app.as_str(), frame.image.as_str()),
+            ("Calculator", "aGk=")
+        );
+        core.watch("c1").unwrap();
+        let requests = log.lock().unwrap().clone();
+        let starts: Vec<_> = requests.iter().filter(|r| r["op"] == "start").collect();
+        assert_eq!(starts.len(), 2, "one for the agent, one that looks");
+        assert_eq!(starts[1]["watch"], true);
+        assert_eq!(requests.last().unwrap()["runtime"], starts[1]["runtime"]);
+        core.stop("c1");
+        let last = log.lock().unwrap().last().unwrap().clone();
+        assert_eq!(
+            (last["op"].as_str(), &last["watch"]),
+            (Some("stop"), &json!(true))
+        );
+        assert!(core.watch("c1").unwrap().is_none());
+    }
+
+    #[test]
+    fn a_runtime_waits_for_macos_and_starts_again_once_it_may() {
+        let launcher = FakeLauncher::new();
+        let allowed = launcher.allowed.clone();
+        allowed.store(false, Ordering::SeqCst);
+        let (core, log, _) = core_with(launcher);
+        core.set_chat("c1", true);
+        core.grant("c1", "claude", "com.apple.calculator", None, None)
+            .unwrap();
+        // Its tools are listed, so the agent knows them, and none runs.
+        assert_eq!(core.runtime_tools("c1").unwrap().len(), 1);
+        let error = core
+            .runtime_call("c1", "click", json!({"pid": 7, "window_id": 70}))
+            .unwrap_err();
+        assert!(error.contains("Accessibility is off"), "{error}");
+        assert!(!ops(&log).contains(&"call".to_string()));
+        assert_eq!(core.status().permissions.map(Permissions::all), Some(false));
+        allowed.store(true, Ordering::SeqCst);
+        assert!(core
+            .runtime_call("c1", "click", json!({"pid": 7, "window_id": 70}))
+            .is_ok());
+        let starts = ops(&log).iter().filter(|op| *op == "start").count();
+        assert_eq!(starts, 2, "the runtime that began without it is replaced");
+        core.runtime_call("c1", "click", json!({"pid": 7, "window_id": 70}))
+            .unwrap();
+        let asked = ops(&log).iter().filter(|op| *op == "permissions").count();
+        core.runtime_call("c1", "click", json!({"pid": 7, "window_id": 70}))
+            .unwrap();
+        assert_eq!(
+            ops(&log).iter().filter(|op| *op == "permissions").count(),
+            asked,
+            "not asked again once all is allowed"
+        );
     }
 
     fn ops(log: &Arc<Mutex<Vec<Value>>>) -> Vec<String> {
@@ -1437,17 +1919,37 @@ pub mod tests {
         let (core, log, _) = core_with(FakeLauncher::new());
         core.set_chat("c1", true);
         assert!(
-            core.runtime_call("c1", "click", json!({})).is_err(),
+            core.runtime_call("c1", "click", json!({"pid": 7, "window_id": 70}))
+                .is_err(),
             "no grant, no runtime"
         );
         assert!(ops(&log).is_empty(), "the helper was not even started");
         core.grant("c1", "claude", "com.apple.calculator", None, None)
             .unwrap();
-        let result = core.runtime_call("c1", "click", json!({"x": 1})).unwrap();
+        let result = core
+            .runtime_call("c1", "click", json!({"pid": 7, "window_id": 70, "x": 1}))
+            .unwrap();
         assert_eq!(result["content"][0]["text"], "done");
-        core.runtime_call("c1", "click", json!({})).unwrap();
-        assert_eq!(ops(&log), vec!["hello", "start", "call", "call"]);
-        let manifest = log.lock().unwrap()[1]["manifest"]
+        assert_eq!(
+            core.request_access(
+                "c1",
+                AccessRequest {
+                    app: "com.apple.calculator".into(),
+                    reason: String::new(),
+                },
+                Duration::ZERO,
+            ),
+            AccessAnswer::Granted {
+                bundle_id: "com.apple.calculator".into()
+            }
+        );
+        core.runtime_call("c1", "click", json!({"pid": 7, "window_id": 70}))
+            .unwrap();
+        assert_eq!(
+            ops(&log),
+            vec!["hello", "permissions", "start", "call", "call"]
+        );
+        let manifest = log.lock().unwrap()[2]["manifest"]
             .as_str()
             .unwrap()
             .to_string();
@@ -1455,8 +1957,10 @@ pub mod tests {
         assert!(manifest.contains("display: false"));
         core.grant("c1", "claude", "com.apple.TextEdit", None, None)
             .unwrap();
-        core.runtime_call("c1", "click", json!({})).unwrap();
-        assert_eq!(&ops(&log)[4..], ["start", "call"]);
+        core.runtime_call("c1", "click", json!({"pid": 7, "window_id": 70}))
+            .unwrap();
+        // The old runtime ends: it would go on beside the new one.
+        assert_eq!(&ops(&log)[5..], ["start", "stop", "call"]);
         assert!(core.status().running_chats.contains(&"c1".to_string()));
     }
 
@@ -1478,7 +1982,9 @@ pub mod tests {
             ),
             AccessAnswer::Pending
         );
-        let error = core.runtime_call("c1", "click", json!({})).unwrap_err();
+        let error = core
+            .runtime_call("c1", "click", json!({"pid": 7, "window_id": 70}))
+            .unwrap_err();
         assert!(error.contains("approval card is open"));
         assert!(!ops(&log).contains(&"call".to_string()));
         // Looking still works.
@@ -1487,7 +1993,9 @@ pub mod tests {
             .is_ok());
         let id = core.status().pending[0].request_id.clone();
         core.answer(&id, false, "claude").unwrap();
-        assert!(core.runtime_call("c1", "click", json!({})).is_ok());
+        assert!(core
+            .runtime_call("c1", "click", json!({"pid": 7, "window_id": 70}))
+            .is_ok());
     }
 
     #[test]
@@ -1500,7 +2008,9 @@ pub mod tests {
             .unwrap();
         let caller = {
             let core = core.clone();
-            thread::spawn(move || core.runtime_call("c1", "click", json!({})))
+            thread::spawn(move || {
+                core.runtime_call("c1", "click", json!({"pid": 7, "window_id": 70}))
+            })
         };
         // Wait until the start is in flight, then stop.
         for _ in 0..200 {
@@ -1531,7 +2041,8 @@ pub mod tests {
         core.set_chat("c1", true);
         core.grant("c1", "claude", "com.apple.calculator", None, None)
             .unwrap();
-        core.runtime_call("c1", "click", json!({})).unwrap();
+        core.runtime_call("c1", "click", json!({"pid": 7, "window_id": 70}))
+            .unwrap();
         assert!(core.revoke("c1", "com.apple.calculator"));
         assert_eq!(ops(&log).last().unwrap(), "stop");
         assert!(core.grants("c1").is_empty());
@@ -1544,7 +2055,8 @@ pub mod tests {
         core.set_chat("c1", true);
         core.grant("c1", "claude", "com.apple.calculator", None, None)
             .unwrap();
-        core.runtime_call("c1", "click", json!({})).unwrap();
+        core.runtime_call("c1", "click", json!({"pid": 7, "window_id": 70}))
+            .unwrap();
         let report = core.stop("c1");
         assert!(report.stopped);
         assert_eq!(report.ended, 1);
@@ -1556,7 +2068,9 @@ pub mod tests {
             .unwrap()
             .contains(&Notice::Changed { chat: "c1".into() }));
         // The next call asks for a grant again.
-        assert!(core.runtime_call("c1", "click", json!({})).is_err());
+        assert!(core
+            .runtime_call("c1", "click", json!({"pid": 7, "window_id": 70}))
+            .is_err());
     }
 
     #[test]
@@ -1701,7 +2215,9 @@ pub mod tests {
         core.set_chat("c1", true);
         core.grant("c1", "claude", "com.apple.calculator", None, None)
             .unwrap();
-        let error = core.runtime_call("c1", "click", json!({})).unwrap_err();
+        let error = core
+            .runtime_call("c1", "click", json!({"pid": 7, "window_id": 70}))
+            .unwrap_err();
         assert!(error.contains("missing"));
         assert_eq!(core.status().helper, "missing");
     }

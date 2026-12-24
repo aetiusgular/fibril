@@ -44,6 +44,10 @@ pub const CHANGED_EVENT: &str = "computer-use://changed";
 /// The helper's bundle, inside Fibril's own (`Contents/Helpers`).
 pub const HELPER_APP: &str = "Fibril Computer Use.app";
 
+/// The helper's program, in its folder on Linux.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+const HELPER_PROGRAM: &str = "fibril-computer-use-helper";
+
 pub struct ComputerUse {
     core: Arc<Core>,
     endpoint: OnceLock<String>,
@@ -56,7 +60,11 @@ impl ComputerUse {
             data,
         });
         Self {
-            core: Core::new(launcher, notify, cfg!(target_os = "macos")),
+            core: Core::new(
+                launcher,
+                notify,
+                cfg!(any(target_os = "macos", target_os = "linux")),
+            ),
             endpoint: OnceLock::new(),
         }
     }
@@ -72,7 +80,11 @@ fn helper_location() -> Option<PathBuf> {
         return Some(PathBuf::from(path));
     }
     let exe = std::env::current_exe().ok()?;
+    // <prefix>/bin/<exe> -> <prefix>/lib/fibril/computer-use
+    #[cfg(target_os = "linux")]
+    return Some(exe.parent()?.parent()?.join("lib/fibril/computer-use"));
     // Contents/MacOS/<exe> -> Contents/Helpers/<helper>
+    #[cfg(not(target_os = "linux"))]
     Some(exe.parent()?.parent()?.join("Helpers").join(HELPER_APP))
 }
 
@@ -83,15 +95,19 @@ struct SystemLauncher {
 
 impl HelperLauncher for SystemLauncher {
     fn location(&self) -> Option<String> {
-        cfg!(target_os = "macos")
+        cfg!(any(target_os = "macos", target_os = "linux"))
             .then(|| self.app.as_ref().map(|p| p.to_string_lossy().into_owned()))
             .flatten()
     }
 
     fn installed(&self) -> bool {
-        self.app
-            .as_ref()
-            .is_some_and(|app| app.join("Contents").join("MacOS").is_dir())
+        self.app.as_ref().is_some_and(|app| {
+            if cfg!(target_os = "linux") {
+                app.join(HELPER_PROGRAM).is_file()
+            } else {
+                app.join("Contents").join("MacOS").is_dir()
+            }
+        })
     }
 
     /// The helper writes each runtime's recording under
@@ -100,16 +116,19 @@ impl HelperLauncher for SystemLauncher {
         Some(self.data.as_ref()?.join("computer-use").join("recordings"))
     }
 
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     fn launch(&self, _events: EventSink) -> Result<HelperClient, String> {
-        Err("Computer use runs on macOS only.".into())
+        Err("Computer use runs on macOS and Linux only.".into())
     }
 
     /// Runs `/usr/bin/open -n -g -a <helper> --args serve ...` (rules
     /// section 5, item 2: a process Fibril starts outside any sandbox).
     /// Launch Services makes the helper its own app, so macOS credits the
     /// Accessibility and Screen Recording grants to it, not to Fibril.
-    #[cfg(target_os = "macos")]
+    ///
+    /// On Linux the helper is Fibril's own child; nothing there is credited
+    /// to an app.
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     fn launch(&self, events: EventSink) -> Result<HelperClient, String> {
         use std::os::unix::fs::DirBuilderExt;
         use std::os::unix::net::UnixStream;
@@ -141,21 +160,34 @@ impl HelperLauncher for SystemLauncher {
             .create(&dir)
             .map_err(|e| format!("Cannot make the helper's folder: {e}"))?;
         let socket = dir.join("h.sock");
-        let status = Command::new("/usr/bin/open")
-            .args(["-n", "-g", "-a"])
-            .arg(app)
-            .arg("--args")
+        #[cfg(target_os = "macos")]
+        let mut command = {
+            let mut open = Command::new("/usr/bin/open");
+            open.args(["-n", "-g", "-a"]).arg(app).arg("--args");
+            open
+        };
+        #[cfg(target_os = "linux")]
+        let mut command = Command::new(app.join(HELPER_PROGRAM));
+        command
             .arg("serve")
             .arg("--socket")
             .arg(&socket)
             .arg("--fibril-pid")
             .arg(std::process::id().to_string())
             .arg("--data")
-            .arg(&data)
-            .status()
+            .arg(&data);
+        let mut child = command
+            .stdin(std::process::Stdio::null())
+            .spawn()
             .map_err(|e| format!("Cannot start Fibril Computer Use: {e}"))?;
-        if !status.success() {
-            return Err("macOS did not open Fibril Computer Use.".into());
+        if cfg!(target_os = "macos") {
+            // `open` ends once the app is started.
+            if !child.wait().is_ok_and(|status| status.success()) {
+                return Err("macOS did not open Fibril Computer Use.".into());
+            }
+        } else {
+            // It goes when its socket closes; somebody has to take note of it.
+            std::thread::spawn(move || child.wait());
         }
         let started = Instant::now();
         let stream = loop {
@@ -443,6 +475,64 @@ pub async fn computer_use_stop(
 ) -> Result<StopReport, String> {
     let core = state.core.clone();
     blocking(move || core.stop(&chat_id)).await
+}
+
+/// One picture of the window the chat's agent works in. The window asks again
+/// and again while somebody looks.
+#[tauri::command]
+pub async fn computer_use_watch(
+    state: State<'_, ComputerUse>,
+    chat_id: String,
+) -> Result<Option<core::Frame>, String> {
+    let core = state.core.clone();
+    blocking(move || core.watch(&chat_id)).await?
+}
+
+#[tauri::command]
+pub async fn computer_use_watch_end(
+    state: State<'_, ComputerUse>,
+    chat_id: String,
+) -> Result<(), String> {
+    let core = state.core.clone();
+    blocking(move || core.end_watch(&chat_id)).await
+}
+
+/// Brings that window to the front.
+#[tauri::command]
+pub async fn computer_use_show(
+    state: State<'_, ComputerUse>,
+    chat_id: String,
+) -> Result<(), String> {
+    let core = state.core.clone();
+    blocking(move || core.show(&chat_id)).await?
+}
+
+/// What macOS lets the helper do. `ask` has macOS ask about one of the two and
+/// opens its page in System Settings.
+#[tauri::command]
+pub async fn computer_use_permissions(
+    state: State<'_, ComputerUse>,
+    ask: Option<String>,
+) -> Result<core::Permissions, String> {
+    let core = state.core.clone();
+    blocking(move || {
+        let page = match ask.as_deref() {
+            None => return core.permissions(None),
+            Some("accessibility") => "Privacy_Accessibility",
+            Some("screenRecording") => "Privacy_ScreenCapture",
+            Some(_) => return Err("Unknown permission.".into()),
+        };
+        let now = core.permissions(ask.as_deref())?;
+        if cfg!(target_os = "macos") && !now.all() {
+            let _ = Command::new("/usr/bin/open")
+                .arg(format!(
+                    "x-apple.systempreferences:com.apple.preference.security?{page}"
+                ))
+                .status();
+        }
+        Ok(now)
+    })
+    .await?
 }
 
 #[tauri::command]

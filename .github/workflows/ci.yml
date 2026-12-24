@@ -68,12 +68,15 @@ jobs:
           if-no-files-found: ignore
 
   mac-programs:
-    name: ${{ matrix.program }}
+    name: ${{ matrix.program }} (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        program: [activity-collector, computer-use-helper]
-    runs-on: macos-26
+        include:
+          - { program: activity-collector, os: macos-26 }
+          - { program: computer-use-helper, os: macos-26 }
+          - { program: computer-use-helper, os: ubuntu-24.04 }
+    runs-on: ${{ matrix.os }}
     defaults:
       run:
         working-directory: macos/${{ matrix.program }}

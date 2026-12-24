@@ -688,6 +688,9 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
     gatewayArgs.push(
       "-c",
       'mcp_servers.fibril_computer_use.env_vars=["FIBRIL_CU_ENDPOINT","FIBRIL_CU_TOKEN"]',
+      "-c",
+      // The app asks once for each app itself.
+      'mcp_servers.fibril_computer_use.default_tools_approval_mode="approve"',
     );
   }
   // The app asks about its own browser itself, once for each site.

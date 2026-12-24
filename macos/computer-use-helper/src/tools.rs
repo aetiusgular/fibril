@@ -12,7 +12,6 @@ pub const ALLOWED_TOOLS: &[&str] = &[
     "set_window_frame",
     "invoke_menu",
     "get_window_state",
-    "get_accessibility_tree",
     "verify_state",
     "parse_visual_regions",
     "get_screen_size",
@@ -40,7 +39,7 @@ pub const HELPER_ONLY_TOOLS: &[&str] =
 /// Relayed tools' arguments that make Cua write a file at a path the caller
 /// names. The recording grant covers the recording folder for the whole
 /// runtime, so either could write a forged `action.json` there (security
-/// review X10). Checked against Cua 0.37.0's schemas: `click.debug_image_out`
+/// review X10). Checked against Cua 0.84.1's schemas: `click.debug_image_out`
 /// (`platform-macos/src/tools/click.rs:356-359`, written by
 /// `cua-driver-core/src/image_utils.rs:134`) and
 /// `get_window_state.screenshot_out_file`
@@ -83,7 +82,7 @@ mod tests {
 
     #[test]
     fn no_relayed_tool_is_one_that_writes_files() {
-        // Cua 0.37.0 tools that write a file by design; none may be relayed.
+        // Cua 0.84.1 tools that write a file by design; none may be relayed.
         for tool in [
             "start_recording",
             "stop_recording",

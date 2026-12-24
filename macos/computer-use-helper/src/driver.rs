@@ -39,7 +39,8 @@ pub struct Launch {
 /// The environment every driver process gets. The helper clears its own
 /// environment before adding these, so nothing from the caller leaks in.
 pub fn base_env(home: &Path) -> Vec<(String, String)> {
-    vec![
+    let mut env = desktop_env(|key| std::env::var(key).ok());
+    env.extend([
         ("HOME".into(), home.to_string_lossy().into_owned()),
         ("PATH".into(), "/usr/bin:/bin:/usr/sbin:/sbin".into()),
         // C6: Cua's own calls off for this process, whatever its saved config.
@@ -48,7 +49,31 @@ pub fn base_env(home: &Path) -> Vec<(String, String)> {
         ("DO_NOT_TRACK".into(), "1".into()),
         ("CUA_TELEMETRY".into(), "0".into()),
         ("CUA_DRIVER_DISABLE_RUN_SCRIPT".into(), "1".into()),
-    ]
+    ]);
+    env
+}
+
+/// What a program on Linux needs to find the person's desktop: the display,
+/// the session bus and the kind of session. Nothing on macOS.
+fn desktop_env(read: impl Fn(&str) -> Option<String>) -> Vec<(String, String)> {
+    const NAMES: &[&str] = &[
+        "DISPLAY",
+        "XAUTHORITY",
+        "WAYLAND_DISPLAY",
+        "DBUS_SESSION_BUS_ADDRESS",
+        "XDG_RUNTIME_DIR",
+        "XDG_SESSION_TYPE",
+        "XDG_CURRENT_DESKTOP",
+        "XDG_DATA_DIRS",
+        "LANG",
+    ];
+    if !cfg!(target_os = "linux") {
+        return Vec::new();
+    }
+    NAMES
+        .iter()
+        .filter_map(|name| Some((name.to_string(), read(name)?)))
+        .collect()
 }
 
 /// The one Cua process of a runtime, bounded by the manifest at `manifest`.

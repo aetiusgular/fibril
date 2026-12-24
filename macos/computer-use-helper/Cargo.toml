@@ -20,3 +20,8 @@ publish = false
 # JSON for the socket protocol and the driver's MCP lines. Pinned to the
 # version the app already uses; it pulls in itoa, memchr, ryu and serde.
 serde_json = "=1.0.151"
+
+# Linux: the mouse buttons, over the X11 protocol (Xwayland on Wayland).
+[target.'cfg(target_os = "linux")'.dependencies]
+x11rb = { version = "0.13", features = ["xtest"] }
+libc = "0.2"

@@ -1628,7 +1628,10 @@ const LocalSessionPane = memo(function LocalSessionPane({
         {/* [w3-a] overlays */}
         {/* [w3-b] overlays */}
         {/* [w3-c] overlays */}
-        <ComputerUseCards_w3c session={session} />
+        <ComputerUseCards_w3c
+          session={session}
+          onSend={(text) => void onSubmit(session.id, text, [])}
+        />
         <ToolImageGalleryHost
           blocks={session.blocks}
           cwd={workCwd}

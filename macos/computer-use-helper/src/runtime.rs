@@ -56,6 +56,8 @@ struct Runtime {
     /// Records not yet sent, Cua's and the helper's, in call order.
     queue: Vec<Value>,
     calls: u32,
+    /// Only looks, for Fibril's live picture: it records and logs nothing.
+    watches: bool,
 }
 
 struct Slot {
@@ -182,7 +184,7 @@ fn random_hex() -> Result<String, String> {
 
 impl Runtimes {
     #[cfg_attr(
-        all(not(target_os = "macos"), not(test)),
+        all(not(any(target_os = "macos", target_os = "linux")), not(test)),
         expect(dead_code, reason = "called only from the macOS `run` in main.rs")
     )]
     pub fn new(driver: PathBuf, data: PathBuf, private: PathBuf, home: PathBuf) -> Self {
@@ -209,6 +211,23 @@ impl Runtimes {
     /// Starts a runtime for `id` with this manifest, replacing one already
     /// running under that id.
     pub fn start(&self, id: &str, manifest: &str, mouse: &dyn Mouse) -> Result<Started, String> {
+        self.begin(id, manifest, mouse, false)
+    }
+
+    /// The same for Fibril's live picture. A process of its own, so a look
+    /// never waits for the agent's call, nor makes what the agent last read
+    /// out of date.
+    pub fn watch(&self, id: &str, manifest: &str, mouse: &dyn Mouse) -> Result<Started, String> {
+        self.begin(id, manifest, mouse, true)
+    }
+
+    fn begin(
+        &self,
+        id: &str,
+        manifest: &str,
+        mouse: &dyn Mouse,
+        watches: bool,
+    ) -> Result<Started, String> {
         let id = runtime_id(id).ok_or("Bad runtime id")?.to_string();
         if !manifest_acceptable(manifest) {
             return Err("Bad manifest".into());
@@ -247,7 +266,12 @@ impl Runtimes {
         }
         // C7: screenshots on, the accessibility tree off. A runtime that
         // cannot record still runs; the helper then logs its calls itself.
-        let recording = runtime.start_recording();
+        runtime.watches = watches;
+        let recording = if watches {
+            json!({"on": true})
+        } else {
+            runtime.start_recording()
+        };
         let pid = runtime.child.id();
         let slot = Arc::new(Slot {
             pid,
@@ -331,6 +355,7 @@ impl Runtimes {
             read_only: HashSet::new(),
             queue: Vec::new(),
             calls: 0,
+            watches: false,
         };
         if let Err(error) = runtime.client.initialize(INIT_TIMEOUT) {
             runtime.finish(Duration::from_millis(200));
@@ -394,7 +419,7 @@ impl Runtimes {
         // Cua writes a turn before it answers (`tool.rs:2448-2455`), so
         // reading the folder now keeps its records in order with the helper's.
         runtime.collect();
-        if !runtime.recording_on || runtime.read_only.contains(name) {
+        if !runtime.watches && (!runtime.recording_on || runtime.read_only.contains(name)) {
             runtime.log_call(name, &arguments, &reply);
         }
         reply

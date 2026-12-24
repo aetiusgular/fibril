@@ -116,7 +116,7 @@ export function groupTitle(all: readonly Block[], live: boolean): string {
   const tools = steps.filter(isToolBlock);
   const onScreen = tools.filter((step) => isScreenTool(step) && !step.approval?.decided);
   if (onScreen.length > 0) {
-    const computer = onScreen.every((block) => /computer/i.test(`${block.tool?.title} ${block.text}`));
+    const computer = onScreen.every((block) => /computer/i.test(`${block.tool?.kind} ${block.tool?.title} ${block.text}`));
     const what = computer ? "the computer" : "the browser";
     if (onScreen.length === tools.length) return live ? `Using ${what}` : `Used ${what}, ${tools.length} ${tools.length === 1 ? "step" : "steps"}`;
     if (!live) return `${groupTitle(steps.filter((step) => !onScreen.includes(step)), false)}, used ${what}`;

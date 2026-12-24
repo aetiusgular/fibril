@@ -2,10 +2,10 @@
 //!
 //! Fibril answers the harness itself and keeps its own MCP session with the
 //! chat's Cua runtime behind it, so the runtime can start, stop and restart
-//! with a new manifest without the harness noticing. Before any app is
-//! granted the only tool is `request_app_access`, which raises the approval
-//! card. After a grant, the runtime's own tools are offered, filtered again
-//! to the allowed list.
+//! with a new manifest without the harness noticing. Every tool is offered
+//! from the start, because some harnesses read the list once (Codex) and would
+//! never see one that appears after a grant. Until an app is granted, every
+//! call but `request_app_access`, which raises the approval card, is refused.
 //!
 //! Every reply is built here from typed data. Text from the runtime is passed
 //! through as MCP content and never parsed for instructions.
@@ -21,6 +21,36 @@ use super::manifest::tool_allowed;
 
 pub const REQUEST_TOOL: &str = "request_app_access";
 pub const STATUS_TOOL: &str = "computer_use_status";
+/// What the pinned Cua Driver (0.84.1) offers, for the list before its runtime
+/// runs. `offered` narrows it the same way as the runtime's own answer.
+const CATALOGUE: &str = if cfg!(target_os = "macos") {
+    include_str!("tools-macos.json")
+} else if cfg!(target_os = "linux") {
+    include_str!("tools-linux.json")
+} else {
+    "[]"
+};
+/// Allowed, but not worth their room in a model's context: no step needs them.
+const UNLISTED: &[&str] = &[
+    "start_session",
+    "get_session",
+    "end_session",
+    "parse_visual_regions",
+    "get_screen_size",
+    "get_cursor_position",
+];
+/// Arguments for whole-screen work, which is refused here, and for agents that
+/// share one runtime, which chats never do.
+const UNLISTED_ARGUMENTS: &[&str] = &[
+    "session",
+    "cursor_id",
+    "capture_id",
+    "ui_tree_revision",
+    "target",
+    "scope",
+    "coordinate_frame",
+    "post_action_wait",
+];
 /// The protocol versions this server speaks, newest first.
 const PROTOCOL_VERSIONS: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 /// How long one `request_app_access` call waits for the card. Short enough
@@ -155,24 +185,12 @@ impl Facade {
 
     fn tools(&self, backend: &dyn Backend, grants: &[Grant]) -> Vec<Value> {
         let mut tools = vec![request_tool(), status_tool()];
-        if grants.is_empty() {
-            return tools;
-        }
-        // A runtime that did not start leaves only Fibril's own tools; the
-        // status tool says what is approved.
-        if let Ok(list) = backend.runtime_tools(&self.chat) {
-            tools.extend(
-                list.into_iter()
-                    .filter(|tool| {
-                        tool.get("name")
-                            .and_then(Value::as_str)
-                            .is_some_and(|name| {
-                                tool_allowed(name) && name != REQUEST_TOOL && name != STATUS_TOOL
-                            })
-                    })
-                    .map(with_annotations),
-            );
-        }
+        let list = if grants.is_empty() {
+            None
+        } else {
+            backend.runtime_tools(&self.chat).ok()
+        };
+        tools.extend(offered(list.unwrap_or_else(catalogue)));
         tools
     }
 
@@ -189,6 +207,14 @@ impl Facade {
         match name {
             REQUEST_TOOL => self.request(backend, &arguments),
             STATUS_TOOL => self.status(backend),
+            // The runtime would have to name every app and window there is, and
+            // this chat may know of its own only.
+            "list_apps" => self.apps(backend),
+            "list_windows" if arguments.get("pid").and_then(Value::as_i64).is_none() => {
+                let list = self.apps(backend);
+                let text = list["content"][0]["text"].as_str().unwrap_or("");
+                tool_error(&format!("Give the app's pid. {text}"))
+            }
             _ if !tool_allowed(name) => tool_error(&format!(
                 "{} is not offered in Fibril's computer use.",
                 printable(name, 64)
@@ -215,7 +241,7 @@ impl Facade {
             .map(|app| printable(app, MAX_APP))
             .unwrap_or_default();
         if app.trim().is_empty() {
-            return tool_error("Give the app's bundle id or name in `app`.");
+            return tool_error("Give the app's name in `app`.");
         }
         let reason = arguments
             .get("reason")
@@ -228,22 +254,45 @@ impl Facade {
         };
         match backend.request_access(&self.chat, request, ACCESS_WAIT) {
             AccessAnswer::Granted { bundle_id } => text_result(&format!(
-                "The user approved {bundle_id} for this chat. Call tools/list again if your tool list has not changed; then use list_windows or get_window_state on that app."
+                "The user approved {bundle_id} for this chat. {}",
+                how_to_open(&bundle_id)
             )),
             AccessAnswer::Denied => tool_error(
                 "The user denied access to that app. Do not ask for it again in this turn.",
             ),
             AccessAnswer::Pending => text_result(
-                "The approval card is still open in Fibril. Call request_app_access again with the same app to keep waiting.",
+                "The user has not answered the card in Fibril yet. Do not end your turn: call request_app_access again with the same app now, and it waits for the answer.",
             ),
             AccessAnswer::Refused(message) => tool_error(&message),
         }
     }
 
+    /// The chat's apps, and how to get to their windows.
+    fn apps(&self, backend: &dyn Backend) -> Value {
+        let grants = backend.grants(&self.chat);
+        if grants.is_empty() {
+            return self.status(backend);
+        }
+        let list: Vec<String> = grants
+            .iter()
+            .map(|grant| {
+                let name = grant.app_name.as_deref().unwrap_or(&grant.bundle_id);
+                let pids = running(&grant.bundle_id);
+                let open = if pids.is_empty() {
+                    String::new()
+                } else {
+                    format!(" It runs with pid {}.", pids.join(", "))
+                };
+                format!("{name}: {}{open}", how_to_open(&grant.bundle_id))
+            })
+            .collect();
+        text_result(&format!("This chat may use: {}", list.join(" ")))
+    }
+
     fn status(&self, backend: &dyn Backend) -> Value {
         let grants = backend.grants(&self.chat);
         if grants.is_empty() {
-            return text_result("No app is approved for this chat yet.");
+            return text_result("No app is approved for this chat yet. Call request_app_access with the app you need: the user answers on a card, and the other tools work on it then. An approval from before Fibril was restarted no longer counts.");
         }
         let list: Vec<String> = grants
             .iter()
@@ -256,12 +305,69 @@ impl Facade {
     }
 }
 
+/// How an agent gets from an approved app to its window.
+fn how_to_open(id: &str) -> String {
+    if id.starts_with('/') {
+        format!("Call launch_app with name \"{id}\" to open it: the answer has its pid and windows, which get_window_state takes.")
+    } else {
+        format!("Call launch_app with bundle_id \"{id}\", also when it is open already: the answer has its pid, which list_windows and get_window_state take.")
+    }
+}
+
+/// The processes of a program that is open already, at most eight. Only Linux
+/// needs it: opening an app twice there often starts it twice.
+fn running(id: &str) -> Vec<String> {
+    if !cfg!(target_os = "linux") || !id.starts_with('/') {
+        return Vec::new();
+    }
+    let Ok(processes) = std::fs::read_dir("/proc") else {
+        return Vec::new();
+    };
+    processes
+        .filter_map(Result::ok)
+        .filter(|entry| {
+            std::fs::read_link(entry.path().join("exe"))
+                .is_ok_and(|exe| exe == std::path::Path::new(id))
+        })
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .take(8)
+        .collect()
+}
+
+fn catalogue() -> Vec<Value> {
+    serde_json::from_str(CATALOGUE).unwrap_or_default()
+}
+
+/// The tools of a list that an agent gets to see, without the arguments that
+/// do nothing here.
+fn offered(list: Vec<Value>) -> impl Iterator<Item = Value> {
+    list.into_iter()
+        .filter(|tool| {
+            tool.get("name")
+                .and_then(Value::as_str)
+                .is_some_and(|name| {
+                    tool_allowed(name)
+                        && name != REQUEST_TOOL
+                        && name != STATUS_TOOL
+                        && !UNLISTED.contains(&name)
+                })
+        })
+        .map(|mut tool| {
+            if let Some(properties) = tool
+                .pointer_mut("/inputSchema/properties")
+                .and_then(Value::as_object_mut)
+            {
+                properties.retain(|name, _| !UNLISTED_ARGUMENTS.contains(&name.as_str()));
+            }
+            with_annotations(tool)
+        })
+}
+
 /// Tools that only look. Every other tool acts on an app.
 const LOOK_ONLY: &[&str] = &[
     "list_apps",
     "list_windows",
     "get_window_state",
-    "get_accessibility_tree",
     "verify_state",
     "parse_visual_regions",
     "get_screen_size",
@@ -313,18 +419,18 @@ fn initialize_result(params: &Value) -> Value {
         "protocolVersion": version,
         "capabilities": { "tools": { "listChanged": true } },
         "serverInfo": { "name": "fibril-computer-use", "version": env!("CARGO_PKG_VERSION") },
-        "instructions": "Computer use on this Mac, through Fibril. Each app needs the user's approval for this chat: call request_app_access with the app's bundle id or name first. Fibril itself is never available. The user can stop computer use at any time."
+        "instructions": "Computer use on this computer, through Fibril. Each app needs the user's approval for this chat: call request_app_access with the app's name first. Fibril itself is never available. The user can stop computer use at any time."
     })
 }
 
 fn request_tool() -> Value {
     json!({
         "name": REQUEST_TOOL,
-        "description": "Ask the user to let you control one Mac app in this chat. Give the app's bundle id (for example com.apple.calculator) or its name, and one sentence on why. The user approves or denies on a card in Fibril. No other computer-use tool works on an app until it is approved.",
+        "description": "Ask the user to let you control one app in this chat. Give the app's name, or on a Mac its bundle id (for example com.apple.calculator), and one sentence on why. The user approves or denies on a card in Fibril. No other computer-use tool works on an app until it is approved.",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "app": { "type": "string", "description": "Bundle id or app name." },
+                "app": { "type": "string", "description": "The app's name, or its bundle id on a Mac." },
                 "reason": { "type": "string", "description": "Why you need this app, in one sentence." }
             },
             "required": ["app"],
@@ -477,6 +583,33 @@ mod tests {
     }
 
     #[test]
+    fn the_chats_own_apps_are_listed_without_asking_the_runtime() {
+        let backend = Fake::new();
+        backend.grant("com.apple.calculator");
+        let mut facade = Facade::new("c1");
+        init(&mut facade, &backend);
+        let mut call = |name: &str, arguments: Value| {
+            facade
+                .handle(&backend, &json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":name,"arguments":arguments}}))
+                .unwrap()["result"]
+                .clone()
+        };
+        let apps = call("list_apps", json!({}));
+        let text = apps["content"][0]["text"].as_str().unwrap();
+        assert!(
+            text.contains("launch_app with bundle_id \"com.apple.calculator\""),
+            "{text}"
+        );
+        let windows = call("list_windows", json!({}));
+        assert_eq!(windows["isError"], true);
+        assert!(backend.calls.borrow().is_empty());
+        assert!(call("list_windows", json!({"pid": 7}))
+            .get("isError")
+            .is_none());
+        assert_eq!(backend.calls.borrow().len(), 1);
+    }
+
+    #[test]
     fn every_switch_on_or_off_tells_the_harness() {
         let backend = Fake::new();
         let mut facade = Facade::new("c1");
@@ -519,7 +652,7 @@ mod tests {
     }
 
     #[test]
-    fn before_a_grant_only_the_request_and_status_tools() {
+    fn before_a_grant_every_tool_is_listed_and_none_runs() {
         let backend = Fake::new();
         let mut facade = Facade::new("c1");
         init(&mut facade, &backend);
@@ -529,7 +662,13 @@ mod tests {
                 &json!({"jsonrpc":"2.0","id":1,"method":"tools/list"}),
             )
             .unwrap();
-        assert_eq!(names(&reply), vec![REQUEST_TOOL, STATUS_TOOL]);
+        let listed = names(&reply);
+        assert_eq!(listed[..2], [REQUEST_TOOL, STATUS_TOOL]);
+        if cfg!(any(target_os = "macos", target_os = "linux")) {
+            for name in ["launch_app", "get_window_state", "click", "type_text"] {
+                assert!(listed.iter().any(|tool| tool == name), "{name} missing");
+            }
+        }
         let reply = facade
             .handle(
                 &backend,
@@ -717,7 +856,7 @@ mod tests {
     }
 
     #[test]
-    fn a_runtime_that_does_not_start_leaves_fibrils_tools() {
+    fn a_runtime_that_does_not_start_leaves_the_same_list() {
         let mut backend = Fake::new();
         backend.runtime_ok = false;
         backend.grant("com.apple.calculator");
@@ -729,7 +868,25 @@ mod tests {
                 &json!({"jsonrpc":"2.0","id":1,"method":"tools/list"}),
             )
             .unwrap();
-        assert_eq!(names(&reply), vec![REQUEST_TOOL, STATUS_TOOL]);
+        assert_eq!(names(&reply).len(), 2 + catalogue().len());
+    }
+
+    #[test]
+    fn the_catalogues_hold_only_what_is_offered() {
+        for text in [
+            include_str!("tools-macos.json"),
+            include_str!("tools-linux.json"),
+        ] {
+            let list: Vec<Value> = serde_json::from_str(text).unwrap();
+            assert!(list.len() > 10);
+            let same: Vec<Value> = offered(list.clone())
+                .map(|mut tool| {
+                    tool.as_object_mut().unwrap().remove("annotations");
+                    tool
+                })
+                .collect();
+            assert_eq!(same, list);
+        }
     }
 
     #[test]

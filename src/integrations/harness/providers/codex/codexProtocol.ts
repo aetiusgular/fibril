@@ -1,4 +1,4 @@
-import { browserStep } from "../../core/browserStep";
+import { browserStep, screenKind } from "../../core/browserStep";
 import type {
   Attachment,
   RuntimeMode,
@@ -1232,9 +1232,9 @@ function mapToolItem(
     const tool = stringField(item, "tool") ?? "tool";
     const status = mapItemStatus(stringField(item, "status"), completed);
     const args = item.arguments;
-    const step = browserStep(tool, args);
-    const title = step ?? `${server}:${tool}`;
-    const kind = step ? "browser" : "other";
+    const full = `${server}__${tool}`;
+    const title = browserStep(full, args) ?? `${server}:${tool}`;
+    const kind = screenKind(full) ?? "other";
     const preview =
       extractToolPreview(
         { kind: "other", title, rawInput: args },

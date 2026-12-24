@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 description = "A chat-first desktop app for coding agents, based on Fibril"
 authors = ["Aetius Gular"]
-repository = "https://github.com/opone111/fibril"
+repository = "https://github.com/aetiusgular/fibril"
 license.workspace = true
 
 [lib]

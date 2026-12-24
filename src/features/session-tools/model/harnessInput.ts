@@ -32,7 +32,7 @@ import {
 import { computerUseCliPath as computerUseCliPath_w3c } from "../../computer-use/model/client";
 import { pageLaunchServer } from "../../page-agent/model/pageServer";
 import { withPageServer } from "../../page-agent/model/pageTools";
-import { IS_MAC as IS_MAC_w3c } from "../../../platform/tauri/platform";
+import { IS_LINUX, IS_MAC } from "../../../platform/tauri/platform";
 
 /** The session fields a harness turn's composer tools are built from. */
 type SessionTools = Pick<
@@ -113,7 +113,7 @@ export function sessionToolsInput(
   // Claude Code, Codex and the ACP harnesses, and every restart key, the way
   // gateway connectors do. Any other server under its name is dropped.
   const computerUse_w3c = computerUseLaunchServer_w3c(session, {
-    isMac: IS_MAC_w3c,
+    supported: IS_MAC || IS_LINUX,
     cliPath: computerUseCliPath_w3c(),
   });
   // The app's own browser joins them the same way, last of all.

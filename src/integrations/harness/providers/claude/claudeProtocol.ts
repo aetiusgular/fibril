@@ -1,4 +1,4 @@
-import { browserStep, isBrowserStep } from "../../core/browserStep";
+import { browserStep, screenKind } from "../../core/browserStep";
 import type {
   Attachment,
   RuntimeMode,
@@ -1334,7 +1334,10 @@ export function applyClaudeTaskTool(
 }
 
 export function toolKindFromName(toolName: string): string {
-  if (isBrowserStep(toolName)) return "browser";
+  const screen = screenKind(toolName);
+  if (screen) return screen;
+  // It finds one of its own tools, nothing in the project.
+  if (toolName === "ToolSearch") return "other";
   const normalized = toolName.toLowerCase();
   if (isTodoTool(toolName) || isClaudeTaskTool(toolName)) return "tasks";
   if (

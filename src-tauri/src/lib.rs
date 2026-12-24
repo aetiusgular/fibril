@@ -879,6 +879,10 @@ pub fn run() {
             computer_use::computer_use_revoke,
             computer_use::computer_use_answer,
             computer_use::computer_use_stop,
+            computer_use::computer_use_permissions,
+            computer_use::computer_use_watch,
+            computer_use::computer_use_watch_end,
+            computer_use::computer_use_show,
             computer_use::computer_use_resolve_app,
         ]))
         .build(context)

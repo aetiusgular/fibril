@@ -1,4 +1,7 @@
 //! Finding an app the agent named, so the card shows what is really granted.
+//!
+//! On Linux an app is its program's own file, which is what Cua checks a
+//! window's process against. A desktop entry leads to it.
 
 use serde_json::{json, Value};
 
@@ -7,6 +10,8 @@ pub struct App {
     pub bundle_id: String,
     pub name: Option<String>,
     pub path: String,
+    /// Other names it answers to: a desktop entry's id, a program's name.
+    pub also: Vec<String>,
 }
 
 impl App {
@@ -31,9 +36,11 @@ pub fn find<'a>(query: &str, apps: &'a [App]) -> Option<&'a App> {
     let named: Vec<&App> = apps
         .iter()
         .filter(|app| {
-            app.name
-                .as_deref()
-                .is_some_and(|name| name.eq_ignore_ascii_case(query))
+            app.also.iter().any(|also| also.eq_ignore_ascii_case(query))
+                || app
+                    .name
+                    .as_deref()
+                    .is_some_and(|name| name.eq_ignore_ascii_case(query))
                 || app
                     .path
                     .rsplit('/')
@@ -94,15 +101,125 @@ pub fn installed(home: &std::path::Path) -> Vec<App> {
                 bundle_id: bundle_id.chars().take(255).collect(),
                 name,
                 path: path.to_string_lossy().into_owned(),
+                also: Vec::new(),
             });
         }
     }
     apps
 }
 
+/// The apps with a desktop entry, read once.
 #[cfg(not(target_os = "macos"))]
-pub fn installed(_home: &std::path::Path) -> Vec<App> {
-    Vec::new()
+pub fn installed(home: &std::path::Path) -> Vec<App> {
+    let data = std::env::var("XDG_DATA_DIRS").unwrap_or_default();
+    let mut folders = vec![home.join(".local/share/applications")];
+    folders.extend(
+        data.split(':')
+            .chain(["/usr/local/share", "/usr/share"])
+            .filter(|dir| dir.starts_with('/'))
+            .map(|dir| std::path::Path::new(dir).join("applications")),
+    );
+    let mut apps: Vec<App> = Vec::new();
+    for folder in folders {
+        let Ok(entries) = std::fs::read_dir(&folder) else {
+            continue;
+        };
+        for entry in entries.filter_map(Result::ok).take(4000) {
+            let path = entry.path();
+            let Some(id) = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .and_then(|name| name.strip_suffix(".desktop"))
+            else {
+                continue;
+            };
+            let Ok(text) = std::fs::read_to_string(&path) else {
+                continue;
+            };
+            if let Some(app) = from_entry(id, &text, &program) {
+                // The person's own entry comes first and hides the system's.
+                if !apps.iter().any(|known| known.also[0] == app.also[0]) {
+                    apps.push(app);
+                }
+            }
+        }
+    }
+    apps
+}
+
+/// One desktop entry as an app, or None for one that is hidden or runs nothing.
+#[cfg(any(not(target_os = "macos"), test))]
+fn from_entry(id: &str, text: &str, program: &dyn Fn(&str) -> Option<String>) -> Option<App> {
+    let main = text
+        .split("\n[")
+        .find(|part| part.trim_start_matches('[').starts_with("Desktop Entry]"))?;
+    let value = |key: &str| {
+        main.lines()
+            .filter_map(|line| line.split_once('='))
+            .find(|(name, _)| name.trim() == key)
+            .map(|(_, value)| value.trim().to_string())
+    };
+    let yes = |key: &str| value(key).is_some_and(|v| v.eq_ignore_ascii_case("true"));
+    if yes("Hidden") || yes("NoDisplay") || value("Type").is_some_and(|t| t != "Application") {
+        return None;
+    }
+    let exec = value("Exec")?;
+    // `env A=b app %U`: what is run is the first word that is no setting.
+    let word = exec
+        .split_whitespace()
+        .map(|word| word.trim_matches('"'))
+        .find(|word| *word != "env" && !word.ends_with("/env") && !word.contains('='))?;
+    let path = program(word)?;
+    let file = path.rsplit('/').next().unwrap_or(&path).to_string();
+    Some(App {
+        bundle_id: path.clone(),
+        name: value("Name").map(|n| n.chars().filter(|c| !c.is_control()).take(80).collect()),
+        path,
+        also: vec![id.to_string(), file, word.to_string()],
+    })
+}
+
+/// The real file a command starts. Many are a small script whose last line
+/// hands over to the program; that program is the one with the window.
+#[cfg(not(target_os = "macos"))]
+fn program(word: &str) -> Option<String> {
+    let found = if word.starts_with('/') {
+        std::path::PathBuf::from(word)
+    } else {
+        ["/usr/local/bin", "/usr/bin", "/bin", "/snap/bin"]
+            .iter()
+            .map(|dir| std::path::Path::new(dir).join(word))
+            .find(|path| path.is_file())?
+    };
+    let mut path = found.canonicalize().ok()?;
+    for _ in 0..3 {
+        let Some(next) = hands_over(&path) else { break };
+        path = next;
+    }
+    path.to_str().map(str::to_string)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn hands_over(path: &std::path::Path) -> Option<std::path::PathBuf> {
+    use std::io::Read;
+    let mut text = Vec::new();
+    std::fs::File::open(path)
+        .ok()?
+        .take(64 * 1024)
+        .read_to_end(&mut text)
+        .ok()?;
+    if !text.starts_with(b"#!") {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&text);
+    text.lines()
+        .rev()
+        .filter_map(|line| line.trim().strip_prefix("exec "))
+        .filter_map(|rest| rest.split_whitespace().next())
+        .map(|word| word.trim_matches('"'))
+        .filter(|word| word.starts_with('/'))
+        .find_map(|word| std::path::Path::new(word).canonicalize().ok())
+        .filter(|next| next.is_file())
 }
 
 #[cfg(test)]
@@ -114,6 +231,29 @@ mod tests {
             bundle_id: id.into(),
             name: Some(name.into()),
             path: path.into(),
+            also: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_desktop_entry_names_the_program_behind_it() {
+        let program = |word: &str| Some(format!("/usr/lib/{word}/{word}"));
+        let text = "[Desktop Entry]\nType=Application\nName=Text Editor\nName[de]=Editor\nExec=env GTK_A=1 editor %U\n\n[Desktop Action new]\nName=New\nExec=other\n";
+        let app = from_entry("org.example.Editor", text, &program).unwrap();
+        assert_eq!(app.bundle_id, "/usr/lib/editor/editor");
+        assert_eq!(app.name.as_deref(), Some("Text Editor"));
+        let apps = [app];
+        for query in [
+            "text editor",
+            "org.example.editor",
+            "editor",
+            "/usr/lib/editor/editor",
+        ] {
+            assert!(find(query, &apps).is_some(), "{query}");
+        }
+        for hidden in ["NoDisplay=true", "Hidden=true", "Type=Link"] {
+            let text = format!("[Desktop Entry]\n{hidden}\nName=A\nExec=a\n");
+            assert!(from_entry("a", &text, &program).is_none(), "{hidden}");
         }
     }
 

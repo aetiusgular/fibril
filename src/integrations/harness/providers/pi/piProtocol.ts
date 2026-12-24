@@ -1,4 +1,4 @@
-import { browserStep, isBrowserStep } from "../../core/browserStep";
+import { browserStep, screenKind } from "../../core/browserStep";
 import { acpMcpServers } from "../../core/acp";
 import type { HarnessLaunchMcpServer } from "../../core/types";
 import { connectionWords } from "../../../../shared/lib/connectionWords";
@@ -709,7 +709,8 @@ export function textFromContent(content: unknown): string {
 }
 
 export function toolKindFromName(toolName: string): string {
-  if (isBrowserStep(toolName)) return "browser";
+  const screen = screenKind(toolName);
+  if (screen) return screen;
   const normalized = toolName.toLowerCase();
   if (isTaskListToolName(toolName)) return "tasks";
   if (
