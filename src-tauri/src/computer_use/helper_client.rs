@@ -238,8 +238,16 @@ mod tests {
             Box::new(move |event| sink.lock().unwrap().push(event)),
         );
         drop(theirs);
-        for _ in 0..100 {
-            if !client.is_open() {
+        // The event comes a moment after the connection counts as closed.
+        let told = || {
+            events
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|e| e["event"] == "closed")
+        };
+        for _ in 0..200 {
+            if !client.is_open() && told() {
                 break;
             }
             thread::sleep(Duration::from_millis(10));
@@ -248,10 +256,6 @@ mod tests {
         assert!(client
             .request("hello", json!({}), Duration::from_secs(5))
             .is_err());
-        assert!(events
-            .lock()
-            .unwrap()
-            .iter()
-            .any(|e| e["event"] == "closed"));
+        assert!(told());
     }
 }

@@ -12,11 +12,14 @@ pub struct App {
     pub path: String,
     /// Other names it answers to: a desktop entry's id, a program's name.
     pub also: Vec<String>,
+    /// The apps in it that show its windows: Docker.app only starts
+    /// "Docker Desktop.app", which lies inside it and has an id of its own.
+    pub inside: Vec<String>,
 }
 
 impl App {
     pub fn to_json(&self) -> Value {
-        json!({"bundleId": self.bundle_id, "name": self.name, "path": self.path})
+        json!({"bundleId": self.bundle_id, "name": self.name, "path": self.path, "inside": self.inside})
     }
 }
 
@@ -55,7 +58,6 @@ pub fn find<'a>(query: &str, apps: &'a [App]) -> Option<&'a App> {
 /// The apps in the usual folders, read once. macOS only.
 #[cfg(target_os = "macos")]
 pub fn installed(home: &std::path::Path) -> Vec<App> {
-    use std::process::{Command, Stdio};
     let mut folders = vec![
         std::path::PathBuf::from("/Applications"),
         std::path::PathBuf::from("/Applications/Utilities"),
@@ -74,19 +76,7 @@ pub fn installed(home: &std::path::Path) -> Vec<App> {
             if path.extension().and_then(|e| e.to_str()) != Some("app") {
                 continue;
             }
-            let plist = path.join("Contents").join("Info.plist");
-            // plutil reads binary and XML plists; an argument list, no shell.
-            let Ok(output) = Command::new("/usr/bin/plutil")
-                .args(["-convert", "json", "-o", "-", "--"])
-                .arg(&plist)
-                .env_clear()
-                .stdin(Stdio::null())
-                .stderr(Stdio::null())
-                .output()
-            else {
-                continue;
-            };
-            let Ok(info) = serde_json::from_slice::<Value>(&output.stdout) else {
+            let Some(info) = info(&path) else {
                 continue;
             };
             let Some(bundle_id) = info.get("CFBundleIdentifier").and_then(Value::as_str) else {
@@ -100,12 +90,64 @@ pub fn installed(home: &std::path::Path) -> Vec<App> {
             apps.push(App {
                 bundle_id: bundle_id.chars().take(255).collect(),
                 name,
+                inside: windowed(&path),
                 path: path.to_string_lossy().into_owned(),
                 also: Vec::new(),
             });
         }
     }
     apps
+}
+
+/// An app's Info.plist. plutil reads binary and XML plists; an argument list,
+/// no shell.
+#[cfg(target_os = "macos")]
+fn info(app: &std::path::Path) -> Option<Value> {
+    use std::process::{Command, Stdio};
+    let output = Command::new("/usr/bin/plutil")
+        .args(["-convert", "json", "-o", "-", "--"])
+        .arg(app.join("Contents").join("Info.plist"))
+        .env_clear()
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    serde_json::from_slice(&output.stdout).ok()
+}
+
+/// The apps beside an app's own program that a person sees. The helpers in
+/// other folders, and those that run unseen, stay out.
+#[cfg(target_os = "macos")]
+fn windowed(app: &std::path::Path) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(app.join("Contents").join("MacOS")) else {
+        return Vec::new();
+    };
+    entries
+        .filter_map(Result::ok)
+        .take(200)
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().and_then(|e| e.to_str()) == Some("app"))
+        // A link could name an app that lies somewhere else.
+        .filter(|path| path.symlink_metadata().is_ok_and(|meta| meta.is_dir()))
+        .filter_map(|path| seen_app(&info(&path)?))
+        .take(4)
+        .collect()
+}
+
+/// The bundle id of an app that shows itself in the Dock.
+#[cfg(any(target_os = "macos", test))]
+fn seen_app(info: &Value) -> Option<String> {
+    let yes = |key: &str| match info.get(key) {
+        Some(Value::Bool(on)) => *on,
+        Some(Value::Number(n)) => n.as_i64() != Some(0),
+        Some(Value::String(text)) => text != "0" && !text.eq_ignore_ascii_case("no"),
+        _ => false,
+    };
+    if yes("LSUIElement") || yes("LSBackgroundOnly") {
+        return None;
+    }
+    let id = info.get("CFBundleIdentifier")?.as_str()?;
+    Some(id.chars().take(255).collect())
 }
 
 /// The apps with a desktop entry, read once.
@@ -176,6 +218,7 @@ fn from_entry(id: &str, text: &str, program: &dyn Fn(&str) -> Option<String>) ->
         name: value("Name").map(|n| n.chars().filter(|c| !c.is_control()).take(80).collect()),
         path,
         also: vec![id.to_string(), file, word.to_string()],
+        inside: Vec::new(),
     })
 }
 
@@ -232,6 +275,24 @@ mod tests {
             name: Some(name.into()),
             path: path.into(),
             also: Vec::new(),
+            inside: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn only_an_app_with_a_face_counts_as_the_window() {
+        let id = |info: Value| seen_app(&info);
+        assert_eq!(
+            id(json!({"CFBundleIdentifier": "com.electron.dockerdesktop"})).as_deref(),
+            Some("com.electron.dockerdesktop")
+        );
+        for unseen in [
+            json!({"CFBundleIdentifier": "x.y", "LSUIElement": true}),
+            json!({"CFBundleIdentifier": "x.y", "LSUIElement": "1"}),
+            json!({"CFBundleIdentifier": "x.y", "LSBackgroundOnly": 1}),
+            json!({}),
+        ] {
+            assert_eq!(id(unseen), None);
         }
     }
 

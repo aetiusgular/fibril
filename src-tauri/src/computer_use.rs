@@ -441,16 +441,18 @@ pub async fn computer_use_grant(
     blocking(move || {
         // The app's folder, for the collector to follow (B2). Looked up here,
         // never taken from the webview.
-        let app_path = core
+        let found = core
             .resolve(&bundle_id)
-            .filter(|app| app.bundle_id.eq_ignore_ascii_case(&bundle_id))
-            .and_then(|app| app.path);
-        core.grant(
+            .filter(|app| app.bundle_id.eq_ignore_ascii_case(&bundle_id));
+        let app_path = found.as_ref().and_then(|app| app.path.clone());
+        let inside = found.map(|app| app.inside).unwrap_or_default();
+        core.grant_with(
             &chat_id,
             &harness,
             &bundle_id,
             app_name.as_deref(),
             app_path.as_deref(),
+            &inside,
         )
     })
     .await?

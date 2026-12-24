@@ -80,6 +80,9 @@ pub struct AppInfo {
     pub path: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub warning: Option<AppWarning>,
+    /// The apps in it that show its windows, such as Docker Desktop in Docker.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub inside: Vec<String>,
 }
 
 #[derive(Clone, Debug, serde::Serialize)]
@@ -127,7 +130,13 @@ impl Seen {
         };
         let said = result.get("structuredContent").unwrap_or(&Value::Null);
         // An app that was just opened names its windows in a list.
-        let opened = || of(said.get("windows")?.as_array()?.first()?);
+        let opened = || {
+            let windows = said.get("windows")?.as_array()?;
+            of(windows
+                .iter()
+                .find(|window| in_sight(window))
+                .or(windows.first())?)
+        };
         let Some(window) = of(said).or_else(|| of(arguments)).or_else(opened) else {
             return;
         };
@@ -161,6 +170,20 @@ impl Seen {
             map.insert("window_id".into(), json!(window));
         }
     }
+}
+
+/// Whether a window is one a person sees: on the screen, and more than the
+/// strip an app keeps for the menu bar.
+fn in_sight(window: &Value) -> bool {
+    let size = |side: &str| {
+        window
+            .pointer(&format!("/bounds/{side}"))
+            .and_then(Value::as_f64)
+            .unwrap_or(0.0)
+    };
+    window.get("is_on_screen") != Some(&json!(false))
+        && size("height") > 60.0
+        && size("width") > 60.0
 }
 
 /// Tools that act at a place or on what has the keyboard.
@@ -437,7 +460,8 @@ impl Core {
         self.lock().grants.active(chat, now_ms())
     }
 
-    /// The user granted an app from the card or the popover.
+    /// A grant of an app that shows its own windows.
+    #[cfg(test)]
     pub fn grant(
         &self,
         chat: &str,
@@ -445,6 +469,20 @@ impl Core {
         bundle_id: &str,
         app_name: Option<&str>,
         app_path: Option<&str>,
+    ) -> Result<Grant, String> {
+        self.grant_with(chat, harness, bundle_id, app_name, app_path, &[])
+    }
+
+    /// The user granted an app from the card or the popover. `inside` names the
+    /// apps in it that show its windows, as the helper found them.
+    pub fn grant_with(
+        &self,
+        chat: &str,
+        harness: &str,
+        bundle_id: &str,
+        app_name: Option<&str>,
+        app_path: Option<&str>,
+        inside: &[String],
     ) -> Result<Grant, String> {
         if !self.supported {
             return Err("Computer use runs on macOS and Linux only.".into());
@@ -461,6 +499,13 @@ impl Core {
             inner
                 .grants
                 .grant(chat, bundle_id, app_name, now, new_id())
+                .map(|(grant, evicted)| {
+                    let grant = inner
+                        .grants
+                        .hold_inside(chat, &grant.bundle_id, inside)
+                        .unwrap_or(grant);
+                    (grant, evicted)
+                })
                 .map_err(|e| e.message())?
         };
         if grant.granted_at == now {
@@ -599,12 +644,13 @@ impl Core {
                     .refusal
                     .unwrap_or_else(|| "Fibril could not find that app.".into()));
             };
-            let grant = self.grant(
+            let grant = self.grant_with(
                 &view.chat_id,
                 harness,
                 &app.bundle_id,
                 app.name.as_deref(),
                 app.path.as_deref(),
+                &app.inside,
             )?;
             AccessAnswer::Granted {
                 bundle_id: grant.bundle_id,
@@ -669,6 +715,7 @@ impl Core {
                             bundle_id: id,
                             name: None,
                             path: None,
+                            inside: Vec::new(),
                         }),
                 ),
                 None,
@@ -712,6 +759,16 @@ impl Core {
                 .get("path")
                 .and_then(Value::as_str)
                 .map(|p| printable(p, 1024)),
+            // Fibril and the others on the never list stay out here too.
+            inside: app
+                .get("inside")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .filter_map(|id| parse_bundle_id(id).ok())
+                .take(4)
+                .collect(),
             bundle_id,
         })
     }
@@ -1483,14 +1540,26 @@ impl Backend for Core {
         if let Some(why) = placeless(name, &arguments) {
             return Err(why.into());
         }
-        let reply = helper.request(
-            "call",
-            json!({"runtime": id, "name": name, "arguments": arguments}),
-            CALL_TIMEOUT,
-        );
+        let reply = match self.two_part(chat, name, &arguments) {
+            Some((outer, inner)) => open_two_part(&outer, &inner, &arguments, &app_runs, &|ask| {
+                helper.request(
+                    "call",
+                    json!({"runtime": id, "name": name, "arguments": ask}),
+                    CALL_TIMEOUT,
+                )
+            }),
+            None => helper.request(
+                "call",
+                json!({"runtime": id, "name": name, "arguments": arguments}),
+                CALL_TIMEOUT,
+            ),
+        };
         match reply {
             Ok(reply) => {
                 let result = reply.get("result").cloned().unwrap_or(Value::Null);
+                if let Some(why) = ended_process(&arguments, &result) {
+                    return Err(why.into());
+                }
                 self.lock()
                     .seen
                     .entry(chat.to_string())
@@ -1510,6 +1579,107 @@ impl Backend for Core {
             }
         }
     }
+}
+
+impl Core {
+    /// The two halves of a granted app whose windows belong to an app inside
+    /// it, when a call opens either.
+    fn two_part(&self, chat: &str, name: &str, arguments: &Value) -> Option<(String, String)> {
+        let asked = arguments.get("bundle_id").and_then(Value::as_str)?;
+        if name != "launch_app" {
+            return None;
+        }
+        self.grants(chat).into_iter().find_map(|grant| {
+            let inner = grant.inside.first()?.clone();
+            let named = std::iter::once(&grant.bundle_id)
+                .chain(&grant.inside)
+                .any(|id| id.eq_ignore_ascii_case(asked));
+            named.then_some((grant.bundle_id, inner))
+        })
+    }
+}
+
+/// How long the app with the windows may take to come up, and its first window.
+const INNER_START: Duration = Duration::from_secs(20);
+const INNER_TRIES: usize = 8;
+
+/// Opens an app such as Docker, whose windows belong to an app inside it. The
+/// inner one is never started by itself: Docker's then starts the outer one and
+/// ends, and the agent is left with a process that is gone.
+fn open_two_part(
+    outer: &str,
+    inner: &str,
+    arguments: &Value,
+    runs: &dyn Fn(&str) -> bool,
+    call: &dyn Fn(Value) -> Result<Value, String>,
+) -> Result<Value, String> {
+    let mut ask = arguments.clone();
+    ask["bundle_id"] = json!(outer);
+    let opened = call(ask)?;
+    if opened.pointer("/result/isError") == Some(&json!(true)) {
+        return Ok(opened);
+    }
+    let start = Instant::now();
+    while !runs(inner) {
+        if start.elapsed() > INNER_START {
+            return Ok(opened);
+        }
+        std::thread::sleep(POLL);
+    }
+    let has_window = |reply: &Value| {
+        reply
+            .pointer("/result/structuredContent/windows")
+            .and_then(Value::as_array)
+            .is_some_and(|windows| windows.iter().any(in_sight))
+    };
+    let mut reply = call(json!({"bundle_id": inner}))?;
+    for _ in 1..INNER_TRIES {
+        if has_window(&reply) {
+            break;
+        }
+        std::thread::sleep(POLL * 2);
+        reply = call(json!({"bundle_id": inner}))?;
+    }
+    Ok(reply)
+}
+
+const POLL: Duration = Duration::from_millis(if cfg!(test) { 1 } else { 500 });
+
+/// Whether an app runs now, by its bundle id. Only macOS has such pairs.
+fn app_runs(bundle_id: &str) -> bool {
+    if !cfg!(target_os = "macos") || cfg!(test) {
+        return true;
+    }
+    std::process::Command::new("/usr/bin/lsappinfo")
+        .args(["find", &format!("bundleid={bundle_id}")])
+        .output()
+        .is_ok_and(|out| out.stdout.starts_with(b"ASN:"))
+}
+
+/// Cua answers for a process that has ended as if the person had refused it,
+/// and tells the agent to stop.
+fn ended_process(arguments: &Value, result: &Value) -> Option<&'static str> {
+    let refused = result.get("isError") == Some(&json!(true))
+        && result
+            .to_string()
+            .contains("outside the capability manifest");
+    let pid = i32::try_from(arguments.get("pid")?.as_i64()?).ok()?;
+    (refused && has_ended(pid)).then_some(
+        "That process has ended, so nobody refused anything. Call launch_app for the app again and use the pid and window_id from its new answer.",
+    )
+}
+
+#[cfg(unix)]
+fn has_ended(pid: i32) -> bool {
+    // SAFETY: signal 0 only asks whether the process exists.
+    pid > 0
+        && unsafe { libc::kill(pid, 0) } != 0
+        && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH)
+}
+
+#[cfg(not(unix))]
+fn has_ended(_pid: i32) -> bool {
+    false
 }
 
 /// What the live picture asks of `get_window_state`. The Linux driver refuses
@@ -1637,6 +1807,53 @@ pub mod tests {
             true,
         );
         (core, log, notices)
+    }
+
+    #[test]
+    fn an_app_whose_window_app_lies_inside_is_opened_from_the_outside() {
+        let asked: Mutex<Vec<String>> = Mutex::default();
+        let looked = AtomicUsize::new(0);
+        let call = |ask: Value| {
+            let id = ask["bundle_id"].as_str().unwrap().to_string();
+            let mut asked = asked.lock().unwrap();
+            asked.push(id.clone());
+            // The window comes a moment after the app. Until then there is
+            // the menu bar's strip, and a window that is not shown.
+            let window = |id: i64, height: i64, shown: bool| {
+                json!({"pid": 9, "window_id": id, "is_on_screen": shown,
+                    "bounds": {"width": 1270, "height": height}})
+            };
+            let mut windows = vec![window(70, 39, true), window(80, 720, false)];
+            if id == "in" && asked.len() > 2 {
+                windows.push(window(90, 720, true));
+            }
+            Ok(json!({"result": {"structuredContent": {"pid": 9, "windows": windows}}}))
+        };
+        let runs = |_: &str| looked.fetch_add(1, Ordering::SeqCst) > 1;
+        let reply = open_two_part("out", "in", &json!({"bundle_id": "in"}), &runs, &call).unwrap();
+        assert_eq!(*asked.lock().unwrap(), ["out", "in", "in"]);
+        assert_eq!(
+            reply["result"]["structuredContent"]["windows"][2]["window_id"],
+            90
+        );
+        let mut seen = Seen::default();
+        seen.note(&json!({}), &reply["result"]);
+        assert_eq!(seen.last, Some((9, 90)), "the live picture shows that one");
+        assert!(
+            looked.load(Ordering::SeqCst) > 2,
+            "waited for the inner app"
+        );
+    }
+
+    #[test]
+    fn a_process_that_ended_is_not_called_refused() {
+        let refusal = json!({"isError": true, "content": [{"type": "text", "text": "desktop application pid 5 is outside the capability manifest"}]});
+        let mut child = std::process::Command::new("true").spawn().unwrap();
+        let gone = child.id();
+        child.wait().unwrap();
+        assert!(ended_process(&json!({"pid": gone}), &refusal).is_some());
+        assert!(ended_process(&json!({"pid": std::process::id()}), &refusal).is_none());
+        assert!(ended_process(&json!({"pid": gone}), &json!({"content": []})).is_none());
     }
 
     #[test]

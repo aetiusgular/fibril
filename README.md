@@ -9,7 +9,7 @@
 Fibril runs the coding agents you already have, with your own sign-ins or your own local models. Every chat from every project is in one list. You can switch the agent in the middle of a chat, put chats from different projects next to each other, and read the whole command or the whole change before you allow it.
 
 > [!NOTE]
-> Fibril is early, and there are no downloads yet. It runs from source on Linux, where it was built and tested, and on macOS, where the main parts have been tried by hand. Computer use has been tried with Claude Code on macOS, and with Codex and Pi with a local model on Linux with X11, always with a calculator; Wayland has not. It needs a helper you build yourself ([how](docs/building.md#computer-use)). Voice input and the iOS simulator tab, which need a Mac, have not been tried yet. The Android tab has only been tried with a stand-in for a phone. Agents in the browser tab have been tried with Claude Code, Codex, Pi and OpenCode. Nobody has tried Windows.
+> Fibril is early, and there are no downloads yet. It runs from source on Linux, where it was built and tested, and on macOS, where the main parts have been tried by hand. Computer use has been tried with Claude Code on macOS, and with Codex and Pi with a local model on Linux with X11, with calculators and Docker Desktop; Wayland has not. It needs a helper you build yourself ([how](docs/building.md#computer-use)). Voice input and the iOS simulator tab, which need a Mac, have not been tried yet. The Android tab has only been tried with a stand-in for a phone. Agents in the browser tab have been tried with Claude Code, Codex, Pi and OpenCode. Nobody has tried Windows.
 
 ## What it does
 

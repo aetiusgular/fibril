@@ -24,6 +24,11 @@ describe("the approval card", () => {
     expect(card.reason).toBe("to add the numbers");
   });
 
+  it("names the app inside that shows the windows", () => {
+    const card = cardText({ app: { bundleId: "com.docker.docker", name: "Docker", inside: ["com.electron.dockerdesktop"] }, session: hostedSession });
+    expect(card.app).toBe("Docker (com.docker.docker) and com.electron.dockerdesktop");
+  });
+
   it("warns about a copy outside the system folders (review, 6)", () => {
     const planted = cardText({
       app: {
@@ -58,6 +63,7 @@ describe("the approval card", () => {
       ["finder", /delete any file/],
       ["systemSettings", /privacy grants/],
       ["runsCode", /runs code or scripts/],
+      ["browser", /every site you are signed in to/],
     ] as const) {
       const card = cardText({
         app: { bundleId: "x.y", warning },

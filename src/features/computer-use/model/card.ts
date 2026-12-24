@@ -23,8 +23,8 @@ export type CardText = {
   scope: string;
   /** Where screenshots go. */
   screen: string;
-  /** The extra warning for a terminal, Finder, System Settings or an app
-   * that runs code. */
+  /** The extra warning for a terminal, Finder, System Settings, a browser or
+   * an app that runs code. */
   warning?: string;
   /** Shown when the app found lives outside /Applications and /System. */
   origin?: string;
@@ -43,6 +43,8 @@ const WARNING_TEXT: Record<AppWarning, string> = {
     "These are the system's settings. They can change privacy grants, the firewall, users and passwords.",
   runsCode:
     "This app runs code or scripts it is given. Typing into it can run commands as you, outside every sandbox.",
+  browser:
+    "This is your own browser, with every site you are signed in to. In it the agent can read, send and buy as you. For pages that need no sign-in, the browser tab in Fibril is safer.",
 };
 
 /** Whether screenshots from this chat reach a model that is not on this Mac. */
@@ -68,10 +70,12 @@ export function cardText(input: {
       name === input.app.bundleId
         ? `Allow this chat to use ${name}?`
         : `Allow this chat to use ${name} (${input.app.bundleId})?`,
-    app:
+    app: [
       input.app.name && input.app.name !== input.app.bundleId
         ? `${oneLine(input.app.name)} (${input.app.bundleId})`
         : input.app.bundleId,
+      ...(input.app.inside ?? []),
+    ].join(" and "),
     reason: input.reason ? oneLine(input.reason) : "",
     scope: `The agent can open and quit ${name}, see all its windows, and click and type in it, outside the chat's sandbox. Its folders, network and permission mode do not change. Until you stop computer use or quit Fibril.`,
     screen: hosted

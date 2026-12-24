@@ -75,8 +75,10 @@ pub fn tool_allowed(name: &str) -> bool {
 /// grant somehow holds one.
 pub fn manifest_yaml(grants: &[Grant]) -> Option<String> {
     let mut ids: Vec<&str> = Vec::new();
-    for grant in grants {
-        let id = grant.bundle_id.as_str();
+    let named = grants
+        .iter()
+        .flat_map(|grant| std::iter::once(&grant.bundle_id).chain(&grant.inside));
+    for id in named.map(String::as_str) {
         if is_never(id) || !plain_id(id) {
             continue;
         }
@@ -151,7 +153,21 @@ mod tests {
             granted_at: 1,
             ended_at: None,
             approval_id: "a".into(),
+            inside: Vec::new(),
         }
+    }
+
+    #[test]
+    fn an_app_brings_the_ones_that_show_its_windows() {
+        let mut docker = grant("com.docker.docker");
+        docker.inside = vec![
+            "com.electron.dockerdesktop".into(),
+            "com.opone111.fibril".into(),
+        ];
+        let text = manifest_yaml(&[docker]).unwrap();
+        assert!(text.contains("- bundle_id: \"com.docker.docker\""));
+        assert!(text.contains("- bundle_id: \"com.electron.dockerdesktop\""));
+        assert!(!text.contains("fibril\""), "never Fibril: {text}");
     }
 
     #[test]

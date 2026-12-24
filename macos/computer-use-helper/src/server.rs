@@ -325,6 +325,7 @@ mod tests {
                 name: Some("Calculator".into()),
                 path: "/System/Applications/Calculator.app".into(),
                 also: Vec::new(),
+                inside: Vec::new(),
             }]);
         (root, Arc::new(shared))
     }

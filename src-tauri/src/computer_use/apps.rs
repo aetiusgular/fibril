@@ -130,6 +130,8 @@ pub enum AppWarning {
     SystemSettings,
     /// An editor or automation tool that can run code it is given.
     RunsCode,
+    /// A browser: every site the person is signed in to.
+    Browser,
 }
 
 const TERMINALS: &[&str] = &[
@@ -156,6 +158,46 @@ const RUNS_CODE: &[&str] = &[
     "com.jetbrains.",
     "com.sublimetext.",
     "com.panic.nova",
+    // Containers run what they are told to, with the folders they are given.
+    "com.docker.docker",
+    "com.electron.dockerdesktop",
+    "dev.kdrag0n.macvirt",
+    "io.podman_desktop.podmandesktop",
+];
+/// Ids, or prefixes ending in `.`, of web browsers.
+const BROWSERS: &[&str] = &[
+    "com.apple.safari",
+    "com.apple.safaritechnologypreview",
+    "com.google.chrome",
+    "com.google.chrome.",
+    "org.chromium.chromium",
+    "org.mozilla.",
+    "com.microsoft.edgemac",
+    "com.microsoft.edgemac.",
+    "com.brave.browser",
+    "com.brave.browser.",
+    "company.thebrowser.",
+    "com.operasoftware.",
+    "com.vivaldi.vivaldi",
+    "app.zen-browser.zen",
+    "com.duckduckgo.macos.browser",
+    "com.kagi.kagimacos",
+];
+const BROWSER_PROGRAMS: &[&str] = &[
+    "chrome",
+    "chromium",
+    "chromium-browser",
+    "firefox",
+    "firefox-bin",
+    "firefox-esr",
+    "librewolf",
+    "zen",
+    "zen-bin",
+    "msedge",
+    "brave",
+    "vivaldi-bin",
+    "opera",
+    "epiphany",
 ];
 const SETTINGS: &[&str] = &[
     "com.apple.systempreferences",
@@ -265,6 +307,17 @@ pub fn is_never(id: &str) -> bool {
     })
 }
 
+/// Whether a list names an id, or a prefix of it that ends in `.`.
+fn listed(list: &[&str], id: &str) -> bool {
+    list.iter().any(|known| {
+        if known.ends_with('.') {
+            id.starts_with(known)
+        } else {
+            id == *known
+        }
+    })
+}
+
 /// The warning the card shows for this app, if any.
 pub fn warning_for(id: &str) -> Option<AppWarning> {
     if let Some(name) = program_name(id) {
@@ -275,6 +328,8 @@ pub fn warning_for(id: &str) -> Option<AppWarning> {
             Some(AppWarning::Finder)
         } else if SETTINGS_PROGRAMS.contains(&name) {
             Some(AppWarning::SystemSettings)
+        } else if BROWSER_PROGRAMS.contains(&name) {
+            Some(AppWarning::Browser)
         } else if CODE_PROGRAMS.contains(&name) || name.starts_with("python") {
             Some(AppWarning::RunsCode)
         } else {
@@ -288,14 +343,10 @@ pub fn warning_for(id: &str) -> Option<AppWarning> {
         Some(AppWarning::Finder)
     } else if SETTINGS.contains(&lower.as_str()) {
         Some(AppWarning::SystemSettings)
-    } else if RUNS_CODE.iter().any(|id| {
-        if id.ends_with('.') {
-            lower.starts_with(id)
-        } else {
-            lower == *id
-        }
-    }) {
+    } else if listed(RUNS_CODE, &lower) {
         Some(AppWarning::RunsCode)
+    } else if listed(BROWSERS, &lower) {
+        Some(AppWarning::Browser)
     } else {
         None
     }
@@ -457,6 +508,17 @@ mod tests {
             warning_for("com.apple.dt.Xcode"),
             Some(AppWarning::RunsCode)
         );
+        for browser in [
+            "com.google.Chrome",
+            "com.google.Chrome.beta",
+            "com.apple.Safari",
+            "org.mozilla.firefox",
+            "/opt/google/chrome/chrome",
+            "/usr/lib/firefox/firefox",
+        ] {
+            assert_eq!(warning_for(browser), Some(AppWarning::Browser), "{browser}");
+        }
+        assert_eq!(warning_for("com.docker.docker"), Some(AppWarning::RunsCode));
         assert_eq!(warning_for("com.apple.calculator"), None);
     }
 }

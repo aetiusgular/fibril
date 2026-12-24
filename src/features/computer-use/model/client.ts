@@ -11,7 +11,7 @@ import { loadSwitches, setChatSwitch, type ChatSwitch } from "./chatSwitch";
  * approval card.
  */
 
-export type AppWarning = "terminal" | "finder" | "systemSettings" | "runsCode";
+export type AppWarning = "terminal" | "finder" | "systemSettings" | "runsCode" | "browser";
 
 export type GrantView = {
   chatId: string;
@@ -34,6 +34,8 @@ export type AppInfo = {
   /** Where the app lives, as the helper found it. Display only. */
   path?: string;
   warning?: AppWarning;
+  /** The apps in it that show its windows, allowed along with it. */
+  inside?: string[];
 };
 
 /** An agent asked for an app; the card waits for the user. */
@@ -362,6 +364,7 @@ const WARNINGS: readonly AppWarning[] = [
   "finder",
   "systemSettings",
   "runsCode",
+  "browser",
 ];
 
 export function sanitizeApp(raw: unknown): AppInfo | null {
@@ -370,11 +373,13 @@ export function sanitizeApp(raw: unknown): AppInfo | null {
   const bundleId = str(value.bundleId, 255);
   if (!bundleId) return null;
   const warning = WARNINGS.find((w) => w === value.warning);
+  const inside = (Array.isArray(value.inside) ? value.inside : []).flatMap((id) => str(id, 255) ?? []).slice(0, 4);
   return {
     bundleId,
     ...(str(value.name, 200) ? { name: str(value.name, 200) } : {}),
     ...(str(value.path, 1024) ? { path: str(value.path, 1024) } : {}),
     ...(warning ? { warning } : {}),
+    ...(inside.length ? { inside } : {}),
   };
 }
 

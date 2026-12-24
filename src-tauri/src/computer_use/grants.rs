@@ -30,6 +30,9 @@ pub struct Grant {
     pub ended_at: Option<i64>,
     /// The activity log's approval record id for this grant.
     pub approval_id: String,
+    /// The apps in this one that show its windows. They come and go with it.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub inside: Vec<String>,
 }
 
 impl Grant {
@@ -103,6 +106,7 @@ impl GrantTable {
             granted_at: now,
             ended_at: None,
             approval_id,
+            inside: Vec::new(),
         };
         if !self.chats.contains_key(chat_id) {
             self.order.push(chat_id.to_string());
@@ -111,6 +115,24 @@ impl GrantTable {
         list.push(grant.clone());
         trim_ended(list);
         Ok((grant, evicted))
+    }
+
+    /// Adds the apps that show a granted app's windows. Returns the grant.
+    pub fn hold_inside(
+        &mut self,
+        chat_id: &str,
+        bundle_id: &str,
+        inside: &[String],
+    ) -> Option<Grant> {
+        let grant = self.chats.get_mut(chat_id)?.iter_mut().find(|grant| {
+            grant.ended_at.is_none() && grant.bundle_id.eq_ignore_ascii_case(bundle_id)
+        })?;
+        for id in inside.iter().filter_map(|id| parse_bundle_id(id).ok()) {
+            if !grant.inside.contains(&id) && grant.inside.len() < 4 {
+                grant.inside.push(id);
+            }
+        }
+        Some(grant.clone())
     }
 
     /// Ends one app's grant for a chat. Returns the ended grant.

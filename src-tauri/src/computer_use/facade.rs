@@ -515,6 +515,7 @@ mod tests {
                 granted_at: 1,
                 ended_at: None,
                 approval_id: "a1".into(),
+                inside: Vec::new(),
             });
         }
     }
