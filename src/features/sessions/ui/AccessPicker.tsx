@@ -1,4 +1,3 @@
-import { loadChatLayout } from "../../chat-shell/model/chatLayout";
 import {
   ChevronDown,
   Lock,
@@ -53,7 +52,7 @@ const ICONS: Record<RuntimeMode, typeof Lock> = {
   "full-access": Shield,
 };
 
-/** The chat layout says what happens, not what the mode is called. */
+/** The window says what happens, not what the mode is called. */
 const SHELL_LABEL: Record<RuntimeMode, string> = {
   supervised: "Ask first",
   "auto-accept-edits": "Edit without asking",
@@ -195,10 +194,10 @@ export function AccessPicker({
           {label}
         </span>
         {unsandboxed ? (
-          // The chat layout says it in the menu and to a screen reader, not with a dot.
+          // The window says it in the menu and to a screen reader, not with a dot.
           <span
             aria-label="No sandbox"
-            className={loadChatLayout() ? "sr-only" : "size-1.5 shrink-0 rounded-full bg-amber-500"}
+            className="sr-only"
           />
         ) : null}
         <ChevronDown

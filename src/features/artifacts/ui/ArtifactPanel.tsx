@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Copy, PanelRightToggle, Trash2 } from "../../../shared/ui/icons";
 import { copyMessage } from "../../../platform/tauri/clipboard";
-import { IconButton } from "../../../app/shell/TitleBar";
+import { IconButton } from "../../../app/shell/TabParts";
 import { MonoSidebarHeader } from "../../monos/ui/MonoSidebar";
 import { PageHeader } from "../../monos/ui/monoPanelParts";
 import { artifactLabel, deleteArtifact } from "../artifacts";

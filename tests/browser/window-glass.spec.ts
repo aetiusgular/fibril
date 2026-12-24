@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-/** What a see-through window looks like in the chat layout, or a solid one. */
+/** What a see-through window looks like, or a solid one. */
 async function open(page: Page, opacity: number) {
   await page.goto("/tests/browser/workspace-performance.html");
   await page.waitForSelector("[data-deck]");
@@ -40,14 +40,19 @@ async function expectSeeThrough(page: Page, name: string) {
   }, { message: name }).toBe("see-through");
 }
 
+const fromPicker = async (page: Page, name: string) => {
+  await page.keyboard.press("Control+p");
+  await page.getByRole("textbox", { name: "Go to File", exact: true }).fill(`>${name}`);
+  await page.getByRole("option", { name: new RegExp(name) }).first().click();
+};
 const pages: Record<string, (page: Page) => Promise<void>> = {
   Agents: (page) => page.locator("[data-chat-sidebar]").getByRole("button", { name: /^Agents/ }).click(),
   Artifacts: (page) => page.locator("[data-chat-sidebar]").getByRole("button", { name: /^Artifacts/ }).click(),
   Scheduled: (page) => page.locator("[data-chat-sidebar]").getByRole("button", { name: /^Scheduled/ }).click(),
   Search: (page) => page.locator("[data-chat-sidebar]").getByRole("button", { name: /^Search/ }).click(),
   "a project": (page) => page.locator("[data-chat-sidebar]").getByRole("button", { name: "project", exact: true }).click(),
-  Inbox: (page) => page.evaluate(() => document.querySelector<HTMLElement>("[hidden] button[aria-label^=Inbox]")!.click()),
-  Notes: (page) => page.evaluate(() => document.querySelector<HTMLElement>("[hidden] button[aria-label^=Notes]")!.click()),
+  Inbox: (page) => fromPicker(page, "Inbox"),
+  Notes: (page) => fromPicker(page, "Notes"),
 };
 
 test("a lowered opacity covers the chat, the right panel and the terminal alike", async ({ page }) => {

@@ -1,4 +1,3 @@
-import { useChatLayout } from "./model/chatLayout";
 import { useShellSettings } from "./model/shellSettings";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -129,5 +128,5 @@ export function useLastSeen(activeTabId: string): (id: string) => number {
 /** Whether charts and drawings show as pictures in a reply, or as their source. */
 export const useVisuals = () => {
   const on = !useShellSettings().off.includes("visuals");
-  return on || !useChatLayout();
+  return on;
 };

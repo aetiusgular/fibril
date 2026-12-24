@@ -4,7 +4,7 @@ import { chatState, groupChats, shortAge, type ChatState } from "./chatGroups";
 import { BACKGROUND_DEFAULT, BACKGROUND_SWATCHES, chatTheme, contrast, hexToRgb, parseHex, projectMark } from "./chatTheme";
 import {
   deckPanes, deckRects, dropDeckTab, edgeAt, focusedPane, moveDeckTab, newDeck, paneOfTab, parseDeck,
-  resizeDeckSplit, selectDeckTab, showDeckTabBeside, syncDeck, tabAfterClose, visibleDeckTabs, type Deck,
+  resizeDeckSplit, selectDeckTab, showDeckTabBeside, splitDeckTab, syncDeck, tabAfterClose, visibleDeckTabs, type Deck,
 } from "./deck";
 import { stackTop, stripDensity, stripRuns } from "./tabStack";
 
@@ -105,6 +105,13 @@ describe("panes with their own tabs", () => {
     expect(layout(showDeckTabBeside(opened, "new", "a"))).toEqual([["ac", "a"], ["bnew", "new"]]);
     // One that is in another pane already stays there.
     expect(showDeckTabBeside(two, "b", "a")).toBe(two);
+  });
+  it("keeps the chat you were in on screen when a new one opens in a pane beside it", () => {
+    const start = selectDeckTab(base(), "a");
+    const opened = syncDeck(start, ["a", "new", "b", "c"], "new");
+    const split = splitDeckTab(opened, "new", "a", "right");
+    expect(layout(split)).toEqual([["abc", "a"], ["new", "new"]]);
+    expect(focusedPane(split).activeId).toBe("new");
   });
   it("stays in the pane when a tab closes, and leaves what other panes show alone", () => {
     const start = base();

@@ -1,4 +1,3 @@
-import { loadChatLayout } from "../../chat-shell/model/chatLayout";
 import type { HarnessId } from "./session";
 import { HARNESSES } from "./session";
 import { loadProjectProviderSettings } from "./projectProviders";
@@ -957,13 +956,13 @@ function pickedModelId(harness: HarnessId): string | undefined {
 
 /**
  * The model new chats with this harness start with: the one set in Settings,
- * else (in the chat layout) the one picked last in a chat, else the harness's
+ * else () the one picked last in a chat, else the harness's
  * own default.
  */
 export function preferredModelId(harness: HarnessId): string {
   const saved = loadDefaultModels()[harness];
   if (saved) return saved;
-  const picked = loadChatLayout() ? pickedModelId(harness) : undefined;
+  const picked = pickedModelId(harness);
   if (picked) return picked;
   const last = loadLastModelChoice();
   if (last?.harness === harness) return last.model;
@@ -997,7 +996,7 @@ export function defaultSessionChoice(cwd?: string): LastModelChoice {
   const last = loadLastModelChoice();
   const harness = firstEnabledHarness(
     cwd,
-    project.defaultHarness ?? last?.harness ?? (loadChatLayout() ? "pi" : "cursor"),
+    project.defaultHarness ?? last?.harness ?? "pi",
   );
   const model =
     project.models?.[harness] ??

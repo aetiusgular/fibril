@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from "react";
-import { IconButton } from "../../../app/shell/TitleBar";
+import { IconButton } from "../../../app/shell/TabParts";
 import { useDragResize } from "../../../shared/hooks/useDragResize";
 import { PanelRightToggle } from "../../../shared/ui/icons";
 

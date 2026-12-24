@@ -23,7 +23,7 @@ import { ShellIcon } from "./ShellIcon";
 
 export function SettingRow({ title, note, children }: { title: string; note?: ReactNode; children: ReactNode }) {
   return (
-    <div data-setting={title} className="flex min-h-[64px] items-center gap-6 border-t border-cs-line py-3">
+    <div data-setting={title} className="flex min-h-[64px] items-center gap-6 border-t border-cs-line py-3 data-found:bg-cs-local/10">
       <div className="min-w-0 flex-1">
         <p className="text-sm leading-5">{title}</p>
         {note ? <p className="text-[13px] leading-[18px] text-cs-muted">{note}</p> : null}

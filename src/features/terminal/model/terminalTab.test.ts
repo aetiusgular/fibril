@@ -1,14 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { newTerminalFile } from "../../workspace/model/layout";
-import {
-  applyTerminalMeta,
-  defaultTerminalTitle,
-  listRunningTerminals,
-  newTerminalCwd,
-  runningTerminalChipLabel,
-  scanOscCwd,
-  terminalTabLabel,
-} from "./terminalTab";
+import { applyTerminalMeta, defaultTerminalTitle, newTerminalCwd, runningTerminalChipLabel, scanOscCwd, terminalTabLabel } from "./terminalTab";
 
 describe("defaultTerminalTitle", () => {
   it("uses the directory basename", () => {
@@ -49,23 +41,6 @@ describe("applyTerminalMeta", () => {
       foreground: "vite",
     });
     expect(applyTerminalMeta(file, { foreground: "vite" })).toBe(file);
-  });
-});
-
-describe("listRunningTerminals", () => {
-  it("skips idle shells", () => {
-    const idle = newTerminalFile("/repo");
-    const running = applyTerminalMeta(newTerminalFile("/repo", "dev"), {
-      foreground: "vite",
-    });
-    expect(listRunningTerminals([idle, running])).toEqual([
-      {
-        id: running.id,
-        process: "vite",
-        cwd: "/repo",
-        label: "repo",
-      },
-    ]);
   });
 });
 

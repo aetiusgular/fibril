@@ -1,27 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import type { Tab } from "../../../app/shell/TitleBar";
-import {
-  addTabToGroup,
-  addTabsToNewGroup,
-  applyGroupedReorder,
-  canJoinTabGroup,
-  canJoinTabOnto,
-  insertTabBesideActive,
-  insertTabInGroup,
-  joinTabOnto,
-  removeTabFromGroup,
-  reorderTabSegments,
-  loadTabGroupColors,
-  loadTabGroupLabels,
-  resolveTabGroupColor,
-  resolveTabGroupLabel,
-  resolveTabGroupLogo,
-  saveTabGroupColor,
-  saveTabGroupLabel,
-  segmentTabs,
-  sharedGroupProject,
-  ungroupTabs,
-} from "./tabGroups";
+import type { Tab } from "../../../app/shell/TabParts";
+import { addTabToGroup, addTabsToNewGroup, canJoinTabGroup, canJoinTabOnto, insertTabBesideActive, insertTabInGroup, joinTabOnto, removeTabFromGroup, reorderTabSegments, loadTabGroupColors, loadTabGroupLabels, resolveTabGroupColor, resolveTabGroupLabel, resolveTabGroupLogo, saveTabGroupColor, saveTabGroupLabel, segmentTabs, sharedGroupProject, ungroupTabs } from "./tabGroups";
 import { projectKey, projectName } from "../../../shared/lib/paths";
 
 function tab(id: string, project: string, groupId?: string): Tab {
@@ -76,64 +55,6 @@ describe("sharedGroupProject", () => {
   it("returns null for mixed or missing projects", () => {
     expect(sharedGroupProject([tab("a", "foo"), tab("b", "bar")])).toBeNull();
     expect(sharedGroupProject([tab("a", "~")])).toBeNull();
-  });
-});
-
-describe("applyGroupedReorder", () => {
-  it("joins an ungrouped tab dropped between two members of the same group", () => {
-    const tabs = [
-      tab("a", "foo", "g"),
-      tab("b", "foo", "g"),
-      tab("c", "bar"),
-    ];
-    const next = applyGroupedReorder(tabs, ["a", "c", "b"], "c");
-    expect(next?.map((entry) => [entry.id, entry.groupId])).toEqual([
-      ["a", "g"],
-      ["c", "g"],
-      ["b", "g"],
-    ]);
-  });
-
-  it("ungroups a tab dragged out of its group", () => {
-    const tabs = [
-      tab("a", "foo", "g"),
-      tab("b", "foo", "g"),
-      tab("c", "bar"),
-    ];
-    const next = applyGroupedReorder(tabs, ["a", "c", "b"], "b");
-    expect(next?.map((entry) => [entry.id, entry.groupId ?? null])).toEqual([
-      ["a", "g"],
-      ["c", null],
-      ["b", null],
-    ]);
-  });
-
-  it("keeps membership when sliding a grouped tab along its own group", () => {
-    const tabs = [
-      tab("a", "foo", "g"),
-      tab("b", "foo", "g"),
-      tab("c", "bar"),
-    ];
-    const next = applyGroupedReorder(tabs, ["b", "a", "c"], "b");
-    expect(next?.map((entry) => [entry.id, entry.groupId])).toEqual([
-      ["b", "g"],
-      ["a", "g"],
-      ["c", undefined],
-    ]);
-  });
-
-  it("does not auto-join when placed beside a group edge", () => {
-    const tabs = [
-      tab("a", "foo", "g"),
-      tab("b", "foo", "g"),
-      tab("c", "bar"),
-    ];
-    const next = applyGroupedReorder(tabs, ["a", "b", "c"], "c");
-    expect(next?.map((entry) => [entry.id, entry.groupId ?? null])).toEqual([
-      ["a", "g"],
-      ["b", "g"],
-      ["c", null],
-    ]);
   });
 });
 
@@ -276,46 +197,6 @@ describe("project-scoped grouping", () => {
   it("leaves the tabs untouched when a cross-project join is attempted", () => {
     expect(joinTabOnto(tabs, "c", "a", () => "g-new", lookup)).toBeNull();
     expect(addTabToGroup(tabs, "c", "g", lookup)).toBe(tabs);
-  });
-
-  it("slides a foreign tab past a group instead of joining or splitting it", () => {
-    // Dragged leftwards into the middle of `g`, so it lands before the group.
-    const next = applyGroupedReorder(tabs, ["a", "c", "b", "d"], "c", lookup);
-    expect(next?.map((entry) => [entry.id, entry.groupId ?? null])).toEqual([
-      ["c", null],
-      ["a", "g"],
-      ["b", "g"],
-      ["d", null],
-    ]);
-  });
-
-  it("slides a foreign tab out on the far side when dragged rightwards", () => {
-    const rightward = [
-      tab("c", "bar"),
-      tab("a", "foo", "g"),
-      tab("b", "foo", "g"),
-    ];
-    const next = applyGroupedReorder(
-      rightward,
-      ["a", "c", "b"],
-      "c",
-      projectOf(rightward),
-    );
-    expect(next?.map((entry) => [entry.id, entry.groupId ?? null])).toEqual([
-      ["a", "g"],
-      ["b", "g"],
-      ["c", null],
-    ]);
-  });
-
-  it("still joins a group when the dropped tab shares its project", () => {
-    const next = applyGroupedReorder(tabs, ["a", "d", "b", "c"], "d", lookup);
-    expect(next?.map((entry) => [entry.id, entry.groupId ?? null])).toEqual([
-      ["a", "g"],
-      ["d", "g"],
-      ["b", "g"],
-      ["c", null],
-    ]);
   });
 
   it("does not inherit the active tab's group across projects", () => {

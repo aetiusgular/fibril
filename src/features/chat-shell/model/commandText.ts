@@ -9,7 +9,7 @@ export function commandName(command: string): string {
   return verb ? `${program} ${verb}` : program;
 }
 
-export type Colored = { text: string; color?: string; bold?: boolean; dim?: boolean };
+type Colored = { text: string; color?: string; bold?: boolean; dim?: boolean };
 const COLORS = ["var(--color-cs-faint)", "#e5776f", "#8fd3a8", "#e2bd6b", "#7ea6f2", "#c39af0", "#74c7d4", "var(--color-cs-text)"];
 
 /** Output as a terminal shows it: colors kept, cursor moves dropped, a line rewritten with a carriage return shown once. */

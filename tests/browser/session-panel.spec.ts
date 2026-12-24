@@ -69,7 +69,7 @@ test("opening the panel pushes the chat aside and covers nothing", async ({
   };
 
   expect((await box(transcript)).width).toBe(1000);
-  // The button that opens the panel is in the title bar, above the chat. It
+  // The button that opens the panel is in the tab strip, above the chat. It
   // sits on none of the transcript, open or shut.
   const bottom = async (locator: typeof panel) => {
     const { y, height } = await box(locator);

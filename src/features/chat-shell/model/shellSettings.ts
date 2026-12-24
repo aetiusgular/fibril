@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react";
 import type { RuntimeMode } from "../../sessions/model/session";
 import { SEARCHES, type SearchEngine } from "./address";
 
-/** Settings the chat layout adds: chat width, text size, capabilities, alert rules. */
+/** Settings the window adds: chat width, text size, capabilities, alert rules. */
 const KEY = "fibril.settings";
 export const SHELL_SETTINGS_CHANGE = "fibril:settings-change";
 

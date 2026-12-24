@@ -4,7 +4,6 @@ import {
   Archive,
   BellOff,
   FolderOpen,
-  FolderTree,
   ImagePlus,
   Pin,
   PinOff,
@@ -48,14 +47,11 @@ import {
 import {
   createProjectGroup,
   deleteProjectGroup,
-  loadProjectGroupAssignments,
   loadProjectGroups,
   projectGroupColor,
-  projectGroupIdForPath,
   saveProjectGroups,
   setProjectGroupAssignment,
   updateProjectGroup,
-  type ProjectGroup,
 } from "../../features/projects/model/projectGroups";
 import { useTabGroupLogos } from "../../features/projects/hooks/useTabGroupLogos";
 import { ProjectBackgroundDialog } from "../../features/projects/ui/ProjectBackgroundDialog";
@@ -78,7 +74,6 @@ import {
 import { useProjectNotificationPreferences } from "../../features/notifications/hooks/useProjectNotificationPreferences";
 import { useNotificationProjects } from "../../features/notifications/hooks/useNotificationProjects";
 import { updateNotificationPreferences } from "../../features/notifications/model/notificationPreferences";
-import type { ExplorerMenuItem } from "../../features/files/ui/ExplorerMenu";
 
 const REVEAL_LABEL = IS_MAC
   ? "Reveal in Finder"
@@ -92,53 +87,18 @@ function projectMenuExtraItems(
   canConfigureNotifications: boolean,
   notificationReady: boolean,
   externalEditors: ExternalEditor[] | null,
-  projectGroups: ProjectGroup[],
-  currentProjectGroupId: string | undefined,
-  railOptions: boolean,
-  chat: boolean,
   /** The folder is on another machine, out of reach of this one's programs. */
   far: boolean,
 ): TabGroupMenuExtraItem[] {
-  const groupSubmenu: ExplorerMenuItem[] = [
-    { kind: "item", id: "project-group:new", label: "New group…" },
-    ...(projectGroups.length > 0 ? [{ kind: "sep" } as const] : []),
-    ...projectGroups.map((group) => ({
-      kind: "item" as const,
-      id: `project-group:${group.id}`,
-      label: group.name,
-      checked: group.id === currentProjectGroupId,
-    })),
-    ...(projectGroups.length > 0 ? [{ kind: "sep" } as const] : []),
-    {
-      kind: "item",
-      id: "project-group:none",
-      label: "Ungrouped",
-      checked: currentProjectGroupId == null,
-    },
-  ];
   const items: TabGroupMenuExtraItem[] = [
     {
       id: "background",
       label: "Background image",
       icon: ImagePlus,
     },
-    ...(railOptions
-      ? [
-          ...(chat
-            ? []
-            : [
-                {
-                  id: "project-group",
-                  label: "Move to group",
-                  icon: FolderTree,
-                  submenu: groupSubmenu,
-                },
-              ]),
-          pinned
-            ? { id: "unpin", label: "Unpin project", icon: PinOff }
-            : { id: "pin", label: "Pin project", icon: Pin },
-        ]
-      : []),
+    pinned
+      ? { id: "unpin", label: "Unpin project", icon: PinOff }
+      : { id: "pin", label: "Pin project", icon: Pin },
     ...(far ? [] : [{ id: "reveal", label: REVEAL_LABEL, icon: FolderOpen }]),
     ...(far ? [] : [{
       id: "external-editor",
@@ -202,16 +162,13 @@ type Options = {
   onOpenNotificationSettings?: (projectPath?: string) => void;
   /** Called when a project or group menu opens, so hosts can close sibling menus. */
   onOpen?: () => void;
-  /** Groups and pins only arrange the project rail; layouts without one
+  /** Groups and pins only arrange the sidebar; layouts without one
    * leave them out. */
-  railOptions?: boolean;
-  /** The chat layout draws no characters and no project groups. */
-  chat?: boolean;
 };
 
 /**
  * Right-click menu for a project: appearance, groups, pinning, editors,
- * notifications, and removal. Shared by the project rail and the project
+ * notifications, and removal. Shared by the sidebar and the project
  * pickers shown while the rail is hidden. Every change lands in storage,
  * which announces it through `subscribeProjectPathsChanged`.
  */
@@ -219,8 +176,6 @@ export function useProjectMenu({
   onRemoveProject,
   onOpenNotificationSettings,
   onOpen,
-  railOptions = true,
-  chat = false,
 }: Options) {
   const [projectMenu, setProjectMenu] = useState<
     (Point & { path: string; projectKey: string }) | null
@@ -428,14 +383,12 @@ export function useProjectMenu({
         colorIndex={
           resolveTabGroupColorIndex(key, colors, customColors) ??
           // Not picked: mark the one it got by itself, since that is on screen.
-          (chat
-            ? (TAB_GROUP_COLORS as readonly string[]).indexOf(
+          ((TAB_GROUP_COLORS as readonly string[]).indexOf(
                 tabGroupColor(projectName(projectMenu.path)),
-              )
-            : null)
+              ))
         }
         customColor={resolveTabGroupCustomColor(key, customColors)}
-        mascots={!chat}
+        mascots={false}
         currentColor={resolveTabGroupColor(
           key,
           colors,
@@ -475,13 +428,6 @@ export function useProjectMenu({
           Boolean(onOpenNotificationSettings),
           Boolean(readyNotificationProject),
           externalEditors,
-          loadProjectGroups(),
-          projectGroupIdForPath(
-            projectMenu.path,
-            loadProjectGroupAssignments(),
-          ),
-          railOptions,
-          chat,
           isRemoteProjectPath(projectMenu.path),
         )}
         footer={

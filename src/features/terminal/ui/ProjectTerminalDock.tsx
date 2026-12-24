@@ -1,23 +1,10 @@
 import {
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  ChevronUp,
-  PanelBottom,
-  PanelLeft,
-  PanelRight,
-  PanelTop,
-  Plus,
-} from "../../../shared/ui/icons";
-import {
   useEffect,
   useRef,
   useState,
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { ExplorerMenu } from "../../files/ui/ExplorerMenu";
-import { SurfaceTabs } from "../../workspace/ui/SurfaceTabs";
-import { IconButton } from "../../../app/shell/TitleBar";
 import {
   clampDockSize,
   defaultDockSize,
@@ -25,10 +12,8 @@ import {
   type DockSide,
   type ProjectTerminalDock,
 } from "../../projects/model/projectTerminal";
-import { MOD } from "../../../platform/tauri/platform";
 import type { TerminalMetaPatch } from "../model/terminalTab";
 import type { Session } from "../../sessions/model/session";
-import { useChatLayout } from "../../chat-shell/model/chatLayout";
 import { terminalWho } from "../model/terminalWho";
 import { terminalName } from "../model/terminalTab";
 import { CommandView } from "./CommandView";
@@ -64,48 +49,27 @@ const SIDE_ITEMS: { id: DockSide; label: string }[] = [
   { id: "right", label: "Dock Right" },
 ];
 
-function sideIcon(side: DockSide) {
-  if (side === "top") return PanelTop;
-  if (side === "left") return PanelLeft;
-  if (side === "right") return PanelRight;
-  return PanelBottom;
-}
-
-function hideIcon(side: DockSide) {
-  if (side === "top") return ChevronUp;
-  if (side === "left") return ChevronLeft;
-  if (side === "right") return ChevronRight;
-  return ChevronDown;
-}
-
 export function ProjectTerminalDock({
   dock,
   sessions,
   focused,
   onFocus,
-  onHide,
   onSideChange,
   onSizePaint,
   onSizeCommit,
   onAddTerminal,
   onSelectTerminal,
   onCloseTerminal,
-  onCloseOtherTerminals,
-  onReorderTerminals,
   onTerminalMetaChange,
 }: Props) {
   const vertical = isVerticalDock(dock.side);
-  const chatLayout = useChatLayout();
   const [dragging, setDragging] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
-  const sideButton = useRef<HTMLDivElement>(null);
   const drag = useRef<{ start: number; size: number } | null>(null);
   const sizeRef = useRef(dock.size);
   sizeRef.current = dock.size;
   const pending = useRef(dock.size);
   const frame = useRef<number | null>(null);
-  const SideIcon = sideIcon(dock.side);
-  const HideIcon = hideIcon(dock.side);
 
   useEffect(() => {
     if (!dragging) return;
@@ -215,70 +179,24 @@ export function ProjectTerminalDock({
           commit();
         }}
       />
-      {chatLayout ? null : <SurfaceTabs
-        files={dock.pane.files}
-        activeFileId={dock.pane.activeFileId}
-        dirtyFileIds={EMPTY_IDS}
-        fileErrorCounts={EMPTY_ERRORS}
-        label="Terminals"
-        onSelectFile={onSelectTerminal}
-        onCloseFile={onCloseTerminal}
-        onCloseOtherFiles={onCloseOtherTerminals}
-        onReorder={onReorderTerminals}
-        trailing={
-          <div className="flex shrink-0 items-center gap-0.5 pr-1.5">
-            <IconButton
-              label={`New Terminal (${MOD}\`)`}
-              onClick={onAddTerminal}
-            >
-              <Plus className="size-3.5" strokeWidth={1.75} />
-            </IconButton>
-            <div ref={sideButton}>
-            <IconButton
-              label="Move Terminal"
-              onClick={() => {
-                const rect = sideButton.current?.getBoundingClientRect();
-                if (!rect) return;
-                setMenu({ x: rect.left, y: rect.bottom + 4 });
-              }}
-            >
-              <SideIcon className="size-3.5" strokeWidth={1.75} />
-            </IconButton>
-            </div>
-            <IconButton
-              label={`Hide Terminal (${MOD}J)`}
-              onClick={onHide}
-            >
-              <HideIcon className="size-3.5" strokeWidth={1.75} />
-            </IconButton>
-          </div>
-        }
-      />}
-      {/* The chat layout shows every terminal of the dock side by side, each under its own name. */}
-      <div className={chatLayout ? `flex min-h-0 min-w-0 flex-1 overflow-auto ${vertical ? "divide-x" : "flex-col divide-y"} divide-cs-line` : "relative min-h-0 min-w-0 flex-1"}>
+
+      {/* The window shows every terminal of the dock side by side, each under its own name. */}
+      <div className={`flex min-h-0 min-w-0 flex-1 overflow-auto ${vertical ? "divide-x" : "flex-col divide-y"} divide-cs-line`}>
         {dock.pane.files.map((file) => (
           <div
             key={file.id}
-            aria-hidden={!chatLayout && file.id !== dock.pane.activeFileId}
-            onMouseDownCapture={chatLayout ? () => onSelectTerminal(file.id) : undefined}
-            className={
-              chatLayout
-                ? "flex min-h-[120px] min-w-[220px] flex-1 basis-0 flex-col"
-                : file.id === dock.pane.activeFileId
-                ? "absolute inset-0 h-full"
-                : "hidden"
-            }
+            aria-hidden={false}
+            onMouseDownCapture={() => onSelectTerminal(file.id)}
+            className="flex min-h-[120px] min-w-[220px] flex-1 basis-0 flex-col"
           >
-            {chatLayout ? (
-              <TerminalHead
-                icon
-                name={terminalName(file)}
-                who={terminalWho(file, sessions)}
-                onSplit={onAddTerminal}
-                onClose={() => onCloseTerminal(file.id)}
-                onMenu={(x, y) => setMenu({ x, y })}
-              />
-            ) : null}
+            <TerminalHead
+              icon
+              name={terminalName(file)}
+              who={terminalWho(file, sessions)}
+              onSplit={onAddTerminal}
+              onClose={() => onCloseTerminal(file.id)}
+              onMenu={(x, y) => setMenu({ x, y })}
+            />
             {file.command ? <div className="min-h-0 flex-1"><CommandView source={file.command} sessions={sessions} visible={dock.open} /></div> : <TerminalView
               id={file.id}
               cwd={file.cwd}
@@ -313,5 +231,3 @@ export function ProjectTerminalDock({
   );
 }
 
-const EMPTY_IDS = new Set<string>();
-const EMPTY_ERRORS = new Map<string, number>();

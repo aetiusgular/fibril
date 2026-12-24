@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Block } from "../../sessions/model/session";
-import { filterLibrary, libraryItems, withFileTimes } from "./library";
+import { libraryItems, withFileTimes } from "./library";
 
 const write = (path: string, status = "completed"): Block => ({
   id: path,
@@ -69,16 +69,4 @@ it("drops files that were deleted and uses the file's own time", () => {
   expect(withFileTimes(items, times).map((i) => [i.title, i.updatedAt])).toEqual(
     [["kept.md", 99]],
   );
-});
-
-it("finds by title, chat or type, within one kind", () => {
-  const items = libraryItems(
-    [],
-    [chat("a", 5, [write("/w/app/plan.md"), write("/w/app/plan.pdf")])],
-  );
-  expect(filterLibrary(items, "PLAN", "pdf").map((i) => i.title)).toEqual([
-    "plan.pdf",
-  ]);
-  expect(filterLibrary(items, "chat a", null)).toHaveLength(2);
-  expect(filterLibrary(items, "slides", null)).toEqual([]);
 });

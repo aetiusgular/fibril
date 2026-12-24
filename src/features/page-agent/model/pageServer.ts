@@ -1,7 +1,6 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { harnessCan } from "../../../integrations/harness/core/capabilities";
 import type { HarnessLaunchMcpServer } from "../../../integrations/harness/core/types";
-import { loadChatLayout } from "../../chat-shell/model/chatLayout";
 import { capabilityOn } from "../../chat-shell/model/shellSettings";
 import { isRemoteProjectPath } from "../../projects/model/recents";
 import type { Session } from "../../sessions/model/session";
@@ -24,7 +23,7 @@ export const setPageServer = (next: PageServer | undefined) => { found = next; }
  * another one than the agent means.
  */
 export function pageLaunchServer(session: Pick<Session, "harness"> & { id?: string }, cwd: string): HarnessLaunchMcpServer | null {
-  if (!found || !session.id || !loadChatLayout() || !capabilityOn("browser") || isRemoteProjectPath(cwd)) return null;
+  if (!found || !session.id || !capabilityOn("browser") || isRemoteProjectPath(cwd)) return null;
   // OpenCode takes servers over its own API, and so far only this one.
   if (!harnessCan(session.harness, "mcpInject") && session.harness !== "opencode") return null;
   const join = found.links.includes("\\") ? "\\" : "/";

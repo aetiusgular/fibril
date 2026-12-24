@@ -7,7 +7,7 @@ const GROUPS_KEY = "fibril.projectGroups";
 const ASSIGNMENTS_KEY = "fibril.projectGroupAssignments";
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 
-export type ProjectGroup = {
+type ProjectGroup = {
   id: string;
   name: string;
   collapsed: boolean;
@@ -122,13 +122,6 @@ export function saveProjectGroupAssignments(
   }
 }
 
-export function projectGroupIdForPath(
-  path: string,
-  assignments: Record<string, string>,
-): string | undefined {
-  return assignments[pathKey(path)];
-}
-
 export function setProjectGroupAssignment(
   path: string,
   groupId: string | null,
@@ -166,18 +159,6 @@ export function updateProjectGroup(
   saveProjectGroups(
     current.map((group) => (group.id === id ? update(group) : group)),
   );
-}
-
-/** Reorders groups to match `ids`; groups missing from `ids` keep their place after it. */
-export function reorderProjectGroups(ids: string[]): void {
-  const current = loadProjectGroups();
-  const byId = new Map(current.map((group) => [group.id, group]));
-  const ordered = ids.flatMap((id) => {
-    const group = byId.get(id);
-    byId.delete(id);
-    return group ? [group] : [];
-  });
-  saveProjectGroups([...ordered, ...byId.values()]);
 }
 
 /** Removes the group; its projects become ungrouped. */

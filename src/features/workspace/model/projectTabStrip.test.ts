@@ -1,21 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Session } from "../../sessions/model/session";
 import { newTab, type WorkspaceTab } from "./layout";
-import {
-  clampReorderToGroup,
-  closeRunFallback,
-  groupTabsByProject,
-  hiddenStripTabIds,
-  nextStripTab,
-  planProjectStripTabClose,
-  projectRunCount,
-  gatherProjectRuns,
-  projectTabRuns,
-  stripProjectCount,
-  reorderSpan,
-  stripSlotTab,
-  visibleStripTabs,
-} from "./projectTabStrip";
+import { groupTabsByProject, nextStripTab, planProjectStripTabClose, gatherProjectRuns, stripSlotTab, visibleStripTabs } from "./projectTabStrip";
 
 function session(
   id: string,
@@ -166,38 +152,6 @@ const items = [
   { id: "c2", projectPath: "/repos/gamma" },
 ];
 
-describe("projectTabRuns", () => {
-  it("splits the strip into contiguous project runs and single projectless items", () => {
-    const runs = projectTabRuns(items);
-    expect(runs.map((run) => [run.path, run.start, run.end, run.ids])).toEqual([
-      ["/repos/alpha", 0, 2, ["a1", "a2"]],
-      ["/repos/beta", 2, 3, ["b1"]],
-      [null, 3, 4, ["home"]],
-      ["/repos/gamma", 4, 6, ["c1", "c2"]],
-    ]);
-    expect(projectRunCount(runs)).toBe(3);
-    expect(projectRunCount(projectTabRuns(items.slice(0, 2)))).toBe(1);
-  });
-
-  it("keeps two projectless tabs apart", () => {
-    const runs = projectTabRuns([{ id: "x" }, { id: "y" }]);
-    expect(runs).toHaveLength(2);
-    expect(runs.every((run) => run.key === null)).toBe(true);
-  });
-
-  it("hides collapsed runs except the active tab", () => {
-    const runs = projectTabRuns(items);
-    const gamma = runs[3].key!;
-    expect([...hiddenStripTabIds(runs, new Set([gamma]), "c2")]).toEqual([
-      "c1",
-    ]);
-    expect([...hiddenStripTabIds(runs, new Set([gamma]), "a1")]).toEqual([
-      "c1",
-      "c2",
-    ]);
-  });
-});
-
 describe("gatherProjectRuns", () => {
   const ids = (list: readonly { id: string }[]) => list.map((item) => item.id);
 
@@ -209,7 +163,6 @@ describe("gatherProjectRuns", () => {
       { id: "a2", projectPath: "/w/a" },
     ];
     expect(ids(gatherProjectRuns(strip))).toEqual(["a1", "a2", "notes", "b1"]);
-    expect(projectTabRuns(gatherProjectRuns(strip)).map((r) => r.key)).toHaveLength(3);
   });
 
   it("keeps the opening order while the strip holds one project", () => {
@@ -219,77 +172,6 @@ describe("gatherProjectRuns", () => {
       { id: "a2", projectPath: "/w/a" },
     ];
     expect(ids(gatherProjectRuns(strip))).toEqual(["a1", "notes", "a2"]);
-    expect(stripProjectCount(strip)).toBe(1);
-  });
-});
-
-describe("reorderSpan and clampReorderToGroup", () => {
-  it("spans the moved tab's own run", () => {
-    expect(reorderSpan(items, "a2")).toEqual({ start: 0, end: 1 });
-    expect(reorderSpan(items, "home")).toEqual({ start: 3, end: 3 });
-    expect(reorderSpan(items, "c1")).toEqual({ start: 4, end: 5 });
-    expect(reorderSpan(items, "missing")).toBeUndefined();
-  });
-
-  it("keeps a reorder that stays inside the run", () => {
-    expect(
-      clampReorderToGroup(items, ["a2", "a1", "b1", "home", "c1", "c2"], "a2"),
-    ).toEqual(["a2", "a1", "b1", "home", "c1", "c2"]);
-    expect(
-      clampReorderToGroup(items, ["a1", "a2", "b1", "home", "c2", "c1"], "c2"),
-    ).toEqual(["a1", "a2", "b1", "home", "c2", "c1"]);
-  });
-
-  it("lands a drop past the run's edge at the edge", () => {
-    expect(
-      clampReorderToGroup(items, ["a2", "b1", "home", "c1", "a1", "c2"], "a1"),
-    ).toEqual(["a2", "a1", "b1", "home", "c1", "c2"]);
-    expect(
-      clampReorderToGroup(items, ["c2", "a1", "a2", "b1", "home", "c1"], "c2"),
-    ).toEqual(["a1", "a2", "b1", "home", "c2", "c1"]);
-  });
-
-  it("puts a single item back where it was", () => {
-    expect(
-      clampReorderToGroup(
-        items,
-        ["a1", "a2", "home", "b1", "c1", "c2"],
-        "home",
-      ),
-    ).toEqual(["a1", "a2", "b1", "home", "c1", "c2"]);
-    expect(
-      clampReorderToGroup(items, ["b1", "a1", "a2", "home", "c1", "c2"], "b1"),
-    ).toEqual(["a1", "a2", "b1", "home", "c1", "c2"]);
-  });
-
-  it("passes an unknown or malformed order through", () => {
-    expect(clampReorderToGroup(items, ["a1", "a2"], "zzz")).toEqual([
-      "a1",
-      "a2",
-    ]);
-    expect(clampReorderToGroup(items, ["a1", "a1", "a2"], "a1")).toEqual([
-      "a1",
-      "a1",
-      "a2",
-    ]);
-  });
-});
-
-describe("closeRunFallback", () => {
-  const order = ["a1", "a2", "b1", "home", "c1"];
-
-  it("keeps the active tab when it is outside the run", () => {
-    expect(closeRunFallback(order, ["a1", "a2"], "b1")).toBe("b1");
-  });
-
-  it("lands on the nearest tab outside the run, preferring the left", () => {
-    expect(closeRunFallback(order, ["a1", "a2"], "a1")).toBe("b1");
-    expect(closeRunFallback(order, ["b1"], "b1")).toBe("a2");
-    expect(closeRunFallback(order, ["c1"], "c1")).toBe("home");
-  });
-
-  it("has nothing to land on when the run is every tab", () => {
-    expect(closeRunFallback(["a1", "a2"], ["a1", "a2"], "a1")).toBeUndefined();
   });
 });
 

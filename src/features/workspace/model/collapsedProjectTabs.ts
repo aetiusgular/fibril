@@ -2,11 +2,9 @@ import { useSyncExternalStore } from "react";
 import { loadCollapsedTabGroups, saveCollapsedTabGroups } from "./tabGroups";
 
 /**
- * Project groups the title bar shows folded to their chip, keyed by
- * `projectKey`. The title bar flips them and App reads them to skip hidden
- * tabs when cycling, so the set lives outside both components. Saved under
- * the collapsed tab-group key, which the removed Classic layout used the
- * same way.
+ * Project groups the tab strip shows folded to their chip, keyed by
+ * `projectKey`. The tab strip flips them and App reads them to skip hidden
+ * tabs when cycling, so the set lives outside both components.
  */
 
 const listeners = new Set<() => void>();
@@ -30,10 +28,6 @@ export function setProjectTabGroupCollapsed(key: string, next: boolean): void {
   collapsed = after;
   saveCollapsedTabGroups(after);
   for (const listener of listeners) listener();
-}
-
-export function toggleProjectTabGroup(key: string): void {
-  setProjectTabGroupCollapsed(key, !current().has(key));
 }
 
 export function subscribeCollapsedProjectTabGroups(

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { LIST_PAGE_SIZE, listWindowSize } from "../../../shared/lib/listWindow";
 import { projectName } from "../../../shared/lib/paths";
-import { IconButton } from "../../../app/shell/TitleBar";
+import { IconButton } from "../../../app/shell/TabParts";
 import {
   ExternalLink,
   PanelRightToggle,
@@ -31,7 +31,7 @@ import {
   type MonoSpawnedSession,
   type Session,
 } from "../../sessions/model/session";
-import { SessionCard } from "../../../app/shell/Sidebar";
+import { SessionCard } from "../../../app/shell/SessionCard";
 import type { MonoLook } from "../model/mono";
 import { EmptyState, PageHeader } from "./monoPanelParts";
 

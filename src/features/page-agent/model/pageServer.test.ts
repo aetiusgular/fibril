@@ -2,8 +2,7 @@
 import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const shell = vi.hoisted(() => ({ chat: true, off: [] as string[] }));
-vi.mock("../../chat-shell/model/chatLayout", () => ({ loadChatLayout: () => shell.chat }));
+const shell = vi.hoisted(() => ({ off: [] as string[] }));
 vi.mock("../../chat-shell/model/shellSettings", async (original) => ({
   ...(await original<typeof import("../../chat-shell/model/shellSettings")>()),
   capabilityOn: (id: string) => !shell.off.includes(id),
@@ -14,7 +13,6 @@ import { isPageTool, usesPages, withPageServer } from "./pageTools";
 
 const chat = (harness: string, id: string | undefined = "chat-1") => ({ harness, id }) as Parameters<typeof pageLaunchServer>[0];
 beforeEach(() => {
-  shell.chat = true;
   shell.off = [];
   setPageServer({ command: "/Applications/Fibril.app/fibril", links: "/data/page-links" });
 });
@@ -35,9 +33,6 @@ describe("the browser as a server for a chat", () => {
     shell.off = ["browser"];
     expect(pageLaunchServer(chat("claude"), "/code/kit")).toBeNull();
     shell.off = [];
-    shell.chat = false;
-    expect(pageLaunchServer(chat("claude"), "/code/kit")).toBeNull();
-    shell.chat = true;
     setPageServer(undefined);
     expect(pageLaunchServer(chat("claude"), "/code/kit")).toBeNull();
   });

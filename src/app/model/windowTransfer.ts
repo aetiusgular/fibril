@@ -76,14 +76,6 @@ export function bootSessionsToBind(
 /** Whether a tab can move to a window of its own, and if not, why. */
 export type PopOutCheck = { ok: true } | { ok: false; reason: string };
 
-/**
- * Shown with the menu item. A window opened from a transfer keeps its tabs in
- * memory for its own reloads and never in the saved workspace, so they are
- * not reopened after a quit; the chats are saved as usual and stay in History.
- */
-export const POP_OUT_NOTE =
-  "After a quit, tabs in the new window are not reopened. Their chats stay in History.";
-
 type PopOutSession = Pick<
   Session,
   | "id"
@@ -220,7 +212,7 @@ export async function popOutTabs(steps: PopOutSteps): Promise<PopOutCheck> {
   return { ok: true };
 }
 
-/** The title bar reaches the app through this, not through props. */
+/** The tab strip reaches the app through this, not through props. */
 export type PopOutHost = {
   check: (tabId: string) => PopOutCheck;
   popOut: (tabId: string) => Promise<PopOutCheck>;

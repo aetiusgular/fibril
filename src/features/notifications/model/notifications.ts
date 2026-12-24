@@ -1,4 +1,3 @@
-import { loadChatLayout } from "../../chat-shell/model/chatLayout";
 import { mayAlert } from "../../chat-shell/model/shellSettings";
 import { sendToPhone } from "../../chat-shell/model/phone";
 import { invoke } from "@tauri-apps/api/core";
@@ -47,11 +46,6 @@ export function saveNotificationsEnabled(value: boolean) {
 }
 
 let permission: NotificationPermission = "prompt";
-
-/** Last permission the OS reported; refreshed by the probes below. */
-export function cachedNotificationPermission(): NotificationPermission {
-  return permission;
-}
 
 export async function probeNotificationPermission(): Promise<NotificationPermission> {
   try {
@@ -268,9 +262,6 @@ async function announceSession(
   if (session.inboxAsk) return;
   const occurredAt = Date.now();
   const project = knownNotificationProject(session.cwd);
-  const chat = loadChatLayout();
-  // A chat with no project still counts in the chat layout.
-  if (!project && !chat) return;
   const finished = event === "finished";
   const subject: NotificationSubject = {
     projectId: project?.id ?? "chats",
@@ -283,7 +274,7 @@ async function announceSession(
     sessionVisible,
     subject,
   );
-  if (!sent && !(chat && !mayAlert(finished ? "finished" : "needs")))
+  if (!sent && !(!mayAlert(finished ? "finished" : "needs")))
     playCue(finished ? "turnFinished" : "inputRequested", subject);
 }
 
@@ -294,11 +285,10 @@ async function notifyProjectSession(
   subject: NotificationSubject,
 ): Promise<boolean> {
   if (!allowsProjectNotification(subject)) return false;
-  const chat = loadChatLayout();
   const kind = event === "finished" ? "finished" : "needs";
-  if (chat && !mayAlert(kind)) return false;
+  if (!mayAlert(kind)) return false;
   // The chat's name and nothing from inside it, and only to a topic you typed.
-  if (chat && !(windowFocused && sessionVisible))
+  if (!(windowFocused && sessionVisible))
     sendToPhone(
       `${kind === "needs" ? "Needs you" : "Finished"}: ${sessionDisplayTitle(session.title, session.harness)}`,
     );

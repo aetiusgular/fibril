@@ -3,10 +3,8 @@ import { applyShellSettings } from "./shellSettings";
 import { BACKGROUND_DEFAULT, chatTheme, parseHex, projectMark } from "./chatTheme";
 
 /**
- * Settings the chat layout owns: whether it is on, the background color, and
- * project colors. No imports from `settings`, which reads this file.
+ * Settings the shell owns: the background color and project colors. No imports from `settings`, which reads this file.
  */
-const LAYOUT_KEY = "fibril.chatLayout";
 export const BACKGROUND_KEY = "fibril.background";
 const PROJECT_COLORS_KEY = "fibril.projectColors";
 export const CHAT_SHELL_CHANGE = "fibril:shell-change";
@@ -39,11 +37,6 @@ function subscribe(change: () => void) {
   };
 }
 
-export const loadChatLayout = () => read(LAYOUT_KEY) !== "0";
-export const saveChatLayout = (on: boolean) => write(LAYOUT_KEY, on ? null : "0");
-export const subscribeChatLayout = subscribe;
-export const useChatLayout = () => useSyncExternalStore(subscribe, loadChatLayout, () => true);
-
 /** The picked background, or null for the theme's own. */
 export const loadBackground = (): string | null => parseHex(read(BACKGROUND_KEY) ?? "");
 export const saveBackground = (hex: string | null) => write(BACKGROUND_KEY, hex && parseHex(hex));
@@ -55,7 +48,6 @@ export const useProjectColors = () => useSyncExternalStore(subscribe, loadProjec
 
 /** A picked background decides light or dark by itself; without one the theme does. */
 export function chatScheme(scheme: "light" | "dark"): "light" | "dark" {
-  if (!loadChatLayout()) return scheme;
   const hex = loadBackground();
   return hex ? (chatTheme(hex).light ? "light" : "dark") : scheme;
 }
@@ -65,7 +57,7 @@ let painted = chatTheme(BACKGROUND_DEFAULT).tokens;
 export function paintChatTheme(scheme: "light" | "dark") {
   const root = document.documentElement;
   applyShellSettings();
-  root.classList.toggle("layout-chat", loadChatLayout());
+  root.classList.add("layout-chat");
   root.classList.toggle("cs-no-project-colors", !loadProjectColors());
   const hex = loadBackground() ?? (scheme === "light" ? LIGHT_BACKGROUND : BACKGROUND_DEFAULT);
   const { tokens } = chatTheme(hex);

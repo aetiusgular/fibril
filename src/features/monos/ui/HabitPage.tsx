@@ -6,7 +6,7 @@ import {
   type ReactNode,
 } from "react";
 import { Pause, Play, Trash2, Zap } from "../../../shared/ui/icons";
-import { IconButton } from "../../../app/shell/TitleBar";
+import { IconButton } from "../../../app/shell/TabParts";
 import { PageHeader } from "./monoPanelParts";
 import { AgentMarkdown } from "../../sessions/ui/AgentMarkdown";
 import {
@@ -110,7 +110,6 @@ export function HabitPage({
           <Trash2 className="size-3.5" strokeWidth={1.75} />
         </IconButton>
       </PageHeader>
-
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-none">
         <dl className="flex flex-col gap-0.5 px-4 py-3 text-[12px]">
           <Row label="Runs">
@@ -122,13 +121,11 @@ export function HabitPage({
             <Row label="Next">{when(habit.nextRunAt)}</Row>
           ) : null}
         </dl>
-
         <Section title="What it does">
           <p className="whitespace-pre-wrap px-2 text-[12px] leading-5 text-content/75">
             {habit.instructions}
           </p>
         </Section>
-
         <Section title="Recent runs">
           {runningSince != null ? <RunningRow since={runningSince} /> : null}
           {runs.length === 0 && runningSince == null ? (

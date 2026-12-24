@@ -24,12 +24,12 @@ import {
 } from "../model/tabGroups";
 
 /**
- * How the title bar marks a project's tabs: the project's colour under each
+ * How the tab strip marks a project's tabs: the project's colour under each
  * tab, a gap before the next project, and a short stub standing in for a
  * folded group. There is no chip naming the project; the tab's tooltip does.
  */
 
-/** How the rail draws a project, reused for its tabs in the title bar. */
+/** How the rail draws a project, reused for its tabs in the tab strip. */
 export type ProjectTabLook = {
   key: string;
   name: string;
@@ -77,19 +77,6 @@ export function useProjectTabLook(): (projectPath: string) => ProjectTabLook {
     },
     [appearance, logos],
   );
-}
-
-/** The harnesses a folded group's tabs use, in first-seen order. */
-export function stubHarnesses(
-  tabs: readonly { harnesses: readonly HarnessId[] }[],
-): HarnessId[] {
-  const seen: HarnessId[] = [];
-  for (const tab of tabs) {
-    for (const harness of tab.harnesses) {
-      if (!seen.includes(harness)) seen.push(harness);
-    }
-  }
-  return seen;
 }
 
 function HarnessStack({ harnesses }: { harnesses: readonly HarnessId[] }) {
@@ -192,13 +179,8 @@ export function ProjectTabStub({
   );
 }
 
-/** Space between one project's tabs and the next project's. */
-export function ProjectTabGap() {
-  return <span aria-hidden data-project-gap className="w-3 shrink-0" />;
-}
-
 /** A quiet edge under a grouped tab in its project's color. */
-export function ProjectTabMark({ color }: { color: string }) {
+function ProjectTabMark({ color }: { color: string }) {
   return (
     <span
       aria-hidden

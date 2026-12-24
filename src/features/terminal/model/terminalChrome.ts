@@ -1,4 +1,3 @@
-import { loadChatLayout } from "../../chat-shell/model/chatLayout";
 /** OSC 10/11/12 query payload from a CLI asking for fg/bg/cursor color. */
 export function isOscColorQuery(data: string): boolean {
   return data === "?" || data.startsWith("?");
@@ -16,5 +15,5 @@ export function oscColorReply(code: 10 | 11 | 12, hex: string): string {
 
 /** Room between a shell's lines. A full-screen program always gets a tight grid. */
 export function shellLineHeight(): number {
-  return loadChatLayout() ? 1.3 : 1;
+  return 1.3;
 }

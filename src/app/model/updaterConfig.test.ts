@@ -19,7 +19,7 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({ ask, message }));
 vi.mock("@tauri-apps/plugin-process", () => ({ relaunch }));
 vi.mock("../../features/settings/model/sounds", () => ({ announceUpdateAvailable: vi.fn() }));
 
-import { packageManagerHint, probeForUpdate, runUpdateFlow } from "./updater";
+import { packageManagerHint, runUpdateFlow } from "./updater";
 
 describe("updater", () => {
   beforeEach(() => {
@@ -91,13 +91,6 @@ describe("updater", () => {
     expect(message).toHaveBeenCalledWith(expect.stringContaining(hint), {
       title: "Fibril",
     });
-  });
-
-  it("keeps the automatic probe silent on package-managed installs", async () => {
-    getBundleType.mockResolvedValue("deb");
-
-    await expect(probeForUpdate()).resolves.toBeNull();
-    expect(check).not.toHaveBeenCalled();
   });
 
   it("still checks the feed for AppImage installs", async () => {

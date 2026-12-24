@@ -4,7 +4,7 @@ import {
   type ProjectNotificationPreference,
 } from "../model/notificationPreferences";
 
-/** A single status label for the project rail, menus, and mute controls. */
+/** A single status label for the sidebar, menus, and mute controls. */
 export function notificationMuteStatus(
   preference: ProjectNotificationPreference | undefined,
 ): string | null {

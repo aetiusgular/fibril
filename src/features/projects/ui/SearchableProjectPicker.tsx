@@ -42,7 +42,7 @@ export type PickerMono = {
 };
 
 /** Monos listed above the projects; picking one opens it. */
-export type PickerMonos = {
+type PickerMonos = {
   items: readonly PickerMono[];
   /** The Mono open in the main area; then no project is the current one. */
   activeId?: string;
@@ -222,7 +222,7 @@ export function SearchableProjectPicker({
 }
 
 /** The rail's projects with the current one first, even when it is unlisted. */
-export function pickerProjects(
+function pickerProjects(
   recents: RecentProject[],
   cwd: string,
   railCwd?: string,

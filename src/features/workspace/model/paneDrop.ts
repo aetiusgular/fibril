@@ -84,19 +84,6 @@ export function useExternalPaneDrop(enabled = true) {
   );
 }
 
-/** Insertion marker for a pane being detached into the title tab strip. */
-export function useExternalTitleTabDrop() {
-  return useSyncExternalStore(
-    subscribeExternalTitleTabDrop,
-    getExternalTitleTabDrop,
-    getNullTitleTabDrop,
-  );
-}
-
-function getNullTitleTabDrop(): TitleTabDrop | null {
-  return null;
-}
-
 export function paneDropFromPoint(
   x: number,
   y: number,

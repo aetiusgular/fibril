@@ -165,7 +165,7 @@ export function RemoteSession({
       <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
         <p className="text-[13px] text-content/60">
           {!project
-            ? "This project’s machine details are missing. Add the project again from the project rail."
+            ? "This project’s machine details are missing. Add the project again in the sidebar."
             : loaded
               ? "The machine for this project isn’t connected on this computer."
               : "Connecting to the machine…"}
@@ -1073,7 +1073,6 @@ function ConnectedRemoteSession({
       });
     return true;
   };
-
 
   const modelSource = useMemo<ModelSource>(() => {
     const models = (harness: HarnessId) =>

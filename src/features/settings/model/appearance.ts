@@ -2,9 +2,7 @@ import {
   BACKGROUND_KEY,
   chatScheme,
   chatTokens,
-  loadChatLayout,
   paintChatTheme,
-  subscribeChatLayout,
 } from "../../chat-shell/model/chatLayout";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { hslToRgb, isHexColor, type Rgb } from "../../../shared/lib/colorUtils";
@@ -15,7 +13,6 @@ import {
   WORKSPACE_THEME_DEFAULT,
   WORKSPACE_THEME_VARIABLE_NAMES,
   isWorkspaceThemeId,
-  workspaceTheme,
   workspaceThemeVariables,
   type WorkspaceThemeId,
 } from "./workspaceThemes";
@@ -30,19 +27,14 @@ const THEME_SATURATION_KEY = "fibril.themeSaturation";
 const THEME_DARK_LIGHTNESS_KEY = "fibril.themeDarkLightness";
 const OPACITY_KEY = "fibril.sidebarOpacity";
 const BLUR_KEY = "fibril.sidebarBlur";
-const PROJECT_RAIL_OPEN_KEY = "fibril.projectRailOpen";
 const SESSION_SIDEBAR_OPEN_KEY = "fibril.sessionSidebarOpen";
 const RIGHT_PANEL_OPEN_KEY = "fibril.rightPanelOpen";
 const RIGHT_PANEL_TAB_KEY = "fibril.rightPanelTab";
-const RIGHT_PANEL_TAB_ORDER_KEY = "fibril.rightPanelTabOrder";
 const RIGHT_PANEL_WIDTH_KEY = "fibril.rightPanelWidth";
 const BODY_KEY = "fibril.bodyGlass";
-const INSET_LAYOUT_KEY = "fibril.insetLayout";
 const INSET_GLASS_KEY = "fibril.insetGlass";
 const SCHEME_KEY = "fibril.colorScheme";
 const WORKSPACE_THEME_KEY = "fibril.workspaceTheme";
-const SIDEBAR_TAB_ORDER_KEY = "fibril.sidebarTabOrder";
-const PROJECT_RAIL_WIDTH_KEY = "fibril.projectRailWidth";
 const TRANSCRIPT_LAYOUT_KEY = "fibril.transcriptLayout";
 const TRANSCRIPT_ANCHOR_KEY = "fibril.transcriptAnchor";
 const CHAT_BACKGROUND_PATH_KEY = "fibril.chatBackgroundPath";
@@ -129,59 +121,41 @@ export const SHOW_EXCLUDED_FILES_DEFAULT = false;
 export const SHOW_EXCLUDED_FILES_CHANGE_EVENT =
   "fibril:showexcludedfileschange";
 
-export type SidebarTabId = "files" | "sessions" | "changes" | "inbox";
-
-const DEFAULT_SIDEBAR_TAB_ORDER: SidebarTabId[] = [
-  "sessions",
-  "inbox",
-  "files",
-  "changes",
-];
-
-export const THEME_HUE_MIN = 0;
-export const THEME_HUE_MAX = 360;
+const THEME_HUE_MIN = 0;
+const THEME_HUE_MAX = 360;
 export const THEME_HUE_DEFAULT = 240;
 
-export const THEME_SATURATION_MIN = 0;
-export const THEME_SATURATION_MAX = 100;
+const THEME_SATURATION_MIN = 0;
+const THEME_SATURATION_MAX = 100;
 export const THEME_SATURATION_DEFAULT = 0;
 
-export const THEME_DARK_LIGHTNESS_MIN = 0;
-export const THEME_DARK_LIGHTNESS_MAX = 30;
+const THEME_DARK_LIGHTNESS_MIN = 0;
+const THEME_DARK_LIGHTNESS_MAX = 30;
 export const THEME_DARK_LIGHTNESS_DEFAULT = 9;
 
 export const SIDEBAR_OPACITY_MIN = 0.15;
-export const SIDEBAR_OPACITY_MAX = 1;
+const SIDEBAR_OPACITY_MAX = 1;
 /** Text stays readable over anything, until the person asks to see through. */
 export const SIDEBAR_OPACITY_DEFAULT = 1;
 
-export const SIDEBAR_BLUR_MIN = 1;
-export const SIDEBAR_BLUR_MAX = 64;
+const SIDEBAR_BLUR_MIN = 1;
+const SIDEBAR_BLUR_MAX = 64;
 export const SIDEBAR_BLUR_DEFAULT = 24;
-
-export const PROJECT_RAIL_WIDTH_MIN = 180;
-export const PROJECT_RAIL_WIDTH_MAX = 360;
-export const PROJECT_RAIL_WIDTH_DEFAULT = 200;
 
 export const RIGHT_PANEL_WIDTH_MIN = 220;
 export const RIGHT_PANEL_WIDTH_MAX = 640;
-export const RIGHT_PANEL_WIDTH_DEFAULT = 288;
+const RIGHT_PANEL_WIDTH_DEFAULT = 288;
 
 export const BODY_GLASS_DEFAULT = !IS_LINUX;
 
-export const INSET_LAYOUT_DEFAULT = false;
 export const INSET_GLASS_DEFAULT = true;
 
-/** Fired on `window` when the inset layout setting flips. */
-export const INSET_LAYOUT_CHANGE_EVENT = "fibril:inset-layout-change";
-
-/** The inset layout's fixed glass: the 80% tint over the blur and the blur
- * radius its macOS window sets. The shell grey comes from the
- * workspace theme (`--inset-surface` in the stylesheet). The translucency
- * settings don't apply. */
-const INSET_GLASS_OPACITY = 0.8;
 const INSET_BLUR_RADIUS = 60;
 
+/**
+ * The main window has a fixed, neutral tint, so a saved one does not reach
+ * its menus and dialogs.
+ */
 function insetLayoutActive(): boolean {
   return document.documentElement.classList.contains("layout-inset");
 }
@@ -323,22 +297,13 @@ export function saveThemeDarkLightness(value: number) {
   );
 }
 
-/**
- * The inset layout has a fixed, neutral tint and hides the tint controls, so
- * the saved ones wait for the classic layout rather than tinting its menus
- * and dialogs.
- */
-function insetLayoutApplied(): boolean {
-  return document.documentElement.classList.contains("layout-inset");
-}
-
 export function applyThemeDarkLightness(value: number) {
   const next = Math.round(
     clamp(value, THEME_DARK_LIGHTNESS_MIN, THEME_DARK_LIGHTNESS_MAX),
   );
   document.documentElement.style.setProperty(
     "--theme-dark-lightness",
-    `${insetLayoutApplied() ? THEME_DARK_LIGHTNESS_DEFAULT : next}%`,
+    `${insetLayoutActive() ? THEME_DARK_LIGHTNESS_DEFAULT : next}%`,
   );
   refreshNativeTint();
   return next;
@@ -349,7 +314,7 @@ export function applyThemeTint(hue: number, saturation: number) {
   const nextSaturation = Math.round(
     clamp(saturation, THEME_SATURATION_MIN, THEME_SATURATION_MAX),
   );
-  const inset = insetLayoutApplied();
+  const inset = insetLayoutActive();
   document.documentElement.style.setProperty(
     "--theme-hue",
     String(inset ? THEME_HUE_DEFAULT : nextHue),
@@ -381,18 +346,11 @@ export function saveWorkspaceTheme(value: WorkspaceThemeId) {
   }
 }
 
-/**
- * The theme on the page. The native tint reads this rather than storage:
- * Settings applies a theme before saving it, and a stored read would tint
- * the window with the previous theme until the next apply.
- */
-let appliedWorkspaceTheme: WorkspaceThemeId = WORKSPACE_THEME_DEFAULT;
 
 /** Sets both schemes' palettes at once; the stylesheet picks one by class, so
- * a scheme flip needs no reapply. Only the inset layout reads them. */
+ * a scheme flip needs no reapply. Only the window reads them. */
 export function applyWorkspaceTheme(value: WorkspaceThemeId) {
   const next = isWorkspaceThemeId(value) ? value : WORKSPACE_THEME_DEFAULT;
-  appliedWorkspaceTheme = next;
   const root = document.documentElement;
   for (const name of WORKSPACE_THEME_VARIABLE_NAMES)
     root.style.removeProperty(name);
@@ -525,11 +483,7 @@ export function applyThemePreference(value: ThemePreference): ColorScheme {
 
 /** The page colour, also used by the native macOS glass tint. */
 function opaqueWindowBackground(): Rgb {
-  if (insetLayoutActive() && loadChatLayout()) return hexToRgb(chatTokens().canvas);
-  if (insetLayoutActive()) {
-    const theme = workspaceTheme(appliedWorkspaceTheme);
-    return hexToRgb((isLightScheme() ? theme.light : theme.dark).surface);
-  }
+  if (insetLayoutActive()) return hexToRgb(chatTokens().canvas);
   const style = getComputedStyle(document.documentElement);
   const read = (name: string, fallback: number) => {
     const value = Number.parseFloat(style.getPropertyValue(name));
@@ -555,16 +509,15 @@ function opacityNow(): number {
 /** Compose both shared CSS tints into the native fill, including the shell's
  * base tint, so the steady page and a newly exposed resize edge match. */
 function nativeWindowOpacity(): number {
-  if (insetLayoutActive() && !loadChatLayout()) return INSET_GLASS_OPACITY;
   const style = getComputedStyle(document.documentElement);
   const glass = opacityNow();
   const storedBase = Number.parseFloat(
     style.getPropertyValue("--window-background-opacity"),
   );
   const base = Number.isFinite(storedBase) ? clamp(storedBase, 0, 1) : 0.4;
-  // The whole tint of the chat layout's window: its page paints none of its own
+  // The whole tint of the window's window: its page paints none of its own
   // (`.cs-window` in chatShell.css).
-  if (insetLayoutActive() && loadChatLayout()) return 1 - (1 - base) * (1 - glass) ** 2;
+  if (insetLayoutActive()) return 1 - (1 - base) * (1 - glass) ** 2;
   return base + glass * (1 - base);
 }
 
@@ -585,19 +538,9 @@ function glassFadeMs(): number {
  * overtaken is dropped rather than left to settle last.
  */
 export function syncNativeGlass(scheme: ColorScheme) {
-  // The inset layout stays opaque on Linux, where compositor blur is not
-  // guaranteed. Honor its saved glass choice before the shell's CSS class
-  // arrives too: launch and theme refreshes must not fall back to classic glass.
-  // The chat layout goes by its slider alone: solid at the top of it, so that a
-  // window nothing shows through costs nothing, and see-through anywhere below.
-  const inset = insetLayoutActive() || loadInsetLayout();
   const enabled =
     scheme === "dark" &&
-    (inset && loadChatLayout()
-      ? opacityNow() < 1
-      : inset
-      ? !IS_LINUX && loadInsetGlass()
-      : !IS_LINUX || loadBodyGlass());
+    (opacityNow() < 1);
   const root = document.documentElement;
   const generation = ++glassSyncGeneration;
   const setWindow = () =>
@@ -699,8 +642,8 @@ export function saveSidebarBlur(value: number) {
 export function applySidebarBlur(value: number) {
   const next = Math.round(clamp(value, SIDEBAR_BLUR_MIN, SIDEBAR_BLUR_MAX));
   void invoke("set_window_background_blur", {
-    // The chat layout can do without: its switch turns the blur off, not the glass.
-    radius: !insetLayoutActive() ? next : loadChatLayout() && !loadInsetGlass() ? SIDEBAR_BLUR_MIN : INSET_BLUR_RADIUS,
+    // The window can do without: its switch turns the blur off, not the glass.
+    radius: !insetLayoutActive() ? next : !loadInsetGlass() ? SIDEBAR_BLUR_MIN : INSET_BLUR_RADIUS,
   });
   return next;
 }
@@ -724,29 +667,6 @@ export function loadInsetGlass(): boolean {
 
 export function saveInsetGlass(value: boolean) {
   writeFlag(INSET_GLASS_KEY, value);
-}
-
-export function loadInsetLayout(): boolean {
-  // The chat layout is built on the inset one.
-  return loadChatLayout() || (readFlag(INSET_LAYOUT_KEY) ?? INSET_LAYOUT_DEFAULT);
-}
-
-export function saveInsetLayout(value: boolean) {
-  writeFlag(INSET_LAYOUT_KEY, value);
-  if (typeof window === "undefined") return;
-  window.dispatchEvent(
-    new CustomEvent<boolean>(INSET_LAYOUT_CHANGE_EVENT, { detail: value }),
-  );
-}
-
-export function subscribeInsetLayout(onStoreChange: () => void) {
-  if (typeof window === "undefined") return () => {};
-  window.addEventListener(INSET_LAYOUT_CHANGE_EVENT, onStoreChange);
-  const offChat = subscribeChatLayout(onStoreChange);
-  return () => {
-    offChat();
-    window.removeEventListener(INSET_LAYOUT_CHANGE_EVENT, onStoreChange);
-  };
 }
 
 /** Only the main window has the inset shell, so only it applies the class. */
@@ -1003,23 +923,6 @@ export function applyDiffPalette(value: DiffPalette) {
   return value;
 }
 
-function isSidebarTabId(value: unknown): value is SidebarTabId {
-  return (
-    value === "files" ||
-    value === "sessions" ||
-    value === "changes" ||
-    value === "inbox"
-  );
-}
-
-export function loadProjectRailOpen(): boolean {
-  return readFlag(PROJECT_RAIL_OPEN_KEY) ?? true;
-}
-
-export function saveProjectRailOpen(value: boolean) {
-  writeFlag(PROJECT_RAIL_OPEN_KEY, value);
-}
-
 export function loadSessionSidebarOpen(): boolean {
   return readFlag(SESSION_SIDEBAR_OPEN_KEY) ?? true;
 }
@@ -1028,7 +931,7 @@ export function saveSessionSidebarOpen(value: boolean) {
   writeFlag(SESSION_SIDEBAR_OPEN_KEY, value);
 }
 
-/** The inset layout's project tools beside the card. */
+/** The window's project tools beside the card. */
 export type RightPanelTab = "files" | "changes" | "graph";
 
 function isRightPanelTab(value: unknown): value is RightPanelTab {
@@ -1060,37 +963,6 @@ export function saveRightPanelTab(value: RightPanelTab) {
   }
 }
 
-export function loadRightPanelTabOrder(): RightPanelTab[] {
-  // Preserve the Explorer/Changes order from before Graph had its own tab.
-  const defaults: RightPanelTab[] = [
-    ...loadSidebarTabOrder().filter(
-      (tab) => tab === "files" || tab === "changes",
-    ),
-    "graph",
-  ];
-  try {
-    const raw = localStorage.getItem(RIGHT_PANEL_TAB_ORDER_KEY);
-    if (!raw) return defaults;
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return defaults;
-    const next = [...new Set(parsed.filter(isRightPanelTab))];
-    for (const tab of defaults) {
-      if (!next.includes(tab)) next.push(tab);
-    }
-    return next;
-  } catch {
-    return defaults;
-  }
-}
-
-export function saveRightPanelTabOrder(value: RightPanelTab[]) {
-  try {
-    localStorage.setItem(RIGHT_PANEL_TAB_ORDER_KEY, JSON.stringify(value));
-  } catch {
-    /* storage unavailable */
-  }
-}
-
 export function loadRightPanelWidth(): number {
   return Math.round(
     clamp(
@@ -1105,49 +977,6 @@ export function saveRightPanelWidth(value: number) {
   writeNumber(
     RIGHT_PANEL_WIDTH_KEY,
     Math.round(clamp(value, RIGHT_PANEL_WIDTH_MIN, RIGHT_PANEL_WIDTH_MAX)),
-  );
-}
-
-export function loadSidebarTabOrder(): SidebarTabId[] {
-  try {
-    const raw = localStorage.getItem(SIDEBAR_TAB_ORDER_KEY);
-    if (!raw) return [...DEFAULT_SIDEBAR_TAB_ORDER];
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [...DEFAULT_SIDEBAR_TAB_ORDER];
-    const next = parsed.filter(isSidebarTabId);
-    for (const id of DEFAULT_SIDEBAR_TAB_ORDER) {
-      if (!next.includes(id)) next.push(id);
-    }
-    return next.length === DEFAULT_SIDEBAR_TAB_ORDER.length
-      ? next
-      : [...DEFAULT_SIDEBAR_TAB_ORDER];
-  } catch {
-    return [...DEFAULT_SIDEBAR_TAB_ORDER];
-  }
-}
-
-export function saveSidebarTabOrder(order: SidebarTabId[]) {
-  try {
-    localStorage.setItem(SIDEBAR_TAB_ORDER_KEY, JSON.stringify(order));
-  } catch {
-    // private mode / quota
-  }
-}
-
-export function loadProjectRailWidth(): number {
-  return Math.round(
-    clamp(
-      readNumber(PROJECT_RAIL_WIDTH_KEY) ?? PROJECT_RAIL_WIDTH_DEFAULT,
-      PROJECT_RAIL_WIDTH_MIN,
-      PROJECT_RAIL_WIDTH_MAX,
-    ),
-  );
-}
-
-export function saveProjectRailWidth(value: number) {
-  writeNumber(
-    PROJECT_RAIL_WIDTH_KEY,
-    Math.round(clamp(value, PROJECT_RAIL_WIDTH_MIN, PROJECT_RAIL_WIDTH_MAX)),
   );
 }
 
@@ -1241,15 +1070,9 @@ const CHAT_FONT_KEY = "fibril.chatFont";
 
 export type ChatFont = "system" | "serif" | "mono";
 
-export const CHAT_FONTS: readonly ChatFont[] = ["system", "serif", "mono"];
+const CHAT_FONTS: readonly ChatFont[] = ["system", "serif", "mono"];
 
 export const CHAT_FONT_DEFAULT: ChatFont = "system";
-
-export const CHAT_FONT_LABELS: Record<ChatFont, string> = {
-  system: "System",
-  serif: "Serif",
-  mono: "Monospace",
-};
 
 function isChatFont(value: unknown): value is ChatFont {
   return value === "system" || value === "serif" || value === "mono";
@@ -1293,19 +1116,7 @@ const TRANSCRIPT_DETAIL_KEY = "fibril.transcriptDetail";
  */
 export type TranscriptDetail = "summary" | "steps" | "full";
 
-export const TRANSCRIPT_DETAILS: readonly TranscriptDetail[] = [
-  "summary",
-  "steps",
-  "full",
-];
-
 export const TRANSCRIPT_DETAIL_DEFAULT: TranscriptDetail = "summary";
-
-export const TRANSCRIPT_DETAIL_LABELS: Record<TranscriptDetail, string> = {
-  summary: "Summary",
-  steps: "Steps",
-  full: "Everything",
-};
 
 /** Fired on `window` when the default detail changes (detail: TranscriptDetail). */
 export const TRANSCRIPT_DETAIL_CHANGE_EVENT = "fibril:transcriptdetailchange";

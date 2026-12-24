@@ -1,4 +1,4 @@
-/* The chat layout. Every color comes from one background, set by chatThemeStore. */
+/* The window. Every color comes from one background, set by chatThemeStore. */
 @theme {
   --color-cs-canvas: #141517;
   --color-cs-side: #1a1b1e;

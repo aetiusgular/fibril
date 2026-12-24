@@ -16,6 +16,7 @@ function notice(
     requestId,
     label: `Request ${id}`,
     kind,
+    block: { id: "ask", role: "tool", text: `Request ${id}`, approval: { requestId, label: `Request ${id}` } } as Notice["block"],
     session: {
       id,
       cwd: `/projects/${id}`,
@@ -68,7 +69,7 @@ it("hides muted project approval popups while another project's controls remain 
   expect(visibleRequests()).toHaveLength(1);
   expect(visibleRequests()[0]).toContain("Request work");
   const allow = [...document.querySelectorAll("button")].find(
-    (item) => item.textContent === "Allow",
+    (item) => item.textContent === "Allow once",
   )!;
   act(() => allow.click());
   expect(onApproval).toHaveBeenCalledWith("work", 1, "allow");

@@ -202,17 +202,24 @@ export function dropDeckTab(deck: Deck, tabId: string, paneId: string, edge: Dec
   return settle({ root, focusedId: fresh.id }, root);
 }
 
+const keepShown = (deck: Deck, tabId: string): Deck => ({
+  ...deck,
+  root: mapPanes(deck.root, (pane) => (pane.tabIds.includes(tabId) ? { ...pane, activeId: tabId } : pane)),
+});
+
+/** Puts a tab that just opened in a new pane beside another, which stays on screen. */
+export function splitDeckTab(deck: Deck, tabId: string, besideId: string, edge: DeckEdge): Deck {
+  const from = paneOfTab(deck, besideId);
+  return from ? keepShown(dropDeckTab(deck, tabId, from.id, edge), besideId) : deck;
+}
+
 /** Shows a tab next to another: in the next pane, or in a new one at its side when it has none. The other stays on screen. */
 export function showDeckTabBeside(deck: Deck, tabId: string, besideId: string, edge: DeckEdge = "right"): Deck {
   const from = paneOfTab(deck, besideId);
   if (!from || paneOfTab(deck, tabId)?.id !== from.id) return deck;
   const panes = deckPanes(deck.root);
   const other = panes[(panes.findIndex((pane) => pane.id === from.id) + 1) % panes.length];
-  const next = other.id === from.id ? dropDeckTab(deck, tabId, from.id, edge) : moveDeckTab(deck, tabId, other.id);
-  return {
-    ...next,
-    root: mapPanes(next.root, (pane) => (pane.tabIds.includes(besideId) ? { ...pane, activeId: besideId } : pane)),
-  };
+  return other.id === from.id ? splitDeckTab(deck, tabId, besideId, edge) : keepShown(moveDeckTab(deck, tabId, other.id), besideId);
 }
 
 /**

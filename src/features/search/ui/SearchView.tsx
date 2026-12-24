@@ -12,8 +12,6 @@ import { FileTypeIcon } from "../../files/ui/FileTypeIcon";
 import { HarnessIcon } from "../../sessions/ui/HarnessIcon";
 import { MatchText } from "../../../shared/ui/MatchText";
 import { ProjectLogoIcon } from "../../projects/ui/ProjectLogoIcon";
-import { OverlayNav } from "../../../app/shell/TitleBar";
-import { WindowControls } from "../../../app/shell/WindowControls";
 import { useLockOverscroll } from "../../../shared/hooks/useLockOverscroll";
 import {
   conversationRowsFrom,
@@ -37,7 +35,6 @@ import {
 } from "../../files/model/fileIndex";
 import { prettyCwd } from "../../../shared/lib/paths";
 import { projectLabel } from "../../workspace/model/tabGroups";
-import { IS_MAC } from "../../../platform/tauri/platform";
 import { looksLikeProject, type RecentProject } from "../../projects/model/recents";
 import type { ProjectFile } from "../../../platform/tauri/fs";
 import { searchMachineChats } from "../../connections/model/machineSearch";
@@ -61,22 +58,17 @@ const SCOPES: { id: SearchScope; label: string }[] = [
 ];
 
 type Props = {
-  tabbed?: boolean;
   open: boolean;
   cwd: string;
   recents: RecentProject[];
   history: SessionSummary[];
   sessions: Session[];
   focusToken?: number;
-  besideRail?: boolean;
-  compactRail?: boolean;
   onClose: () => void;
   onToggleSidebar?: () => void;
   onOpenFile: OpenFileFn;
   onOpenSession: (sessionId: string, blockId?: string, query?: string) => void;
   onOpenProject: (path: string) => void;
-  /** Chats in the archive are found too, and marked. */
-  includeArchived?: boolean;
   /** Names the project a chat or a file is in, and its machine. */
   placeOf?: (cwd: string) => string;
   /** Other projects whose files are looked through as well. */
@@ -88,21 +80,16 @@ const AT_ONCE = 3;
 const NOWHERE: readonly string[] = [];
 
 export function SearchView({
-  tabbed = false,
   open,
   cwd,
   recents,
   history,
   sessions,
   focusToken = 0,
-  besideRail = false,
-  compactRail = false,
   onClose,
-  onToggleSidebar,
   onOpenFile,
   onOpenSession,
   onOpenProject,
-  includeArchived = false,
   placeOf = projectLabel,
   elsewhere = NOWHERE,
 }: Props) {
@@ -136,17 +123,8 @@ export function SearchView({
   const truncated = contentTruncated || sessionTruncated;
 
   useEffect(() => {
-    if (!open || tabbed) return;
-    setQuery("");
-    setScope("all");
-    setActive(0);
-    setContentHits([]);
-    setRemoteHits([]);
-    setMachineHits([]);
-    setContentTruncated(false);
-    setSessionTruncated(false);
-    setError(null);
-  }, [open, tabbed]);
+    return;
+  }, [open]);
 
   // A filter from last time would hide what is looked for now.
   useEffect(() => {
@@ -269,7 +247,7 @@ export function SearchView({
               if (!cancelled)
                 setMachineHits(
                   hitsFromSessionSearch(
-                    hits.filter((hit) => includeArchived || !hit.archived),
+                    hits.filter(() => true),
                   ),
                 );
             },
@@ -277,7 +255,7 @@ export function SearchView({
               if (!cancelled) setMachineHits([]);
             },
           ),
-          searchSessions({ query: trimmed, searchOwner, includeArchived })
+          searchSessions({ query: trimmed, searchOwner, includeArchived: true })
             .then((result) => {
               if (cancelled) return;
               setRemoteHits(hitsFromSessionSearch(result.hits));
@@ -347,7 +325,7 @@ export function SearchView({
       for (const [searchId, folder] of running)
         void cancelProjectSearch(folder, searchId).catch(() => undefined);
     };
-  }, [cwd, folders, includeArchived, open, scope, trimmed]);
+  }, [cwd, folders, open, scope, trimmed]);
 
   const hits = useMemo(() => {
     if (!trimmed) return [];
@@ -446,11 +424,7 @@ export function SearchView({
         className="flex h-10 shrink-0 select-none items-center border-b border-stroke"
         data-tauri-drag-region="deep"
       >
-        {!tabbed && IS_MAC && compactRail ? <div className="w-4 shrink-0" /> : null}
-        {!tabbed && IS_MAC && !besideRail ? <div className="w-[78px] shrink-0" /> : null}
-        {tabbed || besideRail ? null : (
-          <OverlayNav onBack={onClose} onToggleSidebar={onToggleSidebar} />
-        )}
+
         <label className="flex min-w-0 flex-1 items-center gap-2 px-3 text-content/50">
           <Search className="size-3.5 shrink-0" strokeWidth={1.75} />
           <input
@@ -474,9 +448,7 @@ export function SearchView({
             />
           ) : null}
         </label>
-        {!tabbed && !IS_MAC ? <WindowControls /> : null}
       </div>
-
       <div
         onMouseDown={keepTyping}
         className="flex h-9 shrink-0 items-center gap-px border-b border-stroke px-3"
@@ -500,7 +472,6 @@ export function SearchView({
           );
         })}
       </div>
-
       <div
         ref={lockOverscroll}
         onMouseDown={keepTyping}
@@ -578,7 +549,6 @@ function EmptyState() {
           <Search className="size-6 text-content/50" strokeWidth={1.75} />
         </div>
       </div>
-
       <p className="max-w-xs text-center text-[13px] text-content/45">
         Find files, conversations, messages, and projects.
       </p>

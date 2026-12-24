@@ -17,7 +17,7 @@ export type SessionGitHint = {
   branch?: string;
 };
 
-export function compareSessionSummaries(
+function compareSessionSummaries(
   a: SessionSummary,
   b: SessionSummary,
 ): number {

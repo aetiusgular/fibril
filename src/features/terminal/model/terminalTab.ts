@@ -64,24 +64,6 @@ export function applyTerminalMeta(
   };
 }
 
-/** Terminals whose foreground process is not the shell. */
-export function listRunningTerminals(
-  files: Iterable<FilePaneTab>,
-): RunningTerminal[] {
-  const running: RunningTerminal[] = [];
-  for (const file of files) {
-    const process = file.foreground?.trim();
-    if (!file.terminal || !process) continue;
-    running.push({
-      id: file.id,
-      process,
-      cwd: file.cwd,
-      label: defaultTerminalTitle(file.cwd),
-    });
-  }
-  return running;
-}
-
 /** Status-bar chip copy: `vite`, or `vite · jest`, or `vite ×2`. */
 export function runningTerminalChipLabel(terminals: RunningTerminal[]): string {
   if (terminals.length === 0) return "";

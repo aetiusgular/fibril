@@ -416,7 +416,7 @@ function AgentTranscriptComponent({
     const chatBlocks = isMonoChat
       ? monoReactionBlocks(sourceBlocks)
       : sourceBlocks;
-    // The older layouts open a dialog for a missing sign-in; a chat has a card.
+    // A chat has a card for a missing sign-in; elsewhere a dialog opens.
     if (shell || !harness || !supportsHarnessLogin(harness)) return chatBlocks;
     const visibleBlocks = chatBlocks.filter(
       (block) =>
@@ -766,7 +766,7 @@ function AgentTranscriptComponent({
     pinTranscript(el);
   }, [lastUserId, pinTranscript, setShowJump]);
 
-  // In the chat layout a sent prompt rises from the upper screen into its
+  // A sent prompt rises from the upper screen into its
   // anchored spot at the top. On mount this only plays for a session's first
   // send, and only just after it: a transcript remounted mid-reply (its tab
   // was evicted from the pool) must not replay it and hide the turn again.
@@ -1765,7 +1765,7 @@ function AgentTranscriptComponent({
                 !agentMascot &&
                 !habit &&
                 (!live || startedWork) ? (
-                // The chat layout says what was done, not who took how long.
+                // The window says what was done, not who took how long.
                 fold && onlyWord ? (
                   <div className="px-4 py-1.5">
                     <StatusLines steps={foldedSteps} live={false} />
@@ -2973,7 +2973,7 @@ function UserMessageBlock({
     !note &&
     !block.ciContext;
 
-  // Only the chat layout rounds a single line; the document layout always uses
+  // Only the window rounds a single line; the document layout always uses
   // the square corners, so it never needs the measurement at all.
   const roundsSingleLine = chat && textOnly;
 

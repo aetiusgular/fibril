@@ -126,7 +126,7 @@ describe("without a sign-in", () => {
     expect(login.start).not.toHaveBeenCalled();
   });
 
-  it("stays out of the older layouts, which have a dialog for it", () => {
+  it("stays out of places that open a dialog for it", () => {
     show([ask("u"), signedOut("e")], { harness: "claude" }, null);
     expect(container.textContent).not.toContain("logged in");
   });

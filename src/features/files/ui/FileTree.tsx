@@ -6,10 +6,6 @@ import { browseFiles } from "../../files-window/model/request";
 import {
   ChevronDown,
   ChevronRight,
-  FilePlus,
-  FolderPlus,
-  FoldVertical,
-  Search,
 } from "../../../shared/ui/icons";
 import {
   createContext,
@@ -76,9 +72,7 @@ import {
 import { ExplorerMenu, type ExplorerMenuItem } from "./ExplorerMenu";
 import { FileTypeIcon } from "./FileTypeIcon";
 import { ExplorerHead, ExplorerResults } from "./ExplorerHead";
-import { useChatLayout } from "../../chat-shell/model/chatLayout";
 import { ShellIcon } from "../../chat-shell/ui/ShellIcon";
-import { PaneHeader } from "../../../shared/ui/PaneHeader";
 
 const GIT_STATUS_COLOR: Record<string, string> = {
   modified: "text-amber-400",
@@ -91,14 +85,12 @@ const GIT_LETTER: Record<string, string> = { modified: "M", added: "A", untracke
 
 type Props = {
   cwd: string;
-  compactHeader?: boolean;
   /** Display identity for the root when it differs from the physical folder. */
   rootLabel?: string;
   onOpenFile: OpenFileFn;
   onOpenTerminal?: (cwd: string) => void;
   onFileMoved?: (from: string, to: string) => void;
   onFileDeleted?: (path: string) => void;
-  onSearch?: () => void;
   gitStatuses?: GitStatusMap;
 };
 
@@ -114,8 +106,6 @@ const REVEAL_LABEL = IS_MAC
     : "Open Containing Folder";
 
 type TreeCtxValue = {
-  /** Rows as the chat layout draws them. */
-  chat: boolean;
   expanded: Set<string>;
   selectedPath: string | null;
   creating: Creating | null;
@@ -269,13 +259,11 @@ function explorerItems(
 // intact unless file-tree props, local state, or subscriptions actually change.
 export const FileTree = memo(function FileTree({
   cwd,
-  compactHeader = false,
   rootLabel,
   onOpenFile,
   onOpenTerminal,
   onFileMoved,
   onFileDeleted,
-  onSearch,
   gitStatuses,
 }: Props) {
   const [expanded, setExpanded] = useState(() => loadExpanded(cwd));
@@ -296,7 +284,6 @@ export const FileTree = memo(function FileTree({
     loadShowExcludedFiles,
     loadShowExcludedFiles,
   );
-  const chat = useChatLayout();
   const [query, setQuery] = useState("");
   const creatingRef = useRef(creating);
   creatingRef.current = creating;
@@ -1026,7 +1013,6 @@ export const FileTree = memo(function FileTree({
   return (
     <TreeCtx.Provider
       value={{
-        chat,
         expanded,
         selectedPath,
         creating,
@@ -1055,108 +1041,36 @@ export const FileTree = memo(function FileTree({
         onKeyDown={onKeyDown}
         onContextMenu={onBackgroundMenu}
       >
-        {chat ? (
-          <ExplorerHead
-            cwd={cwd}
-            name={name}
-            query={query}
-            onQuery={setQuery}
-            onCollapse={collapseAll}
-            onRefresh={() => notifyDirsChanged()}
-            onMenu={(x, y) => openMenu({ path: cwd, isDir: true, isRoot: true }, x, y)}
-            onBrowse={cwd.startsWith(REMOTE_PATH_PREFIX) ? undefined : () => browseFiles(cwd)}
-          />
-        ) : (
-          <>
-        <PaneHeader
-          compact={compactHeader}
-          role="toolbar"
-          aria-label="Explorer"
-          onContextMenu={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-          }}
-        >
-          <HeaderIcon label="New File" onClick={() => startCreate(false)}>
-            <FilePlus className="size-3.5" strokeWidth={1.75} />
-          </HeaderIcon>
-          <HeaderIcon label="New Folder" onClick={() => startCreate(true)}>
-            <FolderPlus className="size-3.5" strokeWidth={1.75} />
-          </HeaderIcon>
-          <HeaderIcon
-            label="Collapse All"
-            onClick={collapseAll}
-          >
-            <FoldVertical className="size-3.5" strokeWidth={1.75} />
-          </HeaderIcon>
-          {onSearch ? (
-            <HeaderIcon
-              label={`Search in files (${MOD}Shift+F)`}
-              onClick={onSearch}
-            >
-              <Search className="size-3.5" strokeWidth={1.75} />
-            </HeaderIcon>
-          ) : null}
-        </PaneHeader>
-        <div className="flex h-8 shrink-0 items-center">
-          <button
-            type="button"
-            data-explorer-root
-            aria-expanded={rootOpen}
-            title={cwd}
-            onClick={() => {
-              onSelect(cwd);
-              toggle(cwd);
-            }}
-            onContextMenu={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              openMenu(
-                { path: cwd, isDir: true, isRoot: true },
-                e.clientX,
-                e.clientY,
-              );
-            }}
-            className={`flex min-w-0 flex-1 items-center gap-1 h-full pl-2 text-left outline-none focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-accent/40 ${
-              dragOverPath === cwd ? "bg-selection" : ""
-            }`}
-          >
-            <span className="grid size-4 shrink-0 place-items-center text-content/50">
-              {rootOpen ? (
-                <ChevronDown className="size-3.5" strokeWidth={1.75} />
-              ) : (
-                <ChevronRight className="size-3.5" strokeWidth={1.75} />
-              )}
-            </span>
-            <span className="min-w-0 truncate text-[11px] font-semibold tracking-[0.08em] text-content/50 uppercase">
-              {name}
-            </span>
-          </button>
-        </div>
-          </>
-        )}
-        {chat && query.trim() ? <ExplorerResults cwd={cwd} query={query} onOpenFile={onOpenFile} /> : null}
+        <ExplorerHead
+          cwd={cwd}
+          name={name}
+          query={query}
+          onQuery={setQuery}
+          onCollapse={collapseAll}
+          onRefresh={() => notifyDirsChanged()}
+          onMenu={(x, y) => openMenu({ path: cwd, isDir: true, isRoot: true }, x, y)}
+          onBrowse={cwd.startsWith(REMOTE_PATH_PREFIX) ? undefined : () => browseFiles(cwd)}
+        />
+        {query.trim() ? <ExplorerResults cwd={cwd} query={query} onOpenFile={onOpenFile} /> : null}
         <div
           ref={lockOverscroll}
-          hidden={chat && !!query.trim()}
-          className={`min-h-0 flex-1 overflow-y-auto overscroll-none ${chat ? "cs-scroll px-2 pb-4 font-sans" : ""}`}
+          hidden={!!query.trim()}
+          className="min-h-0 flex-1 overflow-y-auto overscroll-none cs-scroll px-2 pb-4 font-sans"
         >
           {opError ? (
             <p className="px-3 py-1 text-[12px] leading-4 text-red-400">
               {opError}
             </p>
           ) : null}
-          {rootOpen || chat ? (
-            <div role="tree" aria-label={`${name} files`}>
-              <TreeChildren
-                parent={cwd}
-                depth={0}
-                entries={children}
-                loading={children === null && !error}
-                error={error}
-              />
-            </div>
-          ) : null}
+          <div role="tree" aria-label={`${name} files`}>
+            <TreeChildren
+              parent={cwd}
+              depth={0}
+              entries={children}
+              loading={children === null && !error}
+              error={error}
+            />
+          </div>
         </div>
       </div>
       {menu ? (
@@ -1175,36 +1089,6 @@ export const FileTree = memo(function FileTree({
     </TreeCtx.Provider>
   );
 });
-
-function HeaderIcon({
-  label,
-  onClick,
-  active = false,
-  children,
-}: {
-  label: string;
-  onClick?: () => void;
-  active?: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      title={label}
-      aria-label={label}
-      aria-pressed={active || undefined}
-      onMouseDown={(e) => e.preventDefault()}
-      onClick={onClick}
-      className={`flex h-6 min-w-0 flex-1 items-center justify-center self-center rounded-md ${
-        active
-          ? "bg-selection text-content"
-          : "text-content/50 hover:bg-content/5 hover:text-content"
-      }`}
-    >
-      {children}
-    </button>
-  );
-}
 
 function TreeChildren({
   parent,
@@ -1238,7 +1122,7 @@ function TreeChildren({
     : entries?.filter((e) => !e.ignored);
   const folders = visible?.filter((e) => e.isDir) ?? [];
   const files = visible?.filter((e) => !e.isDir) ?? [];
-  const pad = { paddingLeft: 28 + depth * (ctx.chat ? 16 : 12) };
+  const pad = { paddingLeft: 28 + depth * 16 };
 
   return (
     <>
@@ -1266,7 +1150,6 @@ function TreeChildren({
 
 function TreeNode({ entry, depth }: { entry: FsEntry; depth: number }) {
   const {
-    chat,
     expanded,
     selectedPath,
     renaming,
@@ -1361,10 +1244,8 @@ function TreeNode({ entry, depth }: { entry: FsEntry; depth: number }) {
             if (!entry.isDir) onFilePointerDown(entry.path, event);
           }}
           onContextMenu={(e) => onItemContextMenu(entry, e)}
-          style={{ paddingLeft: chat ? 4 + depth * 16 : 8 + depth * 12 }}
-          className={`flex w-full cursor-default items-center text-left outline-none focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-accent/40 leading-none data-[explorer-dragging]:opacity-50 ${
-            chat ? "h-7 gap-1.5 rounded-md pr-2 text-[13.5px]" : "h-7.5 gap-1 pr-2 text-[14px]"
-          } ${
+          style={{ paddingLeft: 4 + depth * 16 }}
+          className={`flex w-full cursor-default items-center text-left outline-none focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-accent/40 leading-none data-[explorer-dragging]:opacity-50 h-7 gap-1.5 rounded-md pr-2 text-[13.5px] ${
             selected
               ? "bg-selection text-content"
               : "text-content hover:bg-content/5"
@@ -1382,11 +1263,7 @@ function TreeNode({ entry, depth }: { entry: FsEntry; depth: number }) {
             ) : null}
           </span>
           <span className="shrink-0">
-            {chat ? (
-              <ShellIcon name={entry.isDir ? "folder" : "file"} size={14} className={gitColor ?? "text-cs-muted"} />
-            ) : (
-              <FileTypeIcon name={entry.name} isDir={entry.isDir} isOpen={open} />
-            )}
+            <ShellIcon name={entry.isDir ? "folder" : "file"} size={14} className={gitColor ?? "text-cs-muted"} />
           </span>
           <span
             className={`min-w-0 truncate leading-label ${
@@ -1395,7 +1272,7 @@ function TreeNode({ entry, depth }: { entry: FsEntry; depth: number }) {
           >
             {entry.name}
           </span>
-          {chat && !entry.isDir && gitStatus ? (
+          {!entry.isDir && gitStatus ? (
             <span className={`ml-auto shrink-0 pl-2 font-mono text-[11px] ${gitColor}`}>{GIT_LETTER[gitStatus] ?? ""}</span>
           ) : null}
         </button>

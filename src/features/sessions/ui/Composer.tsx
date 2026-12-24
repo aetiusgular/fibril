@@ -1,4 +1,3 @@
-import { useChatLayout } from "../../chat-shell/model/chatLayout";
 import { StartScreenBare } from "../../chat-shell/ui/StartScreen";
 import {
   ArrowUp,
@@ -296,11 +295,6 @@ import { harnessCan } from "../../../integrations/harness/core/capabilities";
 // [w3-b] imports
 // [w3-c] imports
 import { ComputerUseControl as ComputerUseControl_w3c } from "../../computer-use/ui/ComputerUseControl";
-import {
-  INSET_LAYOUT_DEFAULT,
-  loadInsetLayout,
-  subscribeInsetLayout,
-} from "../../settings/model/appearance";
 
 /**
  * Where the lists of files, skills and folders go: over the chat box, or under
@@ -730,11 +724,6 @@ export function Composer({
       : "";
   const [files, setFiles] = useState<ProjectFile[]>(
     () => peekProjectFiles(fileCwd) ?? [],
-  );
-  const insetLayout = useSyncExternalStore(
-    subscribeInsetLayout,
-    loadInsetLayout,
-    () => INSET_LAYOUT_DEFAULT,
   );
   // Notes are kept in this app, where an agent on another machine finds none.
   const notesEnabled =
@@ -1481,17 +1470,15 @@ export function Composer({
     },
     [syncHasValue],
   );
-
-  const chatLayout = useChatLayout();
   const lastFocus = useRef({ focused: false, focusToken });
   useEffect(() => {
     const before = lastFocus.current;
     lastFocus.current = { focused: focused && !disabled, focusToken };
     if (!focused || disabled) return;
-    // This chat was just gone to. In the chat layout the one left behind can
+    // This chat was just gone to. The one left behind can
     // still be in view, and it must not go on taking what is typed.
     const cameHere =
-      chatLayout && (!before.focused || before.focusToken !== focusToken);
+      !before.focused || before.focusToken !== focusToken;
 
     const composer = ref.current?.closest("[data-composer]");
     const activeComposer = document.activeElement?.closest("[data-composer]");
@@ -1524,15 +1511,15 @@ export function Composer({
       )
     )
       return;
-    // The same for the chat layout's menus and dialogs: the plus menu can open
+    // The same for the window's menus and dialogs: the plus menu can open
     // in the very moment its pane becomes the active one.
-    if (chatLayout && document.activeElement?.closest("[data-popover-side], [role=dialog]"))
+    if (document.activeElement?.closest("[data-popover-side], [role=dialog]"))
       return;
     // Pane activation already positions the composer. Native focus scrolling
     // otherwise walks the entire workspace and can move transcript ancestors.
     if (ref.current && document.activeElement !== ref.current)
       ref.current.focus({ preventScroll: true });
-  }, [chatLayout, disabled, focused, question, busy, focusToken]);
+  }, [disabled, focused, question, busy, focusToken]);
 
   const fileDrag = useFileDrop({
     anchor: boxRef,
@@ -2146,7 +2133,7 @@ export function Composer({
   // [w3-a] body
   // [w3-b] body
   // [w3-c] body
-  // The inset layout keeps the box to the prompt and its actions; where the
+  // The window keeps the box to the prompt and its actions; where the
   // work runs, and how full the context is, sit on the line beneath it. Its
   // top padding matches the composer's own bottom padding, and the right
   // padding centres the 14px context ring under the send button (border 1px,
@@ -2154,7 +2141,7 @@ export function Composer({
   const shellContext = useShell();
   const chatBox = shellContext != null;
   const pageProject = useContext(StartScreenBare);
-  const workspaceBarOutside = insetLayout && !chatBox;
+  const workspaceBarOutside = !chatBox;
   // Without the bar above it, the field's own top padding is the box's top
   // edge. The field also starts two lines tall there, whether it is centred
   // in an empty session (`shell`) or docked under a transcript, so both look
@@ -2655,7 +2642,6 @@ export function Composer({
               }}
             />
           </div>
-
           <div
             className={`flex items-center gap-1 px-2 ${
               workspaceBarOutside ? "pb-2.5" : "pb-2"
@@ -2681,7 +2667,7 @@ export function Composer({
                   anchor={plusRef}
                   side="top"
                   align="start"
-                  // The chat layout has room for its rows' whole texts.
+                  // The window has room for its rows' whole texts.
                   width={shellContext ? 296 : 250}
                   onDismiss={() => setPlusOpen(false)}
                   data-composer-plus

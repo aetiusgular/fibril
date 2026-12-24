@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
-/** "rich" is only offered for Markdown files in the chat layout. */
+/** "rich" is only offered for Markdown files. */
 export type MarkdownViewMode = "preview" | "source" | "rich";
 
 const remembered = new Map<string, MarkdownViewMode>();

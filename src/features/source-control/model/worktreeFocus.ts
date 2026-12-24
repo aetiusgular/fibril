@@ -34,12 +34,3 @@ export function useWorktreeFocus(project: string): WorktreeFocus | undefined {
   );
 }
 
-export function inWorktreeFocus(
-  session: { cwd: string; worktreeCwd?: string },
-  focus: WorktreeFocus | undefined,
-): boolean {
-  return (
-    !focus ||
-    pathKey(session.worktreeCwd || session.cwd) === pathKey(focus.path)
-  );
-}

@@ -31,8 +31,7 @@ describe("previewable file view mode", () => {
 
   beforeEach(() => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-    // The classic layout; the chat layout's own views are in FileViews.test.ts.
-    storage = new Map<string, string>([["fibril.chatLayout", "0"]]);
+    storage = new Map<string, string>();
     vi.stubGlobal("localStorage", {
       getItem: (key: string) => storage.get(key) ?? null,
       setItem: (key: string, value: string) => {
@@ -99,23 +98,24 @@ describe("previewable file view mode", () => {
           await vi.dynamicImportSettled();
         });
         expect(
-          container.querySelector('[aria-label="Markdown view"]'),
+          container.querySelector('[aria-label="View"]'),
         ).not.toBeNull();
       },
       { timeout: 5000 },
     );
-    const tab = (label: "Preview" | "Source") =>
+    const tab = (label: string) =>
       [
         ...container.querySelectorAll<HTMLButtonElement>(
-          '[aria-label="Markdown view"] [role="tab"]',
+          '[aria-label="View"] [role="tab"]',
         ),
       ].find((button) => button.textContent === label)!;
     return {
       selected: () =>
         container.querySelector(
-          '[aria-label="Markdown view"] [role="tab"][aria-selected="true"]',
+          '[aria-label="View"] [role="tab"][aria-selected="true"]',
         )?.textContent,
-      choose: (label: "Preview" | "Source") =>
+      text: () => container.textContent,
+      choose: (label: string) =>
         act(async () => tab(label).click()),
       rerender: () =>
         act(async () => root.render(paneElement(pane, path, options))),
@@ -124,23 +124,30 @@ describe("previewable file view mode", () => {
 
   it("opens a new Markdown file in the view chosen last", async () => {
     const first = await open("/repo/first.md");
-    expect(first.selected()).toBe("Preview");
+    expect(first.selected()).toBe("Rich");
     await first.choose("Source");
 
     const next = await open("/repo/next.md");
     expect(next.selected()).toBe("Source");
   });
 
-  it("keeps review tabs in Source without changing the file default", async () => {
-    const file = await open("/repo/notes.md");
-    await file.choose("Source");
+  it("remembers drawings apart from Markdown", async () => {
+    const page = await open("/repo/drawing.svg");
+    expect(page.selected()).toBe("Preview");
+    await page.choose("Source");
+    expect((await open("/repo/other.svg")).selected()).toBe("Source");
+    expect((await open("/repo/notes.md")).selected()).toBe("Rich");
+  });
 
+  it("opens a review with its changes and leaves the file default alone", async () => {
+    const file = await open("/repo/notes.md");
+    await file.choose("Preview");
     const review = await open("/repo/changed.md", { review: true });
     expect(review.selected()).toBe("Source");
-    await review.choose("Preview");
+    expect(review.text()).toContain("+3");
 
     const next = await open("/repo/later.md");
-    expect(next.selected()).toBe("Source");
+    expect(next.selected()).toBe("Preview");
   });
 
   it("leaves files that are already open in their current view", async () => {
@@ -149,30 +156,31 @@ describe("previewable file view mode", () => {
     await open1.choose("Source");
 
     await open2.rerender();
-    expect(open2.selected()).toBe("Preview");
+    expect(open2.selected()).toBe("Rich");
   });
 
   it("opens in the view saved by an earlier run", async () => {
+    storage.set("fibril.markdownView", "preview");
     storage.set("fibril.fileViewMode", "source");
-
-    const file = await open("/repo/restarted.md");
-    expect(file.selected()).toBe("Source");
+    expect((await open("/repo/restarted.md")).selected()).toBe("Preview");
+    expect((await open("/repo/restarted.svg")).selected()).toBe("Source");
   });
 
-  it("keeps the last choice for this run when storage rejects it", async () => {
+  it.each(["md", "svg"])("keeps the last choice for this run when storage rejects it (%s)", async (kind) => {
     vi.stubGlobal("localStorage", {
-      getItem: (key: string) => (key === "fibril.chatLayout" ? "0" : null),
+      getItem: () => null,
       setItem: () => {
         throw new Error("quota");
       },
     });
-    const file = await open("/repo/unsaved.md");
+    const file = await open(`/repo/unsaved.${kind}`);
+    const before = file.selected()!;
     await file.choose("Source");
 
-    const next = await open("/repo/unsaved-next.md");
+    const next = await open(`/repo/unsaved-next.${kind}`);
     expect(next.selected()).toBe("Source");
     // The in-memory choice lasts for the module; leave it at the default.
-    await next.choose("Preview");
+    await next.choose(before);
   });
 
   it("does not change the file default when navigation opens the source", async () => {
@@ -180,6 +188,6 @@ describe("previewable file view mode", () => {
     await vi.waitFor(() => expect(linked.selected()).toBe("Source"));
 
     const next = await open("/repo/unlinked.md");
-    expect(next.selected()).toBe("Preview");
+    expect(next.selected()).toBe("Rich");
   });
 });

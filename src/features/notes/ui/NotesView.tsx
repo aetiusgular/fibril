@@ -13,8 +13,6 @@ import { useMarkdownMode } from "../../sessions/ui/MarkdownModeToggle";
 import { ProjectLogoIcon } from "../../projects/ui/ProjectLogoIcon";
 import { ProjectMascot } from "../../projects/ui/ProjectMascot";
 import { SearchableProjectPicker } from "../../projects/ui/SearchableProjectPicker";
-import { OverlayNav } from "../../../app/shell/TitleBar";
-import { WindowControls } from "../../../app/shell/WindowControls";
 import { useDragResize } from "../../../shared/hooks/useDragResize";
 import { useLockOverscroll } from "../../../shared/hooks/useLockOverscroll";
 import { useTabGroupLogos } from "../../projects/hooks/useTabGroupLogos";
@@ -42,7 +40,6 @@ import {
 } from "../noteImages";
 import { dropLandsIn } from "../../../shared/lib/dragPoint";
 import { projectKey, projectName } from "../../../shared/lib/paths";
-import { IS_MAC } from "../../../platform/tauri/platform";
 import { looksLikeProject, type RecentProject } from "../../projects/model/recents";
 import { inProjectScope } from "../../projects/model/projectScope";
 import {
@@ -87,10 +84,7 @@ function enqueueNoteSave(
 }
 
 type Props = {
-  tabbed?: boolean;
   active?: boolean;
-  besideRail?: boolean;
-  compactRail?: boolean;
   cwd?: string;
   /** Lists only this project's notes, plus project-less ones. */
   scopeProject?: string;
@@ -100,15 +94,11 @@ type Props = {
 };
 
 export function NotesView({
-  tabbed = false,
   active = true,
-  besideRail = false,
-  compactRail = false,
   cwd,
   scopeProject,
   recents,
   onClose,
-  onToggleSidebar,
 }: Props) {
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -350,27 +340,6 @@ export function NotesView({
       data-app-notes
       className="flex min-h-0 min-w-0 flex-1 flex-col text-content"
     >
-      {!tabbed ? (
-        <div
-          data-app-view-header
-          className="flex h-10 shrink-0 select-none items-center border-b border-stroke"
-          data-tauri-drag-region="deep"
-        >
-          {IS_MAC && compactRail ? <div className="w-4 shrink-0" /> : null}
-          {IS_MAC && !besideRail ? <div className="w-[78px] shrink-0" /> : null}
-          {besideRail ? null : (
-            <OverlayNav onBack={onClose} onToggleSidebar={onToggleSidebar} />
-          )}
-          <div className="flex min-w-0 flex-1 items-center gap-2 px-3 text-[13px]">
-            <File
-              className="size-3.5 shrink-0 text-content/45"
-              strokeWidth={1.75}
-            />
-            <span className="min-w-0 truncate text-content">Notes</span>
-          </div>
-          {IS_MAC ? null : <WindowControls />}
-        </div>
-      ) : null}
       <div className="flex min-h-0 min-w-0 flex-1">
         {list}
         <NoteDetail

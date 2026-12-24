@@ -97,7 +97,7 @@ export async function acceptQuickLaunch(
     workspace.updateSessions((sessions) => [...sessions, session]);
     if (!placement && openTab) workspace.appendTab(tab, launch.cwd);
     if (launch.reveal && (placement || openTab)) {
-      // The title bar filters tabs by this project. Select it before the tab.
+      // The tab strip filters tabs by this project. Select it before the tab.
       workspace.setProjectCwd(launch.cwd);
       workspace.setRecents(rememberProject(launch.cwd));
       workspace.revealTab(tabId, launch.cwd);

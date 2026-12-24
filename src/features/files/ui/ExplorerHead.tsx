@@ -9,7 +9,7 @@ import { useProjectBranches } from "../../source-control/hooks/useProjectBranche
 import type { ProjectFile } from "../../../platform/tauri/fs";
 import { loadProjectFiles, peekProjectFiles, rankProjectFiles, recentOpenedFiles } from "../model/fileIndex";
 
-/** The top of the explorer in the chat layout: which project and branch, and one box for names and contents. */
+/** The top of the explorer: which project and branch, and one box for names and contents. */
 export function ExplorerHead({ cwd, name, query, onQuery, onCollapse, onRefresh, onMenu, onBrowse }: {
   cwd: string; name: string; query: string; onQuery: (query: string) => void;
   onCollapse: () => void; onRefresh: () => void; onMenu: (x: number, y: number) => void; onBrowse?: () => void;

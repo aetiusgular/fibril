@@ -93,7 +93,7 @@ function Note({ tone = "bad", lines, ways, embedded }: { tone?: keyof typeof TON
         <div className="cs-selectable cs-scroll max-h-40 min-w-0 flex-1 basis-56 overflow-y-auto whitespace-pre-wrap break-words py-1">
           {lines.map((line, at) => <p key={at} className={at ? "text-cs-muted" : undefined}>{line}</p>)}
         </div>
-        {ways ? <span className="ml-auto flex gap-1.5">{ways}</span> : null}
+        {ways ? <span className="ml-auto flex min-w-0 flex-wrap justify-end gap-1.5">{ways}</span> : null}
       </div>
     </div>
   );

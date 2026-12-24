@@ -97,7 +97,7 @@ export function UsageFooter({
     accountId: string,
   ) => void;
   onManageAccounts?: (provider: ProviderAccountProvider) => void;
-  /** Sits on the inset layout's outer glass, below the card. */
+  /** Sits on the window's outer glass, below the card. */
   inset?: boolean;
   /** Receives the slot beside the terminal button for the pressure chip. */
   pressureSlot?: (element: HTMLSpanElement | null) => void;

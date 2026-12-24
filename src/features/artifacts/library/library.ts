@@ -7,7 +7,6 @@ import { leafName } from "../../files/model/fileName";
 import type { Block } from "../../sessions/model/session";
 import type { Artifact } from "../artifacts";
 import {
-  LIBRARY_KIND_LABELS,
   libraryKind,
   type LibraryKind,
 } from "./artifactKind";
@@ -97,18 +96,3 @@ export function withFileTimes(
     .sort(newestFirst);
 }
 
-export function filterLibrary(
-  items: readonly LibraryItem[],
-  query: string,
-  kind: LibraryKind | null,
-): LibraryItem[] {
-  const needle = query.trim().toLowerCase();
-  return items.filter(
-    (item) =>
-      (!kind || item.kind === kind) &&
-      (!needle ||
-        [item.title, item.sessionTitle, LIBRARY_KIND_LABELS[item.kind]].some(
-          (text) => text?.toLowerCase().includes(needle),
-        )),
-  );
-}

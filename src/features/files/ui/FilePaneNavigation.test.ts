@@ -38,8 +38,7 @@ describe("file pane source navigation", () => {
 
   beforeEach(() => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-    // The classic layout; the chat layout's own views are in FileViews.test.ts.
-    const storage = new Map<string, string>([["fibril.chatLayout", "0"]]);
+    const storage = new Map<string, string>();
     vi.stubGlobal("localStorage", {
       getItem: (key: string) => storage.get(key) ?? null,
       setItem: (key: string, value: string) => {
@@ -114,7 +113,7 @@ describe("file pane source navigation", () => {
     );
     expect(
       container.querySelector(
-        '[aria-label="Markdown view"] [role="tab"][aria-selected="true"]',
+        '[aria-label="View"] [role="tab"][aria-selected="true"]',
       )?.textContent,
     ).toBe("Source");
     expect(view.state.doc.toString()).toBe(

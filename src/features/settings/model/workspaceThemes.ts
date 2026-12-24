@@ -16,7 +16,7 @@ export type WorkspaceThemeId =
   | "arcade"
   | "ink";
 
-export type WorkspacePalette = {
+type WorkspacePalette = {
   /** The shell behind the sidebar, tabs and footer. Also the native glass tint. */
   surface: string;
   /** The card, as painted over the window glass (dark mode only uses glass). */

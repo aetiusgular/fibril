@@ -244,7 +244,7 @@ function MonoCompletionFixture() {
   );
 }
 
-/** The chat layout draws steps and questions as cards when it finds this. */
+/** The window draws steps and questions as cards when it finds this. */
 const shell = {
   projects: [], chats: [], projectOf: () => null, stateOf: () => "idle",
   showCommand: () => {}, stop: () => {},

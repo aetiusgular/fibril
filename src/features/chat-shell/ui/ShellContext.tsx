@@ -40,5 +40,5 @@ export type ShellContextValue = {
   sendHistory: (sessionId: string) => void;
 };
 export const ShellContext = createContext<ShellContextValue | null>(null);
-/** Null outside the chat layout, where the older controls stay. */
+/** Null outside the window, where the older controls stay. */
 export const useShell = () => useContext(ShellContext);

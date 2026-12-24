@@ -5,17 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { SettingsView } from "./SettingsView";
-import { saveChatLayout } from "../../chat-shell/model/chatLayout";
 import { rememberNotificationProjects } from "../../notifications/model/notificationProjects";
-import {
-  SETTINGS_INDEX,
-  CHAT_LAYOUT_HIDDEN_SETTINGS,
-  CLASSIC_LAYOUT_HIDDEN_SETTINGS,
-  INSET_LAYOUT_HIDDEN_SETTINGS,
-  SETTINGS_SECTIONS,
-  type SettingsSectionId,
-} from "../model/settings";
-import { loadInsetLayout } from "../model/appearance";
+import { SETTINGS_INDEX, SETTINGS_SECTIONS, type SettingsSectionId } from "../model/settings";
 import {
   providerAccounts,
   saveProviderAccount,
@@ -107,9 +98,6 @@ function renderedSettingIds(): string[] {
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   mockLocalStorage();
-  // The full pages, as the older layouts show them. The chat layout's share of
-  // them has a test below.
-  saveChatLayout(false);
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -601,11 +589,8 @@ describe("settings pages", () => {
     expect(highlight()).toBeNull();
     await act(async () => project.click());
     expect(project.getAttribute("aria-expanded")).toBe("false");
-    const search = container.querySelector<HTMLInputElement>(
-      '[aria-label="Search settings"]',
-    )!;
-    search.focus();
-    expect(document.activeElement).toBe(search);
+    card.blur();
+    expect(document.activeElement).not.toBe(card);
     scroll.mockClear();
 
     await render("inbox", { ...shortcut, notificationSettingsRequest: 2 });
@@ -664,81 +649,6 @@ describe("settings pages", () => {
     expect(ids).toEqual([...new Set(ids)]);
   });
 
-  it("lets files open as normal top-bar tabs", async () => {
-    await render("general");
-    const control = container.querySelector<HTMLElement>(
-      '[role="radiogroup"][aria-label="File tabs"]',
-    )!;
-    const [besideChat, topBar] = Array.from(
-      control.querySelectorAll<HTMLButtonElement>('[role="radio"]'),
-    );
-
-    expect(besideChat?.getAttribute("aria-checked")).toBe("true");
-    expect(topBar?.getAttribute("aria-checked")).toBe("false");
-
-    await act(async () => topBar?.click());
-
-    expect(topBar?.getAttribute("aria-checked")).toBe("true");
-    expect(localStorage.getItem("fibril.fileTabMode")).toBe("workspace");
-  });
-
-  it("offers tab animations as an opt-in", async () => {
-    await render("general");
-    const control = container.querySelector<HTMLButtonElement>(
-      '[role="switch"][aria-label="Tab animations"]',
-    )!;
-
-    expect(control.getAttribute("aria-checked")).toBe("false");
-    await act(async () => control.click());
-    expect(control.getAttribute("aria-checked")).toBe("true");
-    expect(localStorage.getItem("fibril.tabAnimationsEnabled")).toBe("1");
-  });
-
-  it("defaults to the icon rail and lets users hide it", async () => {
-    await render("appearance");
-    let control = container.querySelector<HTMLElement>(
-      '[role="radiogroup"][aria-label="Collapsed project rail"]',
-    )!;
-    let [iconRail, hidden] = Array.from(
-      control.querySelectorAll<HTMLButtonElement>('[role="radio"]'),
-    );
-
-    expect(iconRail?.getAttribute("aria-checked")).toBe("true");
-    expect(hidden?.getAttribute("aria-checked")).toBe("false");
-
-    await act(async () => hidden?.click());
-
-    expect(hidden?.getAttribute("aria-checked")).toBe("true");
-    expect(localStorage.getItem("fibril.collapsedProjectRailMode")).toBe(
-      "hidden",
-    );
-
-    await act(async () => root.unmount());
-    root = createRoot(container);
-    await render("appearance");
-
-    control = container.querySelector<HTMLElement>(
-      '[role="radiogroup"][aria-label="Collapsed project rail"]',
-    )!;
-    [iconRail, hidden] = Array.from(
-      control.querySelectorAll<HTMLButtonElement>('[role="radio"]'),
-    );
-    expect(iconRail?.getAttribute("aria-checked")).toBe("false");
-    expect(hidden?.getAttribute("aria-checked")).toBe("true");
-  });
-
-  it("lists tabs from every project by default and lets users turn it off", async () => {
-    await render("appearance");
-    const control = container.querySelector<HTMLButtonElement>(
-      '[role="switch"][aria-label="Tabs from every project"]',
-    )!;
-
-    expect(control.getAttribute("aria-checked")).toBe("true");
-    await act(async () => control.click());
-    expect(control.getAttribute("aria-checked")).toBe("false");
-    expect(localStorage.getItem("fibril.tabsAcrossProjects")).toBe("0");
-  });
-
   it("sets interface scale from a menu instead of a live slider", async () => {
     await render("appearance");
     const row = container.querySelector('[data-setting-id="interface-scale"]')!;
@@ -760,66 +670,17 @@ describe("settings pages", () => {
     document.documentElement.style.removeProperty("zoom");
   });
 
-  it("reports collapsed project rail changes to the app shell", async () => {
-    const onCollapsedProjectRailModeChange = vi.fn();
-    await render("appearance", {
-      collapsedProjectRailMode: "compact",
-      onCollapsedProjectRailModeChange,
-    });
-    const control = container.querySelector<HTMLElement>(
-      '[role="radiogroup"][aria-label="Collapsed project rail"]',
-    )!;
-    const hidden =
-      control.querySelectorAll<HTMLButtonElement>('[role="radio"]')[1];
-
-    await act(async () => hidden?.click());
-
-    expect(onCollapsedProjectRailModeChange).toHaveBeenCalledWith("hidden");
-  });
-
   // The search index is hand-maintained; this is what keeps it honest.
   it.each(
     [...new Set(SETTINGS_INDEX.map((entry) => entry.section))].map(
       (section) => ({ section }),
     ),
   )(
-    "renders every indexed setting on the $section page",
+    "renders every indexed setting on the $section page, and nothing else",
     async ({ section }) => {
       await render(section);
-      const hidden = loadInsetLayout()
-        ? INSET_LAYOUT_HIDDEN_SETTINGS
-        : CLASSIC_LAYOUT_HIDDEN_SETTINGS;
-      const expected = SETTINGS_INDEX.filter(
-        (entry) => entry.section === section && !hidden.has(entry.id),
-      ).map((entry) => entry.id);
+      const expected = SETTINGS_INDEX.filter((entry) => entry.section === section).map((entry) => entry.id);
       expect(renderedSettingIds().sort()).toEqual(expected.sort());
-    },
-  );
-
-  it.each(
-    [...new Set(SETTINGS_INDEX.map((entry) => entry.section))]
-      // The settings window has no page for Monos: they live on the rail.
-      .filter((section) => section !== "monos")
-      .map((section) => ({ section })),
-  )(
-    "leaves out of the $section page what does nothing in the chat layout",
-    async ({ section }) => {
-      saveChatLayout(true);
-      await render(section);
-      const hidden = loadInsetLayout()
-        ? INSET_LAYOUT_HIDDEN_SETTINGS
-        : CLASSIC_LAYOUT_HIDDEN_SETTINGS;
-      const expected = SETTINGS_INDEX.filter(
-        (entry) =>
-          entry.section === section &&
-          !hidden.has(entry.id) &&
-          !CHAT_LAYOUT_HIDDEN_SETTINGS.has(entry.id),
-      ).map((entry) => entry.id);
-      expect(renderedSettingIds().sort()).toEqual(expected.sort());
-      // No heading stays behind without its rows.
-      const text = container.textContent ?? "";
-      for (const heading of ["Alerts", "project rail", "Idle animation", "inset workspace"])
-        expect(text).not.toContain(heading);
     },
   );
 
@@ -893,127 +754,7 @@ describe("settings pages", () => {
   });
 });
 
-describe("settings search", () => {
-  async function type(value: string) {
-    const input = container.querySelector<HTMLInputElement>(
-      '[aria-label="Search settings"]',
-    )!;
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(
-        HTMLInputElement.prototype,
-        "value",
-      )!.set!.call(input, value);
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    return input;
-  }
-
-  function options(): HTMLButtonElement[] {
-    return Array.from(
-      document.querySelectorAll<HTMLButtonElement>('[role="option"]'),
-    );
-  }
-
-  it("finds a setting that lives on another page", async () => {
-    await render("general");
-    await type("pacman");
-    expect(options().map((item) => item.textContent)).toEqual([
-      "Empty session gamesChat",
-    ]);
-
-    await act(async () => options()[0]!.click());
-    expect(onSelectSection).toHaveBeenCalledWith("chat");
-  });
-
-  it("finds and reveals project notifications separately from global notifications", async () => {
-    await render("general");
-    await type("project notifications");
-    expect(options().map((item) => item.textContent)).toEqual([
-      "Project notificationsInbox",
-    ]);
-
-    await act(async () => options()[0]!.click());
-    expect(onSelectSection).toHaveBeenCalledWith("inbox");
-    await render("inbox");
-    const section = container.querySelector(
-      '[data-setting-id="project-notifications"]',
-    );
-    expect(
-      section?.querySelector('[aria-label="Project notifications"]'),
-    ).not.toBeNull();
-    expect(section?.querySelector(".border-accent\\/60")).not.toBeNull();
-  });
-
-  it("lists the archived chats of every project and machine in the chat layout", async () => {
-    saveChatLayout(true);
-    const row = (id: string, cwd: string, updatedAt: number, archived = true) =>
-      ({ id, cwd, harness: "pi", model: "", runtimeMode: "supervised", title: `Chat ${id}`, createdAt: 1, updatedAt, archived }) as const;
-    const onArchiveSession = vi.fn();
-    const onDeleteSession = vi.fn();
-    const onOpenSession = vi.fn();
-    const options = {
-      cwd: "~", onArchiveSession, onDeleteSession, onOpenSession,
-      placeOf: (cwd: string) => (cwd.startsWith("remote://") ? "site, on tower" : "kit"),
-    };
-    await render("archive", { ...options, sessions: [row("a", "/kit", 1), row("b", "remote://t/site", 2), row("c", "/kit", 3, false)] });
-    const lines = () => [...container.querySelectorAll<HTMLElement>("[data-archived-chat]")];
-    expect(lines().map((line) => [line.dataset.archivedChat, line.textContent])).toEqual([
-      ["b", expect.stringContaining("Chat bsite, on tower")],
-      ["a", expect.stringContaining("Chat akit")],
-    ]);
-    // Nothing in this layout archives a project, or shows archived chats in the list.
-    expect(container.textContent).not.toContain("Archived projects");
-    expect(container.querySelector('[role="switch"]')).toBeNull();
-    const press = (line: number, name: string) =>
-      act(async () => [...lines()[line].querySelectorAll("button")].find((button) => button.textContent?.includes(name))!.click());
-    await press(0, "Unarchive");
-    await press(1, "Delete");
-    await press(1, "Chat a");
-    expect(onArchiveSession).toHaveBeenCalledWith("b", false);
-    expect(onDeleteSession).toHaveBeenCalledWith("a");
-    expect(onOpenSession).toHaveBeenCalledWith("a");
-
-    await render("archive", { ...options, sessions: [] });
-    expect(container.textContent).toContain("No archived chats.");
-  });
-
-  // A page whose name starts with the query beats a setting that merely
-  // mentions it; anything weaker loses to the settings themselves.
-  it("ranks a page against the settings that mention it", async () => {
-    await render("general");
-    await type("archive");
-    expect(
-      options().map((item) => item.querySelector("span")!.textContent),
-    ).toEqual(["Archive", "Show archived in the sidebar"]);
-
-    await type("notification");
-    expect(
-      options().map((item) => item.querySelector("span")!.textContent),
-    ).toEqual([
-      "Notifications",
-      "Project notifications",
-      "Claude Code hooks",
-      "General",
-      "Inbox",
-    ]);
-  });
-
-  it("closes the results without touching the page when cleared", async () => {
-    await render("general");
-    const input = await type("sounds");
-    expect(options().length).toBeGreaterThan(0);
-    await act(async () => {
-      container
-        .querySelector<HTMLButtonElement>(
-          '[aria-label="Clear settings search"]',
-        )!
-        .click();
-    });
-    expect(options()).toHaveLength(0);
-    expect(input.value).toBe("");
-    expect(onSelectSection).not.toHaveBeenCalled();
-  });
-
+describe("shortcuts and anchors", () => {
   it("lists Escape stopping a session without a recorder", async () => {
     await render("keybindings");
     const row = [...container.querySelectorAll("span")].find(
@@ -1172,11 +913,8 @@ describe("settings search", () => {
   });
 
   it("reveals a setting on the current page", async () => {
-    await render("general");
-    await type("sounds");
-    await act(async () => options()[0]!.click());
-    expect(onSelectSection).not.toHaveBeenCalled();
-    const row = container.querySelector('[data-setting-id="sounds"]')!;
+    await render("general", { anchor: "update" });
+    const row = container.querySelector('[data-setting-id="update"]')!;
     expect(row.className).toContain("bg-accent/10");
   });
 });

@@ -3,13 +3,7 @@ import { act, createElement, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { saveShowExcludedFiles } from "../../settings/model/appearance";
-import {
-  listCachedDir,
-  notifyDirsChanged,
-  refreshDir,
-  saveExpanded,
-  saveSelected,
-} from "../model/fileTree";
+import { listCachedDir, notifyDirsChanged, refreshDir, saveSelected } from "../model/fileTree";
 import type { FsEntry } from "../../../platform/tauri/fs";
 import {
   EXPLORER_FILE_POINTER_DRAG_EVENT,
@@ -59,8 +53,8 @@ vi.mock("@tauri-apps/api/webview", () => ({
 }));
 
 // Count row renders independently of FileTypeIcon's own memoization.
-vi.mock("./FileTypeIcon", () => ({
-  FileTypeIcon: ({ name }: { name: string }) => {
+vi.mock("../../chat-shell/ui/ShellIcon", () => ({
+  ShellIcon: ({ name }: { name: string }) => {
     iconRender(name);
     return createElement("span", { "data-icon": name });
   },
@@ -118,8 +112,6 @@ function row(name: string): HTMLButtonElement {
 
 beforeEach(async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  // The classic layout, with its root row; the chat layout's own look is tested at the end.
-  localStorage.setItem("fibril.chatLayout", "0");
   cwd = `/project-${++project}`;
   props = { cwd, onOpenFile: vi.fn() };
   directories.set(cwd, [file("first.ts")]);
@@ -133,7 +125,6 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
   localStorage.removeItem("fibril.showExcludedFiles");
-  localStorage.removeItem("fibril.chatLayout");
   vi.clearAllMocks();
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -149,11 +140,7 @@ describe("FileTree render isolation", () => {
 
     await act(async () => render());
 
-    const rootButton = container.querySelector<HTMLButtonElement>(
-      `button[title="${cwd}"]`,
-    )!;
-    expect(rootButton.textContent).toContain("fibril/update-readme-tests");
-    expect(rootButton.lastElementChild?.className).toContain("uppercase");
+    expect(container.querySelector(`[title="${cwd}"]`)?.textContent).toBe("fibril/update-readme-tests");
     expect(
       container.querySelector('[role="tree"]')?.getAttribute("aria-label"),
     ).toBe("fibril/update-readme-tests files");
@@ -199,14 +186,13 @@ describe("FileTree render isolation", () => {
   });
 
   it("still expands folders and refreshes rows after filesystem changes", async () => {
-    saveExpanded(cwd, new Set());
+    directories.set(cwd, [folder("docs"), file("first.ts")]);
+    directories.set(`${cwd}/docs`, [file("docs/deep.ts")]);
+    await refreshDir(cwd);
     await act(async () => render());
-    expect(row("first.ts")).toBeNull();
-    const expand = container.querySelector<HTMLButtonElement>(
-      "button[aria-expanded]",
-    )!;
-    await act(async () => expand.click());
-    expect(row("first.ts")).not.toBeNull();
+    expect(row("docs/deep.ts")).toBeNull();
+    await act(async () => row("docs").click());
+    expect(row("docs/deep.ts")).not.toBeNull();
 
     vi.useFakeTimers();
     directories.set(cwd, [file("added.ts")]);
@@ -345,13 +331,10 @@ describe("FileTree copies paths", () => {
     expect(await navigator.clipboard.readText()).toBe(`${cwd}/first.ts`);
   });
 
-  it("copies the project root path from the root row", async () => {
-    const rootRow = container.querySelector<HTMLButtonElement>(
-      "[data-explorer-root]",
-    );
-    if (!rootRow) throw new Error("Root row not rendered");
-    await act(async () => rootRow.click());
-    await press(rootRow, { key: "C", metaKey: true, shiftKey: true });
+  it("copies the project's own path from its menu", async () => {
+    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Folder actions"]')!.click());
+    const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((entry) => entry.textContent?.startsWith("Copy Path"))!;
+    await act(async () => item.click());
     expect(await navigator.clipboard.readText()).toBe(cwd);
   });
 
@@ -419,7 +402,7 @@ describe("FileTree starts Explorer file drags", () => {
     expect(preview?.getAttribute("aria-hidden")).toBe("true");
     expect(preview?.textContent).toContain("first.ts");
     expect(preview?.children).toHaveLength(2);
-    expect(preview?.querySelectorAll('[data-icon="first.ts"]')).toHaveLength(1);
+    expect(preview?.querySelectorAll('[data-icon="file"]')).toHaveLength(1);
     expect(preview?.style.transform).toBe("translate3d(18px, 17px, 0)");
 
     act(() => {
@@ -512,12 +495,7 @@ describe("FileTree keyboard navigation", () => {
     await press(row("second.ts"), { key: "ArrowUp" });
     expect(selected()).toBe(`${cwd}/first.ts`);
     await press(row("first.ts"), { key: "Home" });
-    expect(
-      container
-        .querySelector("[data-explorer-root]")
-        ?.getAttribute("aria-expanded"),
-    ).toBe("true");
-    expect(selected()).toBeUndefined();
+    expect(selected()).toBe(`${cwd}/src`);
   });
 
   it("expands with Right, enters the folder, and walks back out with Left", async () => {
@@ -560,10 +538,9 @@ describe("FileTree keyboard navigation", () => {
   });
 });
 
-describe("FileTree in the chat layout", () => {
+describe("FileTree rows and search", () => {
   beforeEach(async () => {
-    localStorage.removeItem("fibril.chatLayout");
-    directories.set(cwd, [folder("docs"), file("first.ts"), file("second.ts")]);
+      directories.set(cwd, [folder("docs"), file("first.ts"), file("second.ts")]);
     directories.set(`${cwd}/docs`, []);
     await refreshDir(cwd);
   });

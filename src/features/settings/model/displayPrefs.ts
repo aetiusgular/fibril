@@ -24,7 +24,7 @@ export const MASK_EMAILS_CHANGE_EVENT = "fibril:maskemailschange";
 /** Fired on `window` whenever composer autocorrect flips (detail: boolean). */
 export const COMPOSER_AUTOCORRECT_CHANGE_EVENT =
   "fibril:composerautocorrectchange";
-/** Fired on `window` whenever the title bar's project grouping flips (detail: boolean). */
+/** Fired on `window` whenever the tab strip's project grouping flips (detail: boolean). */
 export const TABS_ACROSS_PROJECTS_CHANGE_EVENT =
   "fibril:tabsacrossprojectschange";
 /** Fired on `window` whenever Monos are pinned to or unpinned from the icon rail (detail: boolean). */
@@ -94,14 +94,6 @@ export const loadPacedReveal = pacedReveal.load;
 export const savePacedReveal = pacedReveal.save;
 export const usePacedReveal = pacedReveal.useFlag;
 
-const newLayoutPromptDismissed = flagStore(
-  "fibril.newLayoutPromptDismissed",
-  false,
-  "fibril:newlayoutpromptdismissedchange",
-);
-export const saveNewLayoutPromptDismissed = newLayoutPromptDismissed.save;
-export const useNewLayoutPromptDismissed = newLayoutPromptDismissed.useFlag;
-
 /** Usage meters fill with what is left instead of what is used. */
 export const loadShowRemainingUsage = showRemainingUsage.load;
 export const saveShowRemainingUsage = showRemainingUsage.save;
@@ -120,10 +112,9 @@ export const saveComposerAutocorrect = composerAutocorrect.save;
 export const subscribeComposerAutocorrect = composerAutocorrect.subscribe;
 export const useComposerAutocorrect = composerAutocorrect.useFlag;
 
-/** The title bar lists every project's open tabs, grouped by project. Off
+/** The tab strip lists every project's open tabs, grouped by project. Off
  * shows only the selected project's tabs. */
 export const loadTabsAcrossProjects = tabsAcrossProjects.load;
-export const saveTabsAcrossProjects = tabsAcrossProjects.save;
 export const subscribeTabsAcrossProjects = tabsAcrossProjects.subscribe;
 export const useTabsAcrossProjects = tabsAcrossProjects.useFlag;
 

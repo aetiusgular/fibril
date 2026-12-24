@@ -1,7 +1,7 @@
 import { HeadButton } from "../../chat-shell/ui/ChatSidebar";
 import { ShellIcon } from "../../chat-shell/ui/ShellIcon";
 
-/** The line above one terminal in the chat layout: what runs in it and who started it. */
+/** The line above one terminal: what runs in it and who started it. */
 export function TerminalHead({ name, who, icon, onSplit, onClose, onMenu }: {
   name: string; who: string; icon?: boolean; onSplit?: () => void; onClose: () => void; onMenu?: (x: number, y: number) => void;
 }) {

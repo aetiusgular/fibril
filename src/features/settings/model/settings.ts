@@ -256,20 +256,6 @@ export function settingsSectionListed(
   return !section.macOnly || isMac;
 }
 
-export function settingsSectionsByGroup(isMac: boolean = IS_MAC): {
-  id: SettingsGroupId;
-  label: string;
-  sections: SettingsSection[];
-}[] {
-  return SETTINGS_GROUPS.map((group) => ({
-    ...group,
-    sections: SETTINGS_SECTIONS.filter(
-      (section) =>
-        section.group === group.id && settingsSectionListed(section, isMac),
-    ),
-  })).filter((group) => group.sections.length > 0);
-}
-
 /**
  * One searchable control. `id` is the row's `data-setting-id` in SettingsView,
  * which is also what Settings scrolls to when it opens on an anchor.
@@ -282,12 +268,6 @@ export type SettingsEntry = {
 };
 
 export const SETTINGS_INDEX: SettingsEntry[] = [
-  {
-    id: "mobile-access",
-    section: "connections",
-    label: "Your phones",
-    keywords: "mobile phone iphone qr pair code router device",
-  },
   {
     id: "remote-machines",
     section: "connections",
@@ -332,75 +312,6 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
     keywords: "update upgrade release what's new build changelog",
   },
   {
-    id: "sounds",
-    section: "general",
-    label: "Sounds",
-    keywords: "audio cue chime mute volume",
-  },
-  {
-    id: "notifications",
-    section: "general",
-    label: "Notifications",
-    keywords: "notify alert toast permission reminder background",
-  },
-  {
-    id: "notes",
-    section: "general",
-    label: "Notes",
-    keywords: "notebook markdown rail scratchpad",
-  },
-  ...(IS_MAC
-    ? [
-        {
-          id: "quick-composer",
-          section: "general" as const,
-          label: "Quick composer",
-          keywords: "spotlight global shortcut hotkey floating prompt anywhere",
-        },
-      ]
-    : []),
-  {
-    id: "working-agents",
-    section: "general",
-    label: "Working agents",
-    keywords: "live running sessions rail card",
-  },
-  {
-    id: "file-tabs",
-    section: "general",
-    label: "File tabs",
-    keywords: "editor open top workspace normal session pane beside chat",
-  },
-  {
-    id: "tab-animations",
-    section: "general",
-    label: "Tab animations",
-    keywords: "motion open close resize transition",
-  },
-  ...(IS_WIN
-    ? [
-        {
-          id: "close-to-tray",
-          section: "general" as const,
-          label: "Close to tray",
-          keywords: "minimize background quit exit window taskbar windows",
-        },
-      ]
-    : []),
-  {
-    id: "theme",
-    section: "appearance",
-    label: "Theme",
-    keywords: "dark light system appearance mode",
-  },
-  {
-    id: "workspace-theme",
-    section: "appearance",
-    label: "Workspace theme",
-    keywords:
-      "color colour palette scheme preset inset harbor moss ember orchid",
-  },
-  {
     id: "accent-color",
     section: "appearance",
     label: "Accent color",
@@ -414,71 +325,10 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
       "colorblind color blind accessibility added removed red green blue orange high contrast changes",
   },
   {
-    id: "hue",
-    section: "appearance",
-    label: "Hue",
-    keywords: "tint color chrome",
-  },
-  {
-    id: "saturation",
-    section: "appearance",
-    label: "Saturation",
-    keywords: "tint color neutral grey gray",
-  },
-  {
-    id: "dark-lightness",
-    section: "appearance",
-    label: "Dark-mode lightness",
-    keywords: "black brightness contrast background",
-  },
-  {
-    id: "inset-glass",
-    section: "appearance",
-    label: "Transparent window",
-    keywords: "glass inset translucent transparency opaque desktop blur layout",
-  },
-  {
-    id: "sidebar-opacity",
-    section: "appearance",
-    label: "Sidebar opacity",
-    keywords: "glass translucent transparency vibrancy",
-  },
-  {
-    id: "blur",
-    section: "appearance",
-    label: "Blur radius",
-    keywords: "glass translucent vibrancy backdrop",
-  },
-  {
-    id: "main-pane-glass",
-    section: "appearance",
-    label: "Main pane glass",
-    keywords: "translucent transparency body window",
-  },
-  {
-    id: "inset-layout",
-    section: "appearance",
-    label: "Layout",
-    keywords:
-      "classic focused new preview sidebar navigation tabs inset workspace card rounded floating linear frame",
-  },
-  {
     id: "interface-scale",
     section: "appearance",
     label: "Interface scale",
     keywords: "zoom font size bigger smaller ui",
-  },
-  {
-    id: "collapsed-project-rail",
-    section: "appearance",
-    label: "Collapsed project rail",
-    keywords: "sidebar compact icons hidden navigation layout",
-  },
-  {
-    id: "tabs-across-projects",
-    section: "appearance",
-    label: "Tabs from every project",
-    keywords: "title bar tab strip projects group colour collapse layout",
   },
   {
     id: "show-excluded-files",
@@ -511,47 +361,10 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
     keywords: "streaming pacing immediate latency performance animation",
   },
   {
-    id: "follow-up",
-    section: "chat",
-    label: "Follow-up behavior",
-    keywords: "queue steer interrupt send while running",
-  },
-  {
-    id: "model-controls",
-    section: "chat",
-    label: "Model controls",
-    keywords:
-      "effort thinking reasoning fast service tier model picker composer",
-  },
-  {
-    id: "composer-autocorrect",
-    section: "chat",
-    label: "Autocorrect",
-    keywords: "spelling spell check autocorrect typo macos composer",
-  },
-  {
-    id: "composer-mascot",
-    section: "chat",
-    label: "Composer mascot",
-    keywords: "runner animation coin fun",
-  },
-  {
-    id: "format-on-save",
-    section: "chat",
-    label: "Format on save",
-    keywords: "prettier quotes editor save format",
-  },
-  {
     id: "diff-view",
     section: "chat",
     label: "Diff view",
     keywords: "unified editor review changes working tree",
-  },
-  {
-    id: "empty-session-games",
-    section: "chat",
-    label: "Empty session games",
-    keywords: "pacman snake arcade grid fun",
   },
   {
     id: "agent-clis",
@@ -628,12 +441,6 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
     keywords: "api key issues teams connect",
   },
   {
-    id: "show-archived",
-    section: "archive",
-    label: "Show archived in the sidebar",
-    keywords: "hidden conversations list",
-  },
-  {
     id: "instructions-global",
     section: "instructions",
     label: "Your instructions",
@@ -686,18 +493,6 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
     section: "environment",
     label: "What reaches each harness",
     keywords: "codex hermes opencode shell mcp",
-  },
-  {
-    id: "chat-font",
-    section: "appearance",
-    label: "Chat font",
-    keywords: "typeface serif monospace reading text size letters",
-  },
-  {
-    id: "transcript-detail",
-    section: "appearance",
-    label: "Transcript detail",
-    keywords: "fold expand collapse steps thinking tool calls work verbose",
   },
   {
     id: "outbound-calls",
@@ -770,133 +565,6 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   // [w3-c] index
 ];
 
-export type SettingsSearchResult = {
-  section: SettingsSectionId;
-  sectionLabel: string;
-  /** Row to scroll to, or `null` when the whole section matched. */
-  settingId: string | null;
-  label: string;
-};
-
-/** Ranks a label/keyword pair against a lowercased needle; `null` means no match. */
-function matchScore(
-  needle: string,
-  label: string,
-  keywords?: string,
-): number | null {
-  const lower = label.toLowerCase();
-  if (lower.startsWith(needle)) return 0;
-  if (lower.includes(needle)) return 1;
-  if (keywords?.toLowerCase().includes(needle)) return 2;
-  return null;
-}
-
-const NO_HIDDEN_SETTINGS: ReadonlySet<string> = new Set();
-
-/** Appearance rows that only one layout shows: the inset workspace drops the
- * tint and translucency controls, and only it has workspace themes and its
- * own glass switch. */
-export const INSET_LAYOUT_HIDDEN_SETTINGS: ReadonlySet<string> = new Set([
-  "hue",
-  "saturation",
-  "dark-lightness",
-  "sidebar-opacity",
-  "blur",
-  "main-pane-glass",
-]);
-export const CLASSIC_LAYOUT_HIDDEN_SETTINGS: ReadonlySet<string> = new Set([
-  "workspace-theme",
-  "inset-glass",
-]);
-
-/** Rows the chat layout has on its own settings pages, and rows about parts it
- * does not have: the project rail, the mascots, workspace themes, a phone app. */
-export const CHAT_LAYOUT_HIDDEN_SETTINGS: ReadonlySet<string> = new Set([
-  "mobile-access",
-  "sounds",
-  "notifications",
-  "file-tabs",
-  "tab-animations",
-  "notes",
-  "quick-composer",
-  "working-agents",
-  "close-to-tray",
-  "follow-up",
-  "model-controls",
-  "composer-autocorrect",
-  "format-on-save",
-  "composer-mascot",
-  "empty-session-games",
-  "theme",
-  "workspace-theme",
-  "inset-glass",
-  "chat-font",
-  "transcript-detail",
-  "hue",
-  "saturation",
-  "dark-lightness",
-  "sidebar-opacity",
-  "blur",
-  "main-pane-glass",
-  "inset-layout",
-  "collapsed-project-rail",
-  "tabs-across-projects",
-  "show-archived",
-]);
-
-/** Individual settings first, then whole sections, so a row wins its own name. */
-export function searchSettings(
-  query: string,
-  limit = 8,
-  hidden: ReadonlySet<string> = NO_HIDDEN_SETTINGS,
-): SettingsSearchResult[] {
-  const needle = query.trim().toLowerCase();
-  if (!needle) return [];
-  const scored: { score: number; result: SettingsSearchResult }[] = [];
-
-  for (const entry of SETTINGS_INDEX) {
-    if (hidden.has(entry.id)) continue;
-    const score = matchScore(needle, entry.label, entry.keywords);
-    if (score == null) continue;
-    scored.push({
-      score,
-      result: {
-        section: entry.section,
-        sectionLabel: settingsSectionLabel(entry.section),
-        settingId: entry.id,
-        label: entry.label,
-      },
-    });
-  }
-
-  for (const section of SETTINGS_SECTIONS) {
-    if (!settingsSectionListed(section)) continue;
-    const score = matchScore(
-      needle,
-      section.label,
-      `${section.description} ${section.keywords ?? ""}`,
-    );
-    if (score == null) continue;
-    scored.push({
-      score: score + 0.5,
-      result: {
-        section: section.id,
-        sectionLabel: section.label,
-        settingId: null,
-        label: section.label,
-      },
-    });
-  }
-
-  return scored
-    .sort(
-      (a, b) =>
-        a.score - b.score || a.result.label.localeCompare(b.result.label),
-    )
-    .slice(0, limit)
-    .map((item) => item.result);
-}
-
 export const SETTINGS_SECTION_DEFAULT: SettingsSectionId = "general";
 
 export function isSettingsSectionId(
@@ -946,8 +614,6 @@ const FILE_TAB_MODE_KEY = "fibril.fileTabMode";
 
 const TAB_ANIMATIONS_ENABLED_KEY = "fibril.tabAnimationsEnabled";
 
-const COLLAPSED_PROJECT_RAIL_MODE_KEY = "fibril.collapsedProjectRailMode";
-
 export type FollowUpBehavior = "steer" | "queue";
 
 export const FOLLOW_UP_BEHAVIOR_DEFAULT: FollowUpBehavior = "steer";
@@ -971,7 +637,7 @@ export function saveFollowUpBehavior(value: FollowUpBehavior) {
   }
 }
 
-export type FileTabMode = "pane" | "workspace";
+type FileTabMode = "pane" | "workspace";
 
 export const FILE_TAB_MODE_DEFAULT: FileTabMode = "pane";
 
@@ -985,72 +651,13 @@ export function loadFileTabMode(): FileTabMode {
   }
 }
 
-export function saveFileTabMode(value: FileTabMode) {
-  try {
-    localStorage.setItem(FILE_TAB_MODE_KEY, value);
-  } catch {
-    // private mode / quota
-  }
-}
-
 export const TAB_ANIMATIONS_ENABLED_DEFAULT = false;
 
 export function loadTabAnimationsEnabled(): boolean {
   return readFlag(TAB_ANIMATIONS_ENABLED_KEY) ?? TAB_ANIMATIONS_ENABLED_DEFAULT;
 }
 
-export function saveTabAnimationsEnabled(value: boolean) {
-  writeFlag(TAB_ANIMATIONS_ENABLED_KEY, value);
-}
-
-export type CollapsedProjectRailMode = "compact" | "hidden";
-
-export const COLLAPSED_PROJECT_RAIL_MODE_DEFAULT: CollapsedProjectRailMode =
-  "compact";
-
-export const COLLAPSED_PROJECT_RAIL_MODE_CHANGE_EVENT =
-  "fibril:collapsed-project-rail-mode-change";
-
-export function loadCollapsedProjectRailMode(): CollapsedProjectRailMode {
-  try {
-    const raw = localStorage.getItem(COLLAPSED_PROJECT_RAIL_MODE_KEY);
-    return raw === "compact" || raw === "hidden"
-      ? raw
-      : COLLAPSED_PROJECT_RAIL_MODE_DEFAULT;
-  } catch {
-    return COLLAPSED_PROJECT_RAIL_MODE_DEFAULT;
-  }
-}
-
-export function saveCollapsedProjectRailMode(value: CollapsedProjectRailMode) {
-  try {
-    localStorage.setItem(COLLAPSED_PROJECT_RAIL_MODE_KEY, value);
-  } catch {
-    // private mode / quota
-  }
-  if (typeof window === "undefined") return;
-  window.dispatchEvent(
-    new CustomEvent<CollapsedProjectRailMode>(
-      COLLAPSED_PROJECT_RAIL_MODE_CHANGE_EVENT,
-      { detail: value },
-    ),
-  );
-}
-
-export function subscribeCollapsedProjectRailMode(onStoreChange: () => void) {
-  if (typeof window === "undefined") return () => {};
-  window.addEventListener(
-    COLLAPSED_PROJECT_RAIL_MODE_CHANGE_EVENT,
-    onStoreChange,
-  );
-  return () =>
-    window.removeEventListener(
-      COLLAPSED_PROJECT_RAIL_MODE_CHANGE_EVENT,
-      onStoreChange,
-    );
-}
-
-export type ModelControls = "menu" | "beside";
+type ModelControls = "menu" | "beside";
 
 export const MODEL_CONTROLS_DEFAULT: ModelControls = "menu";
 
@@ -1072,20 +679,6 @@ export function loadModelControls(): ModelControls {
   return MODEL_CONTROLS_DEFAULT;
 }
 
-export function saveModelControls(value: ModelControls) {
-  try {
-    localStorage.setItem(MODEL_CONTROLS_KEY, value);
-  } catch {
-    // private mode / quota
-  }
-  if (typeof window === "undefined") return;
-  window.dispatchEvent(
-    new CustomEvent<ModelControls>(MODEL_CONTROLS_CHANGE_EVENT, {
-      detail: value,
-    }),
-  );
-}
-
 export function subscribeModelControls(onStoreChange: () => void) {
   if (typeof window === "undefined") return () => {};
   window.addEventListener(MODEL_CONTROLS_CHANGE_EVENT, onStoreChange);
@@ -1100,14 +693,6 @@ export const COMPOSER_RUNNER_CHANGE_EVENT = "fibril:composer-runner-change";
 
 export function loadComposerRunner(): boolean {
   return readFlag(COMPOSER_RUNNER_KEY) ?? COMPOSER_RUNNER_DEFAULT;
-}
-
-export function saveComposerRunner(value: boolean) {
-  writeFlag(COMPOSER_RUNNER_KEY, value);
-  if (typeof window === "undefined") return;
-  window.dispatchEvent(
-    new CustomEvent<boolean>(COMPOSER_RUNNER_CHANGE_EVENT, { detail: value }),
-  );
 }
 
 const NOTES_ENABLED_KEY = "fibril.notesEnabled";
@@ -1143,7 +728,7 @@ export const MONOS_ENABLED_DEFAULT = true;
 /** Fired on `window` when monos are shown or hidden. */
 export const MONOS_ENABLED_CHANGE_EVENT = "fibril:monos-enabled-change";
 
-/** Whether monos show in the title bar at all, across every project. */
+/** Whether monos show in the tab strip at all, across every project. */
 export function loadMonosEnabled(): boolean {
   return readFlag(MONOS_ENABLED_KEY) ?? MONOS_ENABLED_DEFAULT;
 }
@@ -1233,16 +818,6 @@ export function loadLiveAgentsEnabled(): boolean {
   return readFlag(LIVE_AGENTS_ENABLED_KEY) ?? LIVE_AGENTS_ENABLED_DEFAULT;
 }
 
-export function saveLiveAgentsEnabled(value: boolean) {
-  writeFlag(LIVE_AGENTS_ENABLED_KEY, value);
-  if (typeof window === "undefined") return;
-  window.dispatchEvent(
-    new CustomEvent<boolean>(LIVE_AGENTS_ENABLED_CHANGE_EVENT, {
-      detail: value,
-    }),
-  );
-}
-
 export function subscribeLiveAgentsEnabled(onStoreChange: () => void) {
   if (typeof window === "undefined") return () => {};
   window.addEventListener(LIVE_AGENTS_ENABLED_CHANGE_EVENT, onStoreChange);
@@ -1274,16 +849,6 @@ export const GRID_ARCADE_ENABLED_CHANGE_EVENT =
 
 export function loadGridArcadeEnabled(): boolean {
   return readFlag(GRID_ARCADE_ENABLED_KEY) ?? GRID_ARCADE_ENABLED_DEFAULT;
-}
-
-export function saveGridArcadeEnabled(value: boolean) {
-  writeFlag(GRID_ARCADE_ENABLED_KEY, value);
-  if (typeof window === "undefined") return;
-  window.dispatchEvent(
-    new CustomEvent<boolean>(GRID_ARCADE_ENABLED_CHANGE_EVENT, {
-      detail: value,
-    }),
-  );
 }
 
 export function subscribeGridArcadeEnabled(onStoreChange: () => void) {

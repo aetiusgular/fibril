@@ -37,7 +37,6 @@ import { formatInteger } from "../../../shared/lib/numbers";
 import { minimalSetup } from "codemirror";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  MarkdownViewShell,
   useMarkdownMode,
   type MarkdownViewMode,
 } from "../../sessions/ui/MarkdownModeToggle";
@@ -101,7 +100,6 @@ import { editorScrollbar } from "../editor/editorScrollbar";
 import { FilePreviewSearch } from "./FilePreviewSearch";
 import { FileHead } from "./FileHead";
 import { ExplorerMenu, type ExplorerMenuItem } from "./ExplorerMenu";
-import { useChatLayout } from "../../chat-shell/model/chatLayout";
 import { lazySurface } from "../../../shared/ui/lazySurface";
 import { headingsOf } from "../model/headings";
 import { SandboxFrame } from "../../sandbox-frame/ui/SandboxFrame";
@@ -187,10 +185,9 @@ export function FileEditor({
     lineEnding: LineEnding;
     eolOnly: boolean;
   } | null>(null);
-  const chatLayout = useChatLayout();
-  // The chat layout has the changes one press away; elsewhere they are a tab of their own.
+  // The window has the changes one press away; elsewhere they are a tab of their own.
   const [changes, setChanges] = useState(startsWithDiff);
-  const showDiff = chatLayout ? changes : startsWithDiff;
+  const showDiff = changes;
   const [note, setNote] = useState("");
   const [outline, setOutline] = useState<{ x: number; y: number; items: { text: string; level: number; go: () => void }[] } | null>(null);
   const [rich, setRich] = useMarkdownMode(`rich:${path}`, loadRichMode());
@@ -469,9 +466,9 @@ export function FileEditor({
         const message = error instanceof Error ? error.message : String(error);
         if (generation === saveGeneration.current) {
           if (error instanceof ChangedOnDisk) tellDiskNews("changed");
-          // The chat layout says this in a line of its own.
+          // The window says this in a line of its own.
           setSaveState(
-            error instanceof ChangedOnDisk && chatLayout
+            error instanceof ChangedOnDisk
               ? { status: "idle" }
               : { status: "error", message },
           );
@@ -479,7 +476,7 @@ export function FileEditor({
         throw error;
       }
     },
-    [chatLayout, path, tellDiskNews],
+    [path, tellDiskNews],
   );
 
   const stageGit = useCallback(
@@ -578,8 +575,7 @@ export function FileEditor({
       </p>
     ) : null;
 
-  if (chatLayout) {
-    const viewable = markdown || svg || html;
+  const viewable = markdown || svg || html;
     const view = showDiff
       ? "changes"
       : markdown
@@ -778,109 +774,6 @@ export function FileEditor({
         ) : null}
       </div>
     );
-  }
-
-  return (
-    <div className="flex h-full min-h-0 min-w-0 flex-col">
-      {eolNote}
-      {markdown || svg || html ? (
-        <MarkdownViewShell
-          mode={mode}
-          onModeChange={(next) => {
-            setMode(next);
-            if (!showDiff) saveFileViewMode(next);
-          }}
-          preview={
-            markdown ? (
-              <FilePreviewSearch
-                active={active && mode === "preview"}
-                contentVersion={draft}
-              >
-                <MarkdownDocumentPreview
-                  text={draft}
-                  metadataLabel="Properties"
-                  cwd={cwd}
-                  onOpenFile={onOpenFile}
-                  documentPath={path}
-                />
-              </FilePreviewSearch>
-            ) : html ? (
-              // Mounted only while shown, so a page's scripts stop when you
-              // switch to the source and never run behind it.
-              mode === "preview" ? (
-                <SandboxFrame
-                  html={draft}
-                  title={`Preview of ${basename(path)}`}
-                  className="h-full"
-                />
-              ) : null
-            ) : (
-              <SvgPreview source={draft} />
-            )
-          }
-          source={
-            <div className="flex h-full min-h-0 min-w-0 flex-col">
-              <CodeMirrorEditor
-                key={`${path}:${reloadKey}`}
-                path={path}
-                commentPath={relativePath}
-                value={loadState.content}
-                showDiff={showDiff}
-                gitOriginal={gitOriginal}
-                active={active && mode === "source"}
-                navigation={navigation}
-                onDirtyChange={dirtyChange}
-                onErrorCountChange={errorCountChange}
-                onSave={save}
-                canAutosave={() => !pendingDiskRef.current}
-                onStageGit={
-                  showDiff && gitDiff?.kind === "unstaged"
-                    ? stageGit
-                    : undefined
-                }
-                onDocChange={setDraft}
-              />
-            </div>
-          }
-        />
-      ) : (
-        <CodeMirrorEditor
-          key={`${path}:${reloadKey}`}
-          path={path}
-          commentPath={relativePath}
-          value={loadState.content}
-          showDiff={showDiff}
-          gitOriginal={gitOriginal}
-          active={active}
-          navigation={navigation}
-          onDirtyChange={dirtyChange}
-          onErrorCountChange={errorCountChange}
-          onSave={save}
-          canAutosave={() => !pendingDiskRef.current}
-          onStageGit={
-            showDiff && gitDiff?.kind === "unstaged" ? stageGit : undefined
-          }
-        />
-      )}
-      <footer className="flex h-6 shrink-0 items-center border-t border-stroke px-2.5 font-mono text-[10.5px] text-content/40">
-        <span className="min-w-0 flex-1 truncate" title={path}>
-          {relativePath}
-        </span>
-        {saveState.status === "saving" ? (
-          <span>Saving…</span>
-        ) : saveState.status === "saved" ? (
-          <span>Saved</span>
-        ) : saveState.status === "error" ? (
-          <span
-            className="max-w-64 truncate text-red-400"
-            title={saveState.message}
-          >
-            Save failed: {saveState.message}
-          </span>
-        ) : null}
-      </footer>
-    </div>
-  );
 }
 
 export function CodeMirrorEditor({

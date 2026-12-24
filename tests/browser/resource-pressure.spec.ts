@@ -6,14 +6,8 @@ test("keeps many processes compact, with details and stop controls on demand", a
   page,
 }, testInfo) => {
   test.setTimeout(60_000);
-  await page.addInitScript(() => {
-    // This test is about the older layout; the chat layout is the default now.
-    localStorage.setItem("fibril.chatLayout", "0");
-    localStorage.setItem("fibril.insetLayout", "1");
-  }
-  );
   await page.goto("/tests/browser/workspace-performance.html");
-  await expect(page.locator(".inset-shell")).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator("[data-chat-sidebar]")).toBeVisible({ timeout: 15_000 });
   await page.evaluate(() => {
     const fixture = window as unknown as {
       resourceStops: string[];
@@ -52,8 +46,7 @@ test("keeps many processes compact, with details and stop controls on demand", a
     };
   });
 
-  const footer = page.getByRole("contentinfo", { name: "Provider usage" });
-  const chip = footer.getByRole("button", {
+  const chip = page.locator("[data-chat-sidebar]").getByRole("button", {
     name: "High resource usage",
     exact: true,
   });
@@ -129,13 +122,11 @@ test("keeps many processes compact, with details and stop controls on demand", a
   const modifier = await page.evaluate(() =>
     /Mac|iPhone|iPad/.test(navigator.platform) ? "Meta" : "Control",
   );
+  // Settings lies over the window, and what it covers stays.
   await page.keyboard.press(`${modifier}+,`);
-  await expect(page.locator("[data-app-settings]")).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: "High resource usage", exact: true }),
-  ).toHaveCount(0);
-  await expect(page.locator(".approval-toast")).toHaveCount(0);
-  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(page.locator("[data-settings-window]")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("[data-settings-window]")).toHaveCount(0);
   await expect(chip).toBeVisible();
   await expect(dialog).toHaveCount(0);
   await expect(page.locator(".approval-toast")).toHaveCount(0);

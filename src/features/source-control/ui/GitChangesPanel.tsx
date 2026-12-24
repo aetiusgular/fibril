@@ -1,4 +1,3 @@
-import { useChatLayout } from "../../chat-shell/model/chatLayout";
 import { ShellIcon } from "../../chat-shell/ui/ShellIcon";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { outboundCallAllowed } from "../../settings/model/outboundCalls";
@@ -11,7 +10,6 @@ import {
   ExternalLink,
   FileDiff,
   FolderTree,
-  GitBranch,
   GitPullRequest,
   ListBullet,
   Loader,
@@ -26,7 +24,6 @@ import {
 import {
   useCallback,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -37,12 +34,7 @@ import { PaneHeader } from "../../../shared/ui/PaneHeader";
 import { FileTypeIcon } from "../../files/ui/FileTypeIcon";
 import { WorkingTreeDiffSurface } from "./workingTreeDiffSurface";
 import {
-  GitHistoryGraph,
-  GraphResizeSash,
-  GRAPH_PANEL_DEFAULT,
-  GRAPH_PANEL_MIN,
   loadGraphPanelHeight,
-  saveGraphPanelHeight,
 } from "./GitHistoryGraph";
 import {
   basename,
@@ -117,8 +109,6 @@ type AmendTarget = { branch: string | null; head: string | null };
 type Props = {
   cwd: string;
   enabled: boolean;
-  showGraph?: boolean;
-  compactHeader?: boolean;
   textHarness?: HelperTarget;
   selectedPath?: string;
   selectedKind?: GitFileDiffKind;
@@ -131,17 +121,12 @@ type Props = {
 export function GitChangesPanel({
   cwd,
   enabled,
-  showGraph = true,
-  compactHeader = false,
   textHarness,
   selectedPath,
   selectedKind,
-  selectedSha,
   onOpenFile,
   onOpenAllChanges,
-  onOpenCommit,
 }: Props) {
-  const chat = useChatLayout();
   const { index, reload } = useDiffIndex(cwd, enabled);
   useEffect(() => {
     if (!enabled) return;
@@ -157,8 +142,8 @@ export function GitChangesPanel({
   // mutations ever run against the same checkout at once.
   const [busy, setBusy] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
-  const [graphHeight, setGraphHeight] = useState(loadGraphPanelHeight);
-  const [graphExpanded, setGraphExpanded] = useState(graphOpen);
+  const [] = useState(loadGraphPanelHeight);
+  const [] = useState(graphOpen);
 
   useEffect(() => {
     if (!status) return;
@@ -186,17 +171,6 @@ export function GitChangesPanel({
     }
   };
 
-  useLayoutEffect(() => {
-    if (!showGraph) return;
-    const pane = paneRef.current;
-    if (!pane || pane.clientHeight < GRAPH_PANEL_MIN + 160) return;
-    const max = pane.clientHeight - 160;
-    if (graphHeight > max) {
-      setGraphHeight(max);
-      saveGraphPanelHeight(max);
-    }
-  }, [graphHeight, showGraph]);
-
   if (!cwd || cwd === "~") {
     return (
       <p className="px-3 py-2 text-[12px] text-content/50">No project folder</p>
@@ -208,8 +182,8 @@ export function GitChangesPanel({
       ref={paneRef}
       className="flex h-full min-h-0 flex-1 flex-col overflow-hidden"
     >
-      <PaneHeader compact={compactHeader} role="toolbar" aria-label="Changes">
-        {chat && index?.branch ? (
+      <PaneHeader compact={true} role="toolbar" aria-label="Changes">
+        {index?.branch ? (
           <span className="flex min-w-0 items-center gap-2 font-mono text-[13px] font-normal text-cs-text">
             <ShellIcon name="branch" size={13} className="shrink-0 text-cs-muted" />
             <span className="min-w-0 truncate">{index.branch}</span>
@@ -227,22 +201,7 @@ export function GitChangesPanel({
         ) : null}
         {index?.branch ? (
           <div className="relative ml-auto flex min-w-0 items-center gap-2">
-            {chat ? (
-              <span className="shrink-0 text-xs font-normal text-cs-muted">{aheadLabel(index)}</span>
-            ) : <span className="flex min-w-0 items-center gap-1 text-[11px] text-content/50">
-              <GitBranch className="size-3 shrink-0" strokeWidth={1.75} />
-              <span className="min-w-0 truncate">{index.branch}</span>
-              {index.ahead > 0 ? (
-                <span className="shrink-0 tabular-nums text-content/40">
-                  ↑{index.ahead}
-                </span>
-              ) : null}
-              {index.behind > 0 ? (
-                <span className="shrink-0 tabular-nums text-content/40">
-                  ↓{index.behind}
-                </span>
-              ) : null}
-            </span>}
+            <span className="shrink-0 text-xs font-normal text-cs-muted">{aheadLabel(index)}</span>
             <button
               ref={branchMenuRef}
               type="button"
@@ -317,43 +276,6 @@ export function GitChangesPanel({
           window.setTimeout(() => invalidateWatchedFiles(paths), 150);
         }}
       />
-      {showGraph ? (
-        <>
-          {graphExpanded ? (
-            <GraphResizeSash
-              height={graphHeight}
-              onHeightPaint={setGraphHeight}
-              onHeightCommit={(next) => {
-                setGraphHeight(next);
-                saveGraphPanelHeight(next);
-              }}
-              maxHeight={() => {
-                const pane = paneRef.current;
-                if (!pane) return GRAPH_PANEL_DEFAULT * 2;
-                return Math.max(GRAPH_PANEL_MIN, pane.clientHeight - 160);
-              }}
-            />
-          ) : null}
-          <div
-            className={`shrink-0 overflow-hidden border-t border-stroke ${
-              graphExpanded ? "min-h-0" : "h-7"
-            }`}
-            style={graphExpanded ? { height: graphHeight } : undefined}
-          >
-            <GitHistoryGraph
-              cwd={cwd}
-              enabled={enabled}
-              expanded={graphExpanded}
-              selectedSha={selectedSha}
-              onToggleExpanded={() => {
-                graphOpen = !graphExpanded;
-                setGraphExpanded(graphOpen);
-              }}
-              onOpenCommit={onOpenCommit}
-            />
-          </div>
-        </>
-      ) : null}
     </div>
   );
 }
@@ -387,7 +309,6 @@ function ChangedFiles({
   onOpenAllChanges: (kind: GitFileDiffKind) => void;
   onMutated: (paths?: string[]) => void;
 }) {
-  const chat = useChatLayout();
   const lockOverscroll = useLockOverscroll<HTMLDivElement>();
   const menuRef = useRef<HTMLDivElement>(null);
   const messageRef = useRef<HTMLTextAreaElement>(null);
@@ -723,7 +644,7 @@ function ChangedFiles({
     <aside
       className={`flex min-h-0 min-w-0 flex-col ${fill ? "flex-1" : "shrink-0"}`}
     >
-      <div className={chat ? "shrink-0 px-4 pb-2 pt-1" : "shrink-0 border-b border-stroke p-2"}>
+      <div className="shrink-0 px-4 pb-2 pt-1">
         <div className="relative">
           <textarea
             ref={messageRef}
@@ -732,9 +653,7 @@ function ChangedFiles({
             placeholder={
               amend
                 ? `Amend message (${MOD}↩ to amend)`
-                : chat
-                  ? "Commit message"
-                  : `Message (${MOD}↩ to commit)`
+                : "Commit message"
             }
             disabled={!canEditMessage}
             onChange={(event) => setMessage(event.target.value)}
@@ -748,8 +667,8 @@ function ChangedFiles({
                 void commit(false);
               }
             }}
-            title={chat ? `${MOD}↩ commits` : undefined}
-            className={`max-h-40 w-full resize-none overflow-y-auto pr-8 text-[13px] leading-5 outline-none disabled:opacity-40 ${chat ? "rounded-lg border border-cs-line bg-transparent py-[5px] pl-3 text-cs-text placeholder:text-cs-faint focus:border-cs-local" : "rounded-md bg-content/10 py-1 pl-2 text-content placeholder:text-content/35"}`}
+            title={`${MOD}↩ commits`}
+            className="max-h-40 w-full resize-none overflow-y-auto pr-8 text-[13px] leading-5 outline-none disabled:opacity-40 rounded-lg border border-cs-line bg-transparent py-[5px] pl-3 text-cs-text placeholder:text-cs-faint focus:border-cs-local"
           />
           <button
             type="button"
@@ -767,7 +686,7 @@ function ChangedFiles({
             onClick={() =>
               busy === "generate" ? cancelGenerate() : void generate()
             }
-            className={`group absolute grid size-5 ${chat ? "top-1.5 right-1.5" : "top-1 right-1"} place-items-center rounded-md bg-content/10 text-content hover:bg-content/20 hover:text-content disabled:opacity-40`}
+            className="group absolute grid size-5 top-1.5 right-1.5 place-items-center rounded-md bg-content/10 text-content hover:bg-content/20 hover:text-content disabled:opacity-40"
           >
             {busy === "generate" ? (
               <>
@@ -790,18 +709,10 @@ function ChangedFiles({
             type="button"
             disabled={!canCommit}
             onClick={() => void commit(false)}
-            className={`flex min-w-0 flex-1 items-center justify-center gap-1.5 font-medium ${chat ? "h-8 rounded-l-lg text-[13px]" : "h-7 rounded-l-md text-[12px]"} ${
-              chat
-                ? "bg-cs-selected text-cs-text enabled:hover:brightness-110 disabled:text-cs-muted"
-                : canCommit
-                ? "bg-content text-background-base"
-                : "bg-content/40 text-background-base"
-            }`}
+            className="flex min-w-0 flex-1 items-center justify-center gap-1.5 font-medium h-8 rounded-l-lg text-[13px] bg-cs-selected text-cs-text enabled:hover:brightness-110 disabled:text-cs-muted"
           >
-            {chat ? null : <Check className="size-3.5" strokeWidth={2} />}
             {amend ? "Amend Commit" : "Commit"}
           </button>
-
           <button
             type="button"
             title="Commit options"
@@ -809,13 +720,7 @@ function ChangedFiles({
             aria-expanded={menuOpen}
             disabled={!canOpenMenu}
             onClick={() => setMenuOpen((open) => !open)}
-            className={`grid w-7 shrink-0 place-items-center border-l ${chat ? "h-8 rounded-r-lg border-cs-line" : "h-7 rounded-r-md border-background-base/10"} ${
-              chat
-                ? "bg-cs-selected text-cs-muted hover:text-cs-text disabled:opacity-60"
-                : canCommit
-                ? "bg-content text-background-base hover:bg-content/80"
-                : "bg-content/40 text-background-base hover:bg-content"
-            } disabled:pointer-events-none ${chat ? "aria-expanded:text-cs-text" : "aria-expanded:bg-content aria-expanded:text-background-base"}`}
+            className="grid w-7 shrink-0 place-items-center border-l h-8 rounded-r-lg border-cs-line bg-cs-selected text-cs-muted hover:text-cs-text disabled:opacity-60 disabled:pointer-events-none aria-expanded:text-cs-text"
           >
             <ChevronDown className="size-3.5" strokeWidth={2} />
           </button>
@@ -1284,39 +1189,20 @@ export function FileSection({
   headerActions: { title: string; icon: ReactNode; onClick: () => void }[];
   children: ReactNode;
 }) {
-  const chat = useChatLayout();
   return (
-    <div className={chat ? "group/section" : undefined}>
-      <div className={`flex h-7 items-center gap-1 ${chat ? "pl-4 pr-3" : "px-1.5"}`}>
+    <div className="group/section">
+      <div className="flex h-7 items-center gap-1 pl-4 pr-3">
         <button
           type="button"
-          aria-expanded={chat ? open : undefined}
+          aria-expanded={open}
           onClick={onToggle}
           className="flex min-w-0 flex-1 items-center gap-1 text-left outline-none focus-visible:underline"
         >
-          {chat ? (
-            <span className="min-w-0 truncate text-[13px] text-cs-muted">
-              {title}, {count} {count === 1 ? "file" : "files"}
-            </span>
-          ) : <>{open ? (
-            <ChevronDown
-              className="size-3.5 shrink-0 text-content/50"
-              strokeWidth={1.75}
-            />
-          ) : (
-            <ChevronRight
-              className="size-3.5 shrink-0 text-content/50"
-              strokeWidth={1.75}
-            />
-          )}
-          <span className="min-w-0 truncate text-[10px] font-semibold tracking-[0.04em] text-content/55 uppercase">
-            {title}
+          <span className="min-w-0 truncate text-[13px] text-cs-muted">
+            {title}, {count} {count === 1 ? "file" : "files"}
           </span>
-          <span className="ml-1 grid h-4 min-w-4 shrink-0 place-items-center rounded-full bg-accent/80 px-1 text-[8px] text-white">
-            {count}
-          </span></>}
         </button>
-        <span className={chat ? "flex items-center gap-1 opacity-0 focus-within:opacity-100 group-hover/section:opacity-100" : "contents"}>
+        <span className="flex items-center gap-1 opacity-0 focus-within:opacity-100 group-hover/section:opacity-100">
         <IconAction
           title={view === "tree" ? "View as List" : "View as Tree"}
           onClick={onToggleView}
@@ -1613,15 +1499,13 @@ function ChangeRow({
 }) {
   const name = basename(file.relative);
   const tree = depth !== undefined;
-  const dir = tree ? "" : dirname(file.relative);
   const canOpen = file.status !== "deleted";
-  const chat = useChatLayout();
-  const counted = chat && (file.additions > 0 || file.deletions > 0);
+  const counted = file.additions > 0 || file.deletions > 0;
   return (
-    <li className={chat ? "px-2" : undefined}>
+    <li className="px-2">
       <div
         style={tree ? { paddingLeft: 8 + depth * 12 } : undefined}
-        className={`group flex w-full items-center gap-1 pr-2 leading-none ${chat ? "h-[30px] rounded-md" : "h-7"} ${
+        className={`group flex w-full items-center gap-1 pr-2 leading-none h-[30px] rounded-md ${
           tree ? "" : "pl-2"
         } ${
           active
@@ -1641,18 +1525,13 @@ function ChangeRow({
           className="flex h-full min-w-0 flex-1 items-center gap-1.5 text-left"
         >
           {tree ? <span className="size-4 shrink-0" /> : null}
-          {chat ? null : <FileTypeIcon name={name} isDir={false} size={16} />}
-          {chat ? (
+
+          {(
             // The end of a long path says more than its start.
             <span dir="rtl" className="min-w-0 flex-1 truncate text-left font-mono text-[12.5px] leading-5">
               <bdi>{tree ? name : file.relative}</bdi>
             </span>
-          ) : <span className="min-w-0 flex-1 truncate leading-label">
-            <span className="text-[13px] font-medium">{name}</span>
-            {dir ? (
-              <span className="ml-1.5 text-[11px] text-content/40">{dir}</span>
-            ) : null}
-          </span>}
+          )}
         </button>
         <div
           className={` shrink-0 items-center ${
@@ -1724,11 +1603,6 @@ function IconAction({
       {children}
     </button>
   );
-}
-
-function dirname(relative: string): string {
-  const i = relative.lastIndexOf("/");
-  return i > 0 ? relative.slice(0, i) : "";
 }
 
 function statusLetter(status: string): string {

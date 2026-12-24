@@ -3,11 +3,6 @@ import { act, createElement, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SurfaceTabs } from "./SurfaceTabs";
-import { TitleBar, type Tab } from "../../../app/shell/TitleBar";
-
-vi.mock("../../../app/shell/WindowControls", () => ({
-  WindowControls: () => null,
-}));
 
 let container: HTMLDivElement;
 let root: Root;
@@ -24,19 +19,6 @@ function mockLocalStorage() {
       return data.size;
     },
   });
-}
-
-function workspaceTab(id: string): Tab {
-  return {
-    id,
-    project: "project",
-    title: id,
-    more: [],
-    sessionCount: 1,
-    harnesses: [],
-    busyHarnesses: [],
-    files: [],
-  };
 }
 
 function flushPaint() {
@@ -95,7 +77,7 @@ afterEach(() => {
 });
 
 function closeTab(
-  kind: "workspace" | "file",
+  _kind: "file",
   id: string,
   ids: string[],
   pointer = false,
@@ -104,18 +86,7 @@ function closeTab(
     const [current, setCurrent] = useState(ids);
     const close = (tabId: string) =>
       setCurrent((entries) => entries.filter((entry) => entry !== tabId));
-    return kind === "workspace"
-      ? createElement(TitleBar, {
-          tabs: current.map(workspaceTab),
-          activeId: current.includes("first") ? "first" : current[0],
-          cwd: "/project",
-          onToggleSidebar: vi.fn(),
-          onSelect: vi.fn(),
-          onClose: close,
-          onCloseMany: vi.fn(),
-          onReorder: vi.fn(),
-        })
-      : createElement(SurfaceTabs, {
+    return createElement(SurfaceTabs, {
           files: current.map((tabId) => ({
             id: tabId,
             path: tabId,
@@ -149,7 +120,7 @@ function closeTab(
   });
 }
 
-describe.each(["workspace", "file"] as const)("%s tab close motion", (kind) => {
+describe.each(["file"] as const)("%s tab close motion", (kind) => {
   it("collapses the closed tab's width before removing it", () => {
     closeTab(kind, "second", ["first", "second", "third"]);
     const ghost = container.querySelector<HTMLElement>("[data-closing-tab]");
@@ -249,23 +220,12 @@ describe.each(["workspace", "file"] as const)("%s tab close motion", (kind) => {
   });
 });
 
-function addThird(kind: "workspace" | "file") {
+function addThird(_kind: "file") {
   let add = () => {};
   function Tabs() {
     const [ids, setIds] = useState(["first", "second"]);
     add = () => setIds(["first", "second", "third"]);
-    return kind === "workspace"
-      ? createElement(TitleBar, {
-          tabs: ids.map(workspaceTab),
-          activeId: ids[ids.length - 1],
-          cwd: "/project",
-          onToggleSidebar: vi.fn(),
-          onSelect: vi.fn(),
-          onClose: vi.fn(),
-          onCloseMany: vi.fn(),
-          onReorder: vi.fn(),
-        })
-      : createElement(SurfaceTabs, {
+    return createElement(SurfaceTabs, {
           files: ids.map((id) => ({ id, path: id, cwd: "/project" })),
           activeFileId: ids[ids.length - 1],
           dirtyFileIds: new Set<string>(),
@@ -282,7 +242,7 @@ function addThird(kind: "workspace" | "file") {
   act(() => add());
 }
 
-describe.each(["workspace", "file"] as const)("%s tab open motion", (kind) => {
+describe.each(["file"] as const)("%s tab open motion", (kind) => {
   it("expands a new tab from zero width", () => {
     addThird(kind);
     const incoming = container.querySelector<HTMLElement>("[data-opening-tab]");

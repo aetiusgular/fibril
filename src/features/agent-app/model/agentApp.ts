@@ -1,4 +1,3 @@
-import { loadChatLayout } from "../../chat-shell/model/chatLayout";
 import { capabilityRefusal } from "../../chat-shell/model/shellSettings";
 import { withoutFence } from "../../../integrations/harness/core/noteFence";
 import { isHarnessAvailable } from "../../../integrations/harness/core/availability";
@@ -984,7 +983,7 @@ export async function handleAgentApp(
   host: AgentAppHost,
 ): Promise<unknown> {
   fields(action, input);
-  const refused = loadChatLayout() ? capabilityRefusal(action) : null;
+  const refused = capabilityRefusal(action);
   if (refused) throw new Error(refused);
   if (action.startsWith("artifacts."))
     return handleArtifacts(source, requestId, action, input, host);

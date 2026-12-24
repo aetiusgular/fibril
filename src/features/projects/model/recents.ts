@@ -15,7 +15,7 @@ export type RecentProject = {
   openedAt: number;
 };
 
-export type ArchivedProject = {
+type ArchivedProject = {
   path: string;
   archivedAt: number;
 };
@@ -91,7 +91,7 @@ function replacePath(paths: string[], from: string, to: string): string[] {
   return out;
 }
 
-/** Replace a renamed project's path everywhere the project rail stores it. */
+/** Replace a renamed project's path everywhere the sidebar stores it. */
 export function replaceProjectPath(from: string, to: string): RecentProject[] {
   const previous = normalize(from);
   const nextPath = normalize(to);
@@ -198,12 +198,6 @@ export function loadArchivedProjects(): ArchivedProject[] {
   } catch {
     return [];
   }
-}
-
-export function subscribeArchivedProjects(onChange: () => void): () => void {
-  if (typeof window === "undefined") return () => {};
-  window.addEventListener(ARCHIVED_CHANGED, onChange);
-  return () => window.removeEventListener(ARCHIVED_CHANGED, onChange);
 }
 
 function saveArchived(next: ArchivedProject[]) {

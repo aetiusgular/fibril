@@ -41,8 +41,7 @@ import { InboxProviderMark } from "./InboxProviderMark";
 import { ProjectLogoIcon } from "../../projects/ui/ProjectLogoIcon";
 import { ProjectMascot } from "../../projects/ui/ProjectMascot";
 import { Popover } from "../../../shared/ui/Popover";
-import { IconButton, OverlayNav } from "../../../app/shell/TitleBar";
-import { WindowControls } from "../../../app/shell/WindowControls";
+import { IconButton } from "../../../app/shell/TabParts";
 import { useDragResize } from "../../../shared/hooks/useDragResize";
 import { useLockOverscroll } from "../../../shared/hooks/useLockOverscroll";
 import { useTabGroupLogos } from "../../projects/hooks/useTabGroupLogos";
@@ -103,7 +102,6 @@ import {
 import { copyText } from "../../../platform/tauri/clipboard";
 import { projectKey, projectName } from "../../../shared/lib/paths";
 import { inProjectScope } from "../../projects/model/projectScope";
-import { IS_MAC } from "../../../platform/tauri/platform";
 import { playCue } from "../../settings/model/sounds";
 import {
   sameProjectPath,
@@ -377,7 +375,6 @@ type CiRepairProps = {
 };
 
 type Props = {
-  tabbed?: boolean;
   active?: boolean;
   onAsk: (item: InboxItem) => Promise<string>;
   onAskRestart: (item: InboxItem) => Promise<string>;
@@ -386,8 +383,6 @@ type Props = {
   /** Shows only this project's items, plus ones not tied to any project. */
   scopeProject?: string;
   recents: RecentProject[];
-  besideRail?: boolean;
-  compactRail?: boolean;
   onClose?: () => void;
   onToggleSidebar?: () => void;
   onStart?: (item: InboxItem, body?: string) => void | Promise<void>;
@@ -402,7 +397,6 @@ type Props = {
 };
 
 export function InboxView({
-  tabbed = false,
   active = true,
   onAsk,
   onAskRestart,
@@ -410,10 +404,7 @@ export function InboxView({
   cwd,
   scopeProject,
   recents,
-  besideRail = false,
-  compactRail = false,
   onClose,
-  onToggleSidebar,
   onStart,
   repairSessions,
   onRepairChecks,
@@ -1179,27 +1170,6 @@ export function InboxView({
       data-app-inbox
       className="flex min-h-0 min-w-0 flex-1 flex-col text-content"
     >
-      {!tabbed ? (
-        <div
-          data-app-view-header
-          className="flex h-10 shrink-0 select-none items-center border-b border-stroke"
-          data-tauri-drag-region="deep"
-        >
-          {IS_MAC && compactRail ? <div className="w-4 shrink-0" /> : null}
-          {IS_MAC && !besideRail ? <div className="w-[78px] shrink-0" /> : null}
-          {besideRail ? null : (
-            <OverlayNav onBack={onClose} onToggleSidebar={onToggleSidebar} />
-          )}
-          <div className="flex min-w-0 flex-1 items-center gap-2 px-3 text-[13px]">
-            <Inbox
-              className="size-3.5 shrink-0 text-content/45"
-              strokeWidth={1.75}
-            />
-            <span className="min-w-0 truncate text-content">Inbox</span>
-          </div>
-          {IS_MAC ? null : <WindowControls />}
-        </div>
-      ) : null}
 
       <div className="flex min-h-0 min-w-0 flex-1">
         {list}

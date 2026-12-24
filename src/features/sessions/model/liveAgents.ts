@@ -8,7 +8,7 @@ import {
   type Session,
 } from "./session";
 
-export type LiveAgent = {
+type LiveAgent = {
   id: string;
   cwd: string;
   title: string;
@@ -44,17 +44,6 @@ export function liveAgentsFromSessions(
       toLiveAgent(session, unseenFinishedIds.has(session.id)),
     )
     .sort(compareLiveAgents);
-}
-
-export function formatLiveElapsed(startedAt: number, now: number): string {
-  const seconds = Math.max(1, Math.round((now - startedAt) / 1000));
-  if (seconds < 60) return `${seconds}s`;
-  const minutes = Math.floor(seconds / 60);
-  const rest = seconds % 60;
-  if (minutes < 60) return rest ? `${minutes}m ${rest}s` : `${minutes}m`;
-  const hours = Math.floor(minutes / 60);
-  const minRest = minutes % 60;
-  return minRest ? `${hours}h ${minRest}m` : `${hours}h`;
 }
 
 function toLiveAgent(session: Session, unseenFinished: boolean): LiveAgent {

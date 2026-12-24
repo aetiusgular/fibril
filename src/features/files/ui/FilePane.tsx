@@ -43,7 +43,6 @@ import { CommandView } from "../../terminal/ui/CommandView";
 import { terminalWho } from "../../terminal/model/terminalWho";
 import { ArtifactPane } from "../../chat-shell/ui/ArtifactPane";
 import { isArtifactPath } from "../../chat-shell/model/artifacts";
-import { useChatLayout } from "../../chat-shell/model/chatLayout";
 import { BinaryFileView } from "./BinaryFileView";
 import { PdfFileView } from "./PdfFileView";
 import { ReleaseNotesSurface } from "../../../app/ui/ReleaseNotesSurface";
@@ -76,7 +75,7 @@ type Props = {
   focused: boolean;
   /** The containing workspace tab can stay mounted while hidden. */
   visible?: boolean;
-  /** The title bar already names a standalone file, so avoid repeating it. */
+  /** The tab strip already names a standalone file, so avoid repeating it. */
   showTabs?: boolean;
   /** Shows the tabs but holds off mounting the files, as a pane slides in. */
   deferBody?: boolean;
@@ -127,10 +126,9 @@ function FilePaneComponent({
   onPaneDragStart,
   onTerminalMetaChange,
 }: Props) {
-  const chatLayout = useChatLayout();
   const shell = useShell();
   // One terminal needs no strip of its own: its header names it.
-  const alone = chatLayout && showTabs && pane.files.length === 1 && isTerminalTab(pane.files[0]) ? pane.files[0] : null;
+  const alone = showTabs && pane.files.length === 1 && isTerminalTab(pane.files[0]) ? pane.files[0] : null;
   const diffViewer = useSyncExternalStore(
     subscribeDiffViewer,
     loadDiffViewer,
@@ -267,7 +265,7 @@ function FilePaneComponent({
                     onTerminalMetaChange?.(file.id, patch)
                   }
                 />
-              ) : chatLayout && !file.review && isArtifactPath(file.path) ? (
+              ) : !file.review && isArtifactPath(file.path) ? (
                 <ArtifactPane
                   path={file.path}
                   cwd={file.cwd}

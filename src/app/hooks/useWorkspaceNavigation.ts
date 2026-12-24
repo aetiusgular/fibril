@@ -168,7 +168,7 @@ export function useWorkspaceNavigation(options: Options) {
             if (!isCurrent()) continue;
             tabId = tab.id;
           } else if (next.kind === "project") {
-            // Returning through the project rail keeps its landing
+            // Returning through the sidebar keeps its landing
             // conversation when the remembered workspace has no open tab.
             // Its checkout stays attached to that conversation.
             tabId = tab.id;

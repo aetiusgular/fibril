@@ -31,7 +31,6 @@ import {
   Terminal,
   Trash2,
   X,
-  Zap,
 } from "../../../shared/ui/icons";
 import { InboxProviderMark } from "../../inbox/ui/InboxProviderMark";
 import { ModelControlPills, ModelPicker } from "../../sessions/ui/ModelPicker";
@@ -41,8 +40,6 @@ import { ProjectMascot } from "../../projects/ui/ProjectMascot";
 import { SearchableProjectPicker } from "../../projects/ui/SearchableProjectPicker";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
 import { SkillPromptField } from "../../skills/ui/SkillPromptField";
-import { OverlayNav } from "../../../app/shell/TitleBar";
-import { WindowControls } from "../../../app/shell/WindowControls";
 import { useLockOverscroll } from "../../../shared/hooks/useLockOverscroll";
 import { useTabGroupLogos } from "../../projects/hooks/useTabGroupLogos";
 import {
@@ -132,9 +129,6 @@ import {
 } from "../../workspace/model/tabGroups";
 
 type Props = {
-  tabbed?: boolean;
-  besideRail?: boolean;
-  compactRail?: boolean;
   cwd?: string;
   /** Lists only automations that run in this project, plus project-less ones. */
   scopeProject?: string;
@@ -158,14 +152,9 @@ let rememberedAutomationId: string | null = null;
 export const showAutomationNext = (id: string) => { rememberedAutomationId = id; };
 
 export function AutomationsView({
-  tabbed = false,
-  besideRail = false,
-  compactRail = false,
   cwd,
   scopeProject,
   recents,
-  onClose,
-  onToggleSidebar,
   onLaunch,
   onOpenSession,
 }: Props) {
@@ -176,27 +165,6 @@ export function AutomationsView({
       data-app-automations
       className="flex min-h-0 min-w-0 flex-1 flex-col text-content"
     >
-      {!tabbed ? (
-        <div
-          data-app-view-header
-          className="flex h-10 shrink-0 select-none items-center border-b border-stroke"
-          data-tauri-drag-region="deep"
-        >
-          {IS_MAC && compactRail ? <div className="w-4 shrink-0" /> : null}
-          {IS_MAC && !besideRail ? <div className="w-[78px] shrink-0" /> : null}
-          {besideRail ? null : (
-            <OverlayNav onBack={onClose} onToggleSidebar={onToggleSidebar} />
-          )}
-          <div className="flex min-w-0 flex-1 items-center gap-2 px-3 text-[13px]">
-            <Zap
-              className="size-3.5 shrink-0 text-content/45"
-              strokeWidth={1.75}
-            />
-            <span className="min-w-0 truncate text-content">Automations</span>
-          </div>
-          {IS_MAC ? null : <WindowControls />}
-        </div>
-      ) : null}
       <AutomationsContent
         cwd={cwd}
         scopeProject={scopeProject}
@@ -496,7 +464,6 @@ function AutomationsContent({
           )}
         </div>
       </aside>
-
       <main className="flex min-h-0 min-w-0 flex-1 flex-col">
         <AutomationProposals
           projects={proposalProjects}
@@ -1243,7 +1210,6 @@ function AutomationEditor({
           )}
         </div>
       </div>
-
       <div
         ref={lockOverscroll}
         id={historyAvailable ? tabPanelId : undefined}
@@ -1438,7 +1404,6 @@ function AutomationEditor({
                 </Popover>
               ) : null}
             </section>
-
             <section>
               <SectionTitle>Instructions</SectionTitle>
               <div className="relative mt-3 rounded-md border border-content/10 bg-content/3 backdrop-blur-sm has-focus:border-content/20">
@@ -1491,7 +1456,6 @@ function AutomationEditor({
                 Skills, @file references, and built-in commands work here.
               </p>
             </section>
-
             <section>
               <SectionTitle>Session</SectionTitle>
               <div className="mt-3 divide-y divide-content/7 rounded-md border border-content/10">
@@ -1547,7 +1511,6 @@ function AutomationEditor({
                 </SettingsRow>
               </div>
             </section>
-
             <details className="rounded-md border border-content/10">
               <summary className="flex min-h-14 cursor-default list-none items-center justify-between gap-3 px-4 active:opacity-75">
                 <span>

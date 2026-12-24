@@ -62,7 +62,7 @@ type UsageWindowEntry = {
   window: RateLimitWindow;
 };
 
-/** `inset` is the footer on the inset layout's outer glass: pill-shaped chips. */
+/** `inset` is the footer on the window's outer glass: pill-shaped chips. */
 export type UsageChipVariant = "footer" | "inset" | "composer";
 
 export const USAGE_CHIP_CLASSES: Record<UsageChipVariant, string> = {

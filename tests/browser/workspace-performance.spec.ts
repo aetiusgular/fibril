@@ -11,14 +11,6 @@ type WorkspaceFixture = Window & {
   readerAnchorTop: (anchor: ReaderAnchor) => number;
 };
 
-// Keep the layout invitation from covering workspace controls during measurements.
-// Invitation behavior is covered separately by layout-opt-in.spec.ts.
-test.beforeEach(async ({ page }) => {
-  await page.addInitScript(() => {
-    localStorage.setItem("fibril.newLayoutPromptDismissed", "1");
-  });
-});
-
 test("switches six large sessions through the workspace shortcut", async ({
   page,
 }, testInfo) => {
@@ -188,7 +180,7 @@ test("switches six large sessions through the workspace shortcut", async ({
   expect(errors).toEqual([]);
 });
 
-test("preserves following and a reader's position through real file-pane resizing", async ({
+test("preserves following and a reader's position through real pane resizing", async ({
   page,
 }, testInfo) => {
   test.setTimeout(90_000);
@@ -197,18 +189,15 @@ test("preserves following and a reader's position through real file-pane resizin
   page.on("console", (message) => {
     if (message.type() === "error") errors.push(message.text());
   });
-  await page.addInitScript(() => {
-    // This test is about the older layout; the chat layout is the default now.
-    localStorage.setItem("fibril.chatLayout", "0");
-  });
   await page.goto("/tests/browser/workspace-performance.html");
   const pane = page.locator('[data-session-drop="workspace-session-0"]');
   await expect(pane).toBeVisible({ timeout: 60_000 });
-  await page.keyboard.press("Meta+t");
+  await page.locator("[data-chat-sidebar]").getByRole("button", { name: /^New chat/ }).first().click();
   await page.waitForFunction(() =>
     (window as WorkspaceFixture).workspaceHasStore?.(),
   );
   await page.keyboard.press("Meta+w");
+  await page.keyboard.press("Meta+1");
   await expect(pane).toBeVisible({ timeout: 60_000 });
   await page.evaluate(() =>
     (window as WorkspaceFixture).workspaceBeginStreams(),
@@ -238,18 +227,11 @@ test("preserves following and a reader's position through real file-pane resizin
         }),
     );
   await expect.poll(distance).toBeLessThanOrEqual(2);
-  await page.keyboard.press("Meta+p");
-  await page
-    .getByRole("textbox", { name: "Go to File", exact: true })
-    .fill("sample.ts");
-  await page.getByRole("option", { name: /sample.ts/ }).click();
-  await expect(page.locator(".cm-editor")).toBeVisible({ timeout: 30_000 });
+  // A second pane beside it, with a new chat.
+  await page.keyboard.press("Meta+d");
+  await expect(page.locator("[data-pane-strip]")).toHaveCount(2);
   await expect.poll(distance).toBeLessThanOrEqual(2);
-  const divider = page
-    .locator(
-      '[data-workspace-tab][aria-hidden="false"] [role="separator"][aria-valuenow]',
-    )
-    .first();
+  const divider = page.locator('[data-deck] [role="separator"]').first();
   const resize = async (delta: number) => {
     const box = (await divider.boundingBox())!;
     await page.mouse.move(box.x, box.y + box.height / 2);
@@ -282,6 +264,7 @@ test("preserves following and a reader's position through real file-pane resizin
     );
   // Background output must not move a reader when the cached transcript's
   // DOM is detached and reattached through the real workspace shortcuts.
+  { const b = (await scroller.boundingBox())!; await page.mouse.click(b.x + 4, b.y + 4); }
   await page.keyboard.press("Meta+2");
   await expect(pane.locator(".agent-transcript")).toHaveCount(0);
   await page.waitForTimeout(400);
@@ -290,15 +273,11 @@ test("preserves following and a reader's position through real file-pane resizin
   await expect.poll(readerShift).toBeLessThanOrEqual(3);
   await resize(-140);
   await expect.poll(readerShift).toBeLessThanOrEqual(3);
-  await page
-    .locator('[data-workspace-tab][aria-hidden="false"]')
-    .getByRole("button", { name: "Close sample.ts", exact: true })
-    .click();
-  await expect(page.locator(".cm-editor")).toHaveCount(0);
+  await page.locator("[data-pane-strip]").last().getByRole("button", { name: /^Close / }).first().click();
+  await expect(page.locator("[data-pane-strip]")).toHaveCount(1);
   await expect.poll(readerShift).toBeLessThanOrEqual(3);
-  await page.getByRole("tab", { name: /^Changes/ }).click();
-  await page.getByTitle("sample.ts", { exact: true }).click();
-  await expect(page.locator("[data-diff-file]")).toBeVisible();
+  await page.getByRole("button", { name: "Show side panel" }).first().click();
+  await expect(page.locator("[data-side-panel]")).toBeVisible();
   await expect.poll(readerShift).toBeLessThanOrEqual(3);
   await page.evaluate(() =>
     (window as WorkspaceFixture).workspaceFinishStreams(),

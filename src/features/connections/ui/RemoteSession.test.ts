@@ -437,7 +437,7 @@ async function chooseEffort(label: string) {
 it("uses the normal composer with the host branch in its top row", async () => {
   await render();
   expect(container.querySelector("textarea")).not.toBeNull();
-  // The machine is named in the project rail, not the composer.
+  // The machine is named in the sidebar, not the composer.
   expect(container.textContent).not.toContain("Home server");
   expect(byLabel("Branch main")).not.toBeNull();
   expect(

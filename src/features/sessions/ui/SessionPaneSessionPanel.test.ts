@@ -194,7 +194,7 @@ it("keeps the button off the chat: in the title bar, or a split pane's header", 
   expect(showButton()?.parentElement).toBe(slot());
   expect(pane()?.contains(showButton())).toBe(false);
 
-  // A pane in a split has a header of its own, and the title bar is shared.
+  // A pane in a split has a header of its own, and the tab strip is shared.
   render({ ...props(), inSplit: true });
   expect(slot()?.childElementCount).toBe(0);
   expect(showButton()?.getAttribute("data-session-panel-toggle")).toBe(

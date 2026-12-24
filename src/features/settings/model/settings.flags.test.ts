@@ -39,32 +39,11 @@ afterEach(() => {
 
 describe.each([
   [
-    "fibril.tabAnimationsEnabled",
-    settings.loadTabAnimationsEnabled,
-    settings.saveTabAnimationsEnabled,
-    false,
-    undefined,
-  ],
-  [
-    "fibril.composerRunner",
-    settings.loadComposerRunner,
-    settings.saveComposerRunner,
-    true,
-    "fibril:composer-runner-change",
-  ],
-  [
     "fibril.notesEnabled",
     settings.loadNotesEnabled,
     settings.saveNotesEnabled,
     true,
     "fibril:notes-enabled-change",
-  ],
-  [
-    "fibril.liveAgentsEnabled",
-    settings.loadLiveAgentsEnabled,
-    settings.saveLiveAgentsEnabled,
-    true,
-    "fibril:live-agents-enabled-change",
   ],
   [
     "fibril.monosEnabled",
@@ -81,13 +60,6 @@ describe.each([
     undefined,
   ],
   [
-    "fibril.gridArcadeEnabled",
-    settings.loadGridArcadeEnabled,
-    settings.saveGridArcadeEnabled,
-    true,
-    "fibril:grid-arcade-enabled-change",
-  ],
-  [
     "fibril.claudeHooks",
     settings.loadClaudeHooks,
     settings.saveClaudeHooks,
@@ -99,13 +71,6 @@ describe.each([
     appearance.loadBodyGlass,
     appearance.saveBodyGlass,
     appearance.BODY_GLASS_DEFAULT,
-    undefined,
-  ],
-  [
-    "fibril.projectRailOpen",
-    appearance.loadProjectRailOpen,
-    appearance.saveProjectRailOpen,
-    true,
     undefined,
   ],
   [
@@ -201,4 +166,15 @@ it("disables close-to-tray outside Windows without consulting storage", () => {
 
   expect(settings.loadCloseToTray()).toBe(false);
   expect(read).not.toHaveBeenCalled();
+});
+
+// No switch any more, but a choice made in an earlier build still counts.
+it.each([
+  ["fibril.tabAnimationsEnabled", settings.loadTabAnimationsEnabled, false],
+  ["fibril.liveAgentsEnabled", settings.loadLiveAgentsEnabled, true],
+  ["fibril.gridArcadeEnabled", settings.loadGridArcadeEnabled, true],
+] as const)("%s keeps an earlier choice", (key, load, fallback) => {
+  expect(load()).toBe(fallback);
+  localStorage.setItem(key, fallback ? "0" : "1");
+  expect(load()).toBe(!fallback);
 });

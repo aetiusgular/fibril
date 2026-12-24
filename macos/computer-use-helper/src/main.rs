@@ -131,12 +131,14 @@ fn run(args: Args) -> i32 {
     }
     // Each start's manifest goes in a fresh folder inside this private one,
     // which Fibril made 0700 with a random name.
-    let runtimes = runtime::Runtimes::new(
+    let mut runtimes = runtime::Runtimes::new(
         driver.clone(),
         args.data.clone(),
         socket_dir.clone(),
         home.clone(),
     );
+    // Cua draws its cursor over the app it works in (`driver.rs`).
+    runtimes.cursor = cfg!(target_os = "macos");
     let shared = Arc::new(server::Shared::new(
         runtimes,
         Box::new(system::SystemMouse),

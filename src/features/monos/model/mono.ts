@@ -210,7 +210,7 @@ export function isMonoSession(sessionId: string): boolean {
  * The mascot and color the next Mono gets: ones the others are not using yet,
  * where any are left.
  */
-export function nextMonoLook(
+function nextMonoLook(
   roster: readonly Pick<Mono, "mascot" | "color">[] = listMonos(),
 ): { mascot: string; color: string } {
   const mascots = new Set(roster.map((mono) => mono.mascot));

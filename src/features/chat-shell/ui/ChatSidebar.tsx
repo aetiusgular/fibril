@@ -42,6 +42,8 @@ function loadGroupBy(): ChatGroupBy {
 }
 
 export type ChatSidebarProps = {
+  /** Told which chats are listed, in the order they are seen, to step through them. */
+  onOrder?: (ids: readonly string[]) => void;
   page: ShellPage;
   chats: readonly SessionSummary[];
   stateOf: (id: string) => ChatState;
@@ -150,6 +152,8 @@ function ChatSidebarView(props: ChatSidebarProps) {
       }),
     [chats, by, now, stateOf, projectOf],
   );
+  const { onOrder } = props;
+  useEffect(() => onOrder?.(groups.flatMap((group) => group.rows.map((entry) => entry.id))), [groups, onOrder]);
   let budget = shown;
   const visible = groups.flatMap((group) => {
     const rows = group.rows.slice(0, Math.max(budget, 0));

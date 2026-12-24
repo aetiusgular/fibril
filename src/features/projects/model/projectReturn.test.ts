@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { newFileTab, newTab, placePane, type WorkspaceTab } from "../../workspace/model/layout";
+import { newFileTab, newTab, splitPane, type WorkspaceTab } from "../../workspace/model/layout";
 import { newSession, type Session } from "../../sessions/model/session";
 import { planProjectReturn, reconcileProjectReturn } from "./projectReturn";
 import {
@@ -8,7 +8,6 @@ import {
   tabVisitBack,
 } from "../../workspace/model/tabVisitHistory";
 import { removeSessionFromWorkspace } from "../../sessions/model/sessionWorkspaceLifecycle";
-import { applyPlaceSessionOnPane } from "../../workspace/model/workspaceTabGroups";
 
 function chat(id: string, cwd: string): Session {
   return {
@@ -155,18 +154,12 @@ describe("project return memory", () => {
 
   it("returns to the focused session after actual pane placement", () => {
     const state = workspace();
-    const placed = applyPlaceSessionOnPane({
-      tabs: state.tabs,
+    const placed = {
       sessions: state.sessions,
-      sessionId: "a2",
-      targetId: "a1",
-      edge: "right",
-      replaceTarget: false,
-      scope: "workspace",
-      createReplacement: (seed) => chat("replacement", seed?.cwd ?? "/alpha"),
-    });
-    expect(placed).not.toBeNull();
-    if (!placed) throw new Error("Expected placed workspace");
+      tabs: state.tabs
+        .filter((tab) => tab.focusedId !== "a2")
+        .map((tab) => (tab.focusedId === "a1" ? { ...tab, layout: splitPane(tab.layout, "a1", "right", "a2"), focusedId: "a2" } : tab)),
+    };
     const memory = reconcileProjectReturn({
       ...placed,
       memory: new Map([["/alpha", "a2"]]),
@@ -301,7 +294,7 @@ describe("project selection", () => {
     const first = state.tabs[0];
     state.tabs[0] = {
       ...first,
-      layout: placePane(first.layout, "b2", "a1", "right"),
+      layout: splitPane(first.layout, "a1", "right", "b2"),
       focusedId: "b2",
     };
     state.tabs = state.tabs.filter((tab) => tab.id !== "tab-b2");

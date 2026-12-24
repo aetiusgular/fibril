@@ -1,31 +1,11 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it } from "vitest";
 import { pathKey } from "../../../shared/lib/paths";
-import {
-  createProjectGroup,
-  loadProjectGroupAssignments,
-  loadProjectGroups,
-  nextProjectGroupName,
-  reorderProjectGroups,
-  saveProjectGroupAssignments,
-  saveProjectGroups,
-  setProjectGroupAssignment,
-} from "./projectGroups";
+import { createProjectGroup, loadProjectGroupAssignments, loadProjectGroups, nextProjectGroupName, saveProjectGroupAssignments, saveProjectGroups, setProjectGroupAssignment } from "./projectGroups";
 
 beforeEach(() => localStorage.clear());
 
 describe("project groups", () => {
-  it("reorders groups and keeps ones missing from the new order", () => {
-    saveProjectGroups(
-      ["a", "b", "c"].map((id) => ({ id, name: id, collapsed: false })),
-    );
-    reorderProjectGroups(["c", "a"]);
-    expect(loadProjectGroups().map((group) => group.id)).toEqual([
-      "c",
-      "a",
-      "b",
-    ]);
-  });
 
   it("persists ordered appearance and collapsed state", () => {
     expect(

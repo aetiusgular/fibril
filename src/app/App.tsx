@@ -105,18 +105,15 @@ import {
 import { useStableValue } from "../shared/hooks/useStableValue";
 import { useDragResize } from "../shared/hooks/useDragResize";
 import { beginLayoutTransition } from "../shared/lib/layoutTransition";
-import { noteProjectStep, Sidebar } from "./shell/Sidebar";
+import { ProjectTools } from "./shell/ProjectTools";
 import { ApprovalToasts } from "../features/sessions/ui/ApprovalToasts";
 import { ResourcePressureNotice } from "../features/notifications/ui/ResourcePressureNotice";
 import { HarnessUpdateNotice } from "../features/providers/ui/HarnessUpdateNotice";
-import { NewLayoutNotice } from "./shell/NewLayoutNotice";
 import { WhatsNewDialog } from "./shell/WhatsNewDialog";
-import { ProviderSignInDialog } from "../features/sessions/ui/ProviderSignInDialog";
 import {
   MonoViewActions,
-  TitleBar,
   type Tab as TitleTab,
-} from "./shell/TitleBar";
+} from "./shell/TabParts";
 import {
   APP_VIEW_LABELS,
   appViewForTab,
@@ -159,7 +156,6 @@ import {
   useWorktreeFocus,
   worktreeFocus,
 } from "../features/source-control/model/worktreeFocus";
-import { useProjectDiffStats } from "../features/source-control/hooks/useProjectDiffStats";
 import {
   assertWorktreeFilesClosed,
   createOrchestrationWorktree,
@@ -179,35 +175,23 @@ import {
   worktreeSessionIds,
   type Worktree,
 } from "../features/source-control/model/worktrees";
-import { UsageFooter } from "./shell/UsageFooter";
 import { useProjectBranches } from "../features/source-control/hooks/useProjectBranches";
 import { useInboxActivity } from "../features/inbox/hooks/useInboxUnseen";
 import {
   applyInsetLayout,
-  INSET_LAYOUT_DEFAULT,
-  loadInsetLayout,
-  loadProjectRailOpen,
   loadRightPanelOpen,
   loadRightPanelTab,
   loadRightPanelWidth,
   loadSessionSidebarOpen,
-  RIGHT_PANEL_WIDTH_DEFAULT,
   RIGHT_PANEL_WIDTH_MAX,
   RIGHT_PANEL_WIDTH_MIN,
   saveRightPanelOpen,
   saveRightPanelTab,
   saveRightPanelWidth,
-  subscribeInsetLayout,
   type RightPanelTab,
-  saveProjectRailOpen,
   saveSessionSidebarOpen,
-  type SidebarTabId,
 } from "../features/settings/model/appearance";
-import {
-  loadProjectSidebarTab,
-  saveProjectSidebarTab,
-} from "../features/settings/model/projectSidebarTab";
-import { HAS_NATIVE_GLASS, IS_MAC } from "../platform/tauri/platform";
+import { IS_MAC } from "../platform/tauri/platform";
 import {
   applyUiScale,
   loadUiScale,
@@ -283,7 +267,6 @@ import {
   replaceLeafId,
   setSplitRatio,
   siblingLeafId,
-  splitPane,
   splitTerminalPane,
   surfacePanes,
   updateTerminalTab,
@@ -299,7 +282,7 @@ import {
   releaseNotesForVersion,
   releaseNotesTitle,
 } from "./model/releaseNotes";
-import { mergeOrderedSubset, orderByIds } from "../shared/lib/reorder";
+import { orderByIds } from "../shared/lib/reorder";
 import {
   addTerminalToDock,
   applyDockGridStyle,
@@ -320,7 +303,6 @@ import {
   type ProjectTerminalDock as ProjectTerminal,
 } from "../features/projects/model/projectTerminal";
 import {
-  applyGroupedReorder,
   insertTabBesideActive,
   removeTabFromGroup,
   tabGroupProject,
@@ -340,7 +322,6 @@ import {
   confirmCloseTerminals,
 } from "../features/terminal/model/terminalClose";
 import {
-  listRunningTerminals,
   newTerminalCwd,
   terminalTabLabel,
   type TerminalMetaPatch,
@@ -362,7 +343,6 @@ import {
   generateHarnessTitle,
   migrateCodexMonoSession,
   isLiveHarness,
-  latestTurnNeedsHarnessLogin,
   probeHarnessAvailability,
   refreshHarnessCatalogs,
   registerBuiltinHarnesses,
@@ -386,7 +366,6 @@ import {
 } from "../integrations/harness";
 import { answeredByNeverAsk } from "../features/tool-access/model/neverAsk";
 import type { ApprovalOptions } from "../features/tool-access/model/networkApproval";
-import { supportsHarnessLogin } from "../integrations/harness/core/authSupport";
 import {
   appendPreparingHandoff,
   buildDeterministicHandoff,
@@ -491,7 +470,6 @@ import {
   loadRecents,
   loadPinnedProjects,
   toggleProjectPin,
-  isLocalProject,
   isRemoteProjectPath,
   looksLikeProject,
   normalizeProjectPath,
@@ -502,8 +480,6 @@ import {
 } from "../features/projects/model/recents";
 import {
   applyDetachPaneToTab,
-  applyPlaceTabOnPane,
-  applyPlaceSessionOnPane,
   filterTabsForProject,
   findOpenSessionTab,
   planWorkspaceTabClose,
@@ -535,14 +511,13 @@ import {
   loadChatsRoot,
   newChatHome,
 } from "../features/chat-shell/model/chatHome";
-import { loadChatLayout, useChatLayout } from "../features/chat-shell/model/chatLayout";
 import { SessionPanelSlot } from "../features/session-panel";
 import { setProjectTabGroupCollapsed } from "../features/workspace/model/collapsedProjectTabs";
-import { titleTabClosable } from "./shell/TitleBar";
+import { titleTabClosable } from "./shell/TabParts";
 import { useDeck, useLastSeen, useShellProjects } from "../features/chat-shell/hooks";
 import { ShellContext, type ShellContextValue } from "../features/chat-shell/ui/ShellContext";
 import { ChatSidebar, HeadButton, type ShellPage } from "../features/chat-shell/ui/ChatSidebar";
-import { bringDeckTab, deckPanes, focusedPane, tabAfterClose, dropDeckTab, paneOfTab, showAgentPage, showDeckTabBeside, visibleDeckTabs, type DeckEdge } from "../features/chat-shell/model/deck";
+import { bringDeckTab, deckPanes, focusedPane, tabAfterClose, paneOfTab, showAgentPage, showDeckTabBeside, splitDeckTab, visibleDeckTabs, type DeckEdge } from "../features/chat-shell/model/deck";
 import { answerPageQuestion, handlePageCall } from "../features/page-agent/model/pageAgent";
 import { usePageAgents } from "../features/page-agent/usePageAgents";
 import { DeckView } from "../features/chat-shell/ui/DeckView";
@@ -573,12 +548,10 @@ import {
 import { createSessionRemover } from "../features/sessions/model/sessionRemoval";
 import { shouldGenerateSessionTitle } from "../features/sessions/model/sessionTitle";
 import {
-  DEFAULT_PROVIDER_ACCOUNT_ID,
   providerAccountExists,
   sameProviderAccountId,
   selectedProviderAccountId,
   supportsProviderAccounts,
-  type ProviderAccountProvider,
 } from "../features/providers/model/providerAccounts";
 import {
   HARNESSES,
@@ -648,7 +621,6 @@ import {
   replaceInFlightSessions,
   saveWorkspaceSnapshot,
   setSessionArchived,
-  setSessionLinkedWorkItem,
   setSessionPinned,
   shouldPersistSession,
   upsertSession,
@@ -662,7 +634,6 @@ import {
   TranscriptPoolOutlet,
 } from "../features/sessions/ui/TranscriptPool";
 import { syncDockBadge } from "../features/notifications/model/dockBadge";
-import { liveAgentsFromSessions } from "../features/sessions/model/liveAgents";
 import { hiddenApprovalNotices } from "../features/notifications/model/approvalToast";
 import { useSessionReminders } from "../features/notifications/hooks/useSessionReminders";
 import { ReminderNotices } from "../features/sessions/ui/ReminderNotices";
@@ -719,10 +690,8 @@ import {
   monoLook,
   monosSnapshot,
   monoState,
-  removeMono,
   saveOpenMono,
   subscribeMonos,
-  type MonoState,
 } from "../features/monos/model/mono";
 import {
   loadMonoFiles,
@@ -961,8 +930,6 @@ import {
 import {
   loadCloseToTray,
   loadAutosave,
-  loadCollapsedProjectRailMode,
-  loadFileTabMode,
   loadLiveAgentsEnabled,
   loadNotesEnabled,
   loadMonosEnabled,
@@ -978,7 +945,6 @@ import {
   saveAutosave,
   subscribeLiveAgentsEnabled,
   subscribeNotesEnabled,
-  type CollapsedProjectRailMode,
   type SettingsSectionId,
   type FollowUpBehavior,
 } from "../features/settings/model/settings";
@@ -1117,13 +1083,6 @@ const NotesView = lazySurface(
   async () => {
     const module = await import("../features/notes/ui/NotesView");
     return { default: module.NotesView };
-  },
-  { suspense: false },
-);
-const LibraryView = lazySurface(
-  async () => {
-    const module = await import("../features/artifacts/library/LibraryView");
-    return { default: module.LibraryView };
   },
   { suspense: false },
 );
@@ -1297,9 +1256,6 @@ function filesInWorkspaceTabs(tabs: readonly WorkspaceTab[]): FilePaneTab[] {
   ]);
 }
 
-/** Stable empty tab list for the title bar while a Mono is in full view. */
-const NO_TITLE_TABS: [] = [];
-
 function titleTabsEqual(a: TitleTab[], b: TitleTab[]): boolean {
   if (a.length !== b.length) return false;
   return a.every((tab, index) => {
@@ -1371,7 +1327,6 @@ export default function App(props: AppProps) {
 function Workspace({
   windowTransfer = null,
   resumed = null,
-  installedUpdate = null,
   history: bootHistory = [],
   historyCwd: bootHistoryCwd = null,
 }: AppProps) {
@@ -1536,7 +1491,6 @@ function Workspace({
     (id: string) => tabProjectsRef.current.get(id),
     [],
   );
-  const [projectRailOpen, setProjectRailOpen] = useState(loadProjectRailOpen);
   const [sessionSidebarOpen, setSessionSidebarOpen] = useState(
     loadSessionSidebarOpen,
   );
@@ -1574,7 +1528,7 @@ function Workspace({
   const [notesViewOpen, setNotesViewOpen] = useState(false);
   const [automationsViewOpen, setAutomationsViewOpen] = useState(false);
   const [artifactsViewOpen, setArtifactsOpenRaw] = useState(false);
-  /** The chat layout's own pages: the agents board, the schedule, or one project's page. */
+  /** The window's own pages: the agents board, the schedule, or one project's page. */
   const [shellPage, setShellPage] = useState<
     { kind: "agents" | "scheduled" } | { kind: "project"; path: string } | null
   >(null);
@@ -1583,12 +1537,11 @@ function Workspace({
     setArtifactsOpenRaw(open);
     setShellPage(null);
   }, []);
-  const chatLayout = useChatLayout();
-  /** Automations, Artifacts or one of the chat layout's pages covers the workspace. */
+  /** Automations, Artifacts or one of the window's pages covers the workspace. */
   const laterPageOpen =
     automationsViewOpen || artifactsViewOpen || shellPage !== null;
   const [openAppViews, setOpenAppViews] = useState<AppView[]>([]);
-  // Monos open as title tabs in the inset layout, by Mono id.
+  // Monos open as title tabs, by Mono id.
   const [openMonoTabs, setOpenMonoTabs] = useState<string[]>([]);
   const [titleTabOrder, setTitleTabOrder] = useState(() =>
     tabs.map((tab) => tab.id),
@@ -1633,22 +1586,7 @@ function Workspace({
     loadLiveAgentsEnabled,
     () => true,
   );
-  const [collapsedProjectRailMode, setCollapsedProjectRailMode] =
-    useState<CollapsedProjectRailMode>(loadCollapsedProjectRailMode);
-  const insetLayout = useSyncExternalStore(
-    subscribeInsetLayout,
-    loadInsetLayout,
-    () => INSET_LAYOUT_DEFAULT,
-  );
-  const [insetRailHost, setInsetRailHost] = useState<HTMLDivElement | null>(
-    null,
-  );
-  // Where Settings puts its breadcrumb and actions in the inset title bar.
-  const [settingsHeaderHost, setSettingsHeaderHost] =
-    useState<HTMLDivElement | null>(null);
-  const insetLayoutRef = useRef(insetLayout);
-  insetLayoutRef.current = insetLayout;
-  // The inset layout's project tools beside the card.
+  // The window's project tools beside the card.
   const [rightPanelHost, setRightPanelHost] = useState<HTMLDivElement | null>(
     null,
   );
@@ -1679,16 +1617,15 @@ function Workspace({
   const rightPanelResize = useDragResize({
     direction: "left",
     // Five tabs, and on Linux and Windows the window buttons beside them.
-    min: chatLayout ? (IS_MAC ? 300 : 400) : RIGHT_PANEL_WIDTH_MIN,
+    min: IS_MAC ? 300 : 400,
     max: () =>
       Math.min(RIGHT_PANEL_WIDTH_MAX, Math.floor(window.innerWidth * 0.5)),
-    defaultWidth: chatLayout ? (IS_MAC ? 316 : 400) : RIGHT_PANEL_WIDTH_DEFAULT,
+    defaultWidth: IS_MAC ? 316 : 400,
     initial: loadRightPanelWidth(),
     onCommit: saveRightPanelWidth,
   });
   const rightPanelRef = useRef<HTMLDivElement | null>(null);
-  // The chat layout's panel has five tabs; three of them are the older
-  // panel's own, which it still draws.
+  // Of the panel's five tabs, three are drawn by ProjectTools.
   const [panelTab, setPanelTabState] = useState<PanelTab>(loadPanelTab);
   const showPanelTab = useCallback(
     (tab: PanelTab) => {
@@ -1714,24 +1651,8 @@ function Workspace({
   const endRightPanelTransition = useRef<(() => void) | null>(null);
   const rightPanelWasOpen = useRef(rightPanelOpen);
   useLayoutEffect(() => {
-    applyInsetLayout(insetLayout);
-  }, [insetLayout]);
-  // The title bar's navigation spans the open rail, so its tabs line up with
-  // the card. Written straight to the shell to follow a rail drag per frame.
-  useLayoutEffect(() => {
-    const host = insetRailHost;
-    const shell = host?.closest<HTMLElement>(".inset-shell");
-    if (!host || !shell) return;
-    const sync = () =>
-      shell.style.setProperty("--inset-rail-width", `${host.offsetWidth}px`);
-    sync();
-    const observer = new ResizeObserver(sync);
-    observer.observe(host);
-    return () => {
-      observer.disconnect();
-      shell.style.removeProperty("--inset-rail-width");
-    };
-  }, [insetRailHost]);
+    applyInsetLayout(true);
+  }, []);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const settingsReturnViewRef = useRef({
     search: false,
@@ -1740,7 +1661,6 @@ function Workspace({
     automations: false,
     artifacts: false,
   });
-  const [updateNotice, setUpdateNotice] = useState(installedUpdate);
   const [whatsNewVersion, setWhatsNewVersion] = useState<string | null>(null);
   const monosEnabled = useSyncExternalStore(
     subscribeMonosEnabled,
@@ -1751,15 +1671,14 @@ function Workspace({
   // A deleted Mono, or Monos turned off, drop their tabs.
   const shownMonoTabs = useMemo(
     () =>
-      insetLayout && monosEnabled
+      monosEnabled
         ? openMonoTabs.filter((monoId) => findMono(monoId))
         : [],
     // The roster is read through its snapshot.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [insetLayout, monosEnabled, openMonoTabs, monosSnap],
+    [monosEnabled, openMonoTabs, monosSnap],
   );
   useLayoutEffect(() => {
-    if (!insetLayout) return;
     setTitleTabOrder((order) =>
       reconcileTitleTabOrder(order, [
         ...tabs.map((tab) => tab.id),
@@ -1767,30 +1686,11 @@ function Workspace({
         ...shownMonoTabs.map(monoTabId),
       ]),
     );
-  }, [insetLayout, tabs, openAppViews, shownMonoTabs]);
+  }, [tabs, openAppViews, shownMonoTabs]);
   /** A Mono hides the terminal, so reaching for one leaves it. */
   const leaveCoveringMono = useCallback(() => {
     if (monoViewIdRef.current) closeMonoView();
   }, [closeMonoView]);
-  const [providerSignInRequest, setProviderSignInRequest] = useState<{
-    key: string;
-    sessionId: string;
-    harness: HarnessId;
-  } | null>(null);
-  const seenProviderSignInRequestsRef = useRef<Set<string> | null>(null);
-  const seenProviderSignInRequests =
-    seenProviderSignInRequestsRef.current ??
-    (seenProviderSignInRequestsRef.current = new Set(
-      sessions.flatMap((session) => {
-        if (
-          !supportsHarnessLogin(session.harness) ||
-          !latestTurnNeedsHarnessLogin(session.blocks)
-        ) {
-          return [];
-        }
-        return [providerSignInRequestKey(session)];
-      }),
-    ));
   const [settingsSection, setSettingsSection] =
     useState<SettingsSectionId>(loadSettingsSection);
   const [settingsAnchor, setSettingsAnchor] = useState<SettingsAnchor | null>(
@@ -1849,7 +1749,7 @@ function Workspace({
   const loadedProjectsRef = useRef(loadedProjects);
   loadedProjectsRef.current = loadedProjects;
   /** Project whose listing failed, so the error cannot leak to another one. */
-  const [historyErrorCwd, setHistoryErrorCwd] = useState<string | null>(null);
+  const [, setHistoryErrorCwd] = useState<string | null>(null);
 
   const linkedSessionUpdatesRef = useRef<
     ReadonlyMap<string, LinkedSessionUpdate>
@@ -2355,7 +2255,7 @@ function Workspace({
     ? sessions.find((session) => session.id === monoViewId)
     : undefined;
   const monoCovers = !!monoViewId;
-  // The open Mono's title tab, in the inset layout.
+  // The open Mono's title tab,.
   const monoViewTabId = useMemo(() => {
     const monoId = monoViewId ? monoForSession(monoViewId)?.id : undefined;
     return monoId ? monoTabId(monoId) : undefined;
@@ -2433,48 +2333,11 @@ function Workspace({
     activeFile?.projectCwd ?? activeFile?.cwd ?? active?.cwd ?? projectCwd;
   const sidebarCwdRef = useRef(sidebarCwd);
   sidebarCwdRef.current = sidebarCwd;
-  // Each inset space is one project, so its Inbox, Notes and Automations (and
-  // the Inbox dot) show that project's items; the classic layout shows all.
+  // Inbox, Notes and Automations (and the Inbox dot) show one project's items.
   const appViewScope =
-    insetLayout && looksLikeProject(sidebarCwd) ? sidebarCwd : undefined;
-  const [sidebarTabSelection, setSidebarTabSelection] = useState<{
-    project: string;
-    tab: SidebarTabId;
-  }>(() => ({
-    project: pathKey(sidebarCwd),
-    tab: loadProjectSidebarTab(sidebarCwd),
-  }));
-  const sidebarTab =
-    sidebarTabSelection.project === pathKey(sidebarCwd)
-      ? sidebarTabSelection.tab
-      : loadProjectSidebarTab(sidebarCwd);
-  const setSidebarTab = useCallback(
-    (tab: SidebarTabId, project?: string) => {
-      // Inset: Explorer and Changes open in the right panel; the sidebar stays
-      // on the sessions.
-      if (insetLayoutRef.current && (tab === "files" || tab === "changes")) {
-        showRightPanel(tab);
-        return;
-      }
-      const cwd = project ?? sidebarCwdRef.current;
-      saveProjectSidebarTab(cwd, tab);
-      setSidebarTabSelection({
-        project: pathKey(cwd),
-        tab: tab === "inbox" ? "sessions" : tab,
-      });
-    },
-    [showRightPanel],
-  );
-  const sidebarCwdKey =
-    sidebarCwd && sidebarCwd !== "~" ? normalizeProjectPath(sidebarCwd) : null;
-  const historyFailed =
-    sidebarCwdKey != null && historyErrorCwd === sidebarCwdKey;
+    looksLikeProject(sidebarCwd) ? sidebarCwd : undefined;
   // True from the very first frame that shows a project we have never listed,
   // so the sidebar can stay blank instead of flashing "No sessions yet".
-  const historyPending =
-    sidebarCwdKey != null &&
-    !loadedProjects.has(sidebarCwdKey) &&
-    !historyFailed;
   const gitCwd =
     activeFile?.cwd ?? (active ? sessionWorkCwd(active) : sidebarCwd);
   const terminalCwd = newTerminalCwd({
@@ -2551,10 +2414,10 @@ function Workspace({
     void refreshHarnessCatalogs([activeHarness]);
   }, [activeHarness]);
 
-  // The footer's usage follows what is in view: under the inset layout a
+  // The footer's usage follows what is in view: under the window a
   // Mono's tab keeps the footer, which then reads the Mono's model.
   const usageSource =
-    insetLayout && monoViewSession ? monoViewSession : active;
+    monoViewSession ? monoViewSession : active;
   const usageProviders = useMemo(() => {
     if (
       usageSource?.harness === "claude" ||
@@ -2568,80 +2431,6 @@ function Workspace({
   }, [usageSource?.harness]);
   const lastUsageProviders = useRef(usageProviders);
   if (usageProviders.length > 0) lastUsageProviders.current = usageProviders;
-  const usageSession = useMemo(() => {
-    if (!usageSource) return undefined;
-    return {
-      id: usageSource.id,
-      harness: usageSource.harness,
-      model: usageSource.model,
-      authRequired: latestTurnNeedsHarnessLogin(usageSource.blocks),
-      providerAccountId:
-        usageSource.providerAccountId ??
-        (usageSource.blocks.some((block) => block.role === "user")
-          ? DEFAULT_PROVIDER_ACCOUNT_ID
-          : undefined),
-    };
-  }, [
-    usageSource?.id,
-    usageSource?.harness,
-    usageSource?.model,
-    usageSource?.blocks,
-    usageSource?.providerAccountId,
-  ]);
-  const activeProviderSignInRequest = useMemo(() => {
-    if (
-      // A chat has a card for it, which signs in as its own account.
-      chatLayout ||
-      !active ||
-      !supportsHarnessLogin(active.harness) ||
-      !latestTurnNeedsHarnessLogin(active.blocks)
-    ) {
-      return null;
-    }
-    return {
-      key: providerSignInRequestKey(active),
-      sessionId: active.id,
-      harness: active.harness,
-    };
-  }, [active, chatLayout]);
-  useEffect(() => {
-    if (!activeProviderSignInRequest) return;
-    if (seenProviderSignInRequests.has(activeProviderSignInRequest.key)) {
-      return;
-    }
-    seenProviderSignInRequests.add(activeProviderSignInRequest.key);
-    setProviderSignInRequest(activeProviderSignInRequest);
-  }, [activeProviderSignInRequest, seenProviderSignInRequests]);
-  useEffect(() => {
-    if (
-      providerSignInRequest &&
-      active?.id !== providerSignInRequest.sessionId
-    ) {
-      setProviderSignInRequest(null);
-    }
-  }, [active?.id, providerSignInRequest]);
-  const runningTerminals = useMemo(() => {
-    const files: FilePaneTab[] = [];
-    const dock = findProjectTerminal(projectTerminals, projectCwd);
-    if (dock) files.push(...dock.pane.files);
-    for (const tab of tabs) {
-      for (const pane of tab.terminalPanes ?? []) {
-        files.push(...pane.files);
-      }
-    }
-    return listRunningTerminals(files);
-  }, [projectCwd, projectTerminals, tabs]);
-  const runningTerminalOpen = useMemo(() => {
-    const ids = new Set(runningTerminals.map((terminal) => terminal.id));
-    if (
-      currentProjectDock?.open &&
-      currentProjectDock.pane.files.some((file) => ids.has(file.id))
-    ) {
-      return true;
-    }
-    const focused = activeTab ? focusedFileTab(activeTab) : undefined;
-    return !!focused && ids.has(focused.id);
-  }, [activeTab, currentProjectDock, runningTerminals]);
 
   const nextApprovalSessionIds = useMemo(() => {
     const ids = new Set<string>();
@@ -2669,10 +2458,10 @@ function Workspace({
 
   const tabIds = useMemo(() => tabs.map((tab) => tab.id), [tabs]);
   const { deck, change: changeDeck } = useDeck(tabIds, activeTabId);
-  // The chat layout shows the chat of every pane, unless a page lies over them.
-  const behindPage = chatLayout && (laterPageOpen || searchViewOpen);
+  // The window shows the chat of every pane, unless a page lies over them.
+  const behindPage = laterPageOpen || searchViewOpen;
   const tabsShown =
-    chatLayout && !behindPage && !activeAppView && !monoCovers
+    !behindPage && !activeAppView && !monoCovers
       ? visibleDeckTabs(deck)
       : null;
   const shownChatKey = [
@@ -2709,7 +2498,7 @@ function Workspace({
   useInputNotifications(promptableSessions, shownChats);
 
   // Chats on other machines. They go on without this computer.
-  const machineChats = useMachineChats(chatLayout);
+  const machineChats = useMachineChats(true);
   useEffect(() => showMachineChats(shownChats), [shownChats]);
   const openHere = sessions.map((session) => session.id).join("\n");
   // The ones with news that are not open here, for cards.
@@ -2770,27 +2559,11 @@ function Workspace({
     activeSessionId,
   );
 
-  const liveAgentRows = useMemo(
-    () =>
-      liveAgentsEnabled
-        ? liveAgentsFromSessions(
-            promptableSessions,
-            unseenFinishedIds,
-            new Set(
-              listMonos().flatMap((mono) =>
-                mono.sessionId ? [mono.sessionId] : [],
-              ),
-            ),
-          )
-        : [],
-    [liveAgentsEnabled, promptableSessions, unseenFinishedIds, monosSnap],
-  );
   // Rebuilt for every streamed batch; identity only moves when a row does.
-  const liveAgents = useStableValue(liveAgentRows);
 
   // The Agents page has a card for each waiting chat, with the same buttons.
   const onAgentsPage =
-    chatLayout && shellPage?.kind === "agents" && !settingsOpen;
+    shellPage?.kind === "agents" && !settingsOpen;
   const hiddenApprovalToasts = useMemo(
     () =>
       onAgentsPage ? [] : hiddenApprovalNotices(
@@ -2800,32 +2573,17 @@ function Workspace({
         monoCovers ? "" : activeTabId,
         tabs,
         composerFocused,
-        chatLayout ? (settingsOpen ? new Set() : shownChats) : undefined,
+        settingsOpen ? new Set() : shownChats,
       ),
-    [
-      promptableSessions,
-      machineSessions,
-      activeTabId,
-      tabs,
-      composerFocused,
-      monoViewId,
-      monoCovers,
-      chatLayout,
-      settingsOpen,
-      shownChats,
-      onAgentsPage,
-    ],
+    [promptableSessions, machineSessions, activeTabId, tabs, composerFocused, monoViewId, monoCovers, settingsOpen, shownChats, onAgentsPage],
   );
   const [reminderNoticesHeight, setReminderNoticesHeight] = useState(0);
   const [sidebarNews, setSidebarNews] = useState<HTMLDivElement | null>(null);
   const [harnessUpdateHeight, setHarnessUpdateHeight] = useState(0);
-  const [newLayoutNoticeHeight, setNewLayoutNoticeHeight] = useState(0);
-  // Under the tab bar in the chat layout: its buttons and the window's stay free.
-  const noticeTop = chatLayout ? 51 : 12;
+  // Under the tab bar: its buttons and the window's stay free.
+  const noticeTop = 51;
   // The footer's slot for the resource pressure chip. Monitoring continues
   // while the footer is hidden.
-  const [pressureChipHost, setPressureChipHost] =
-    useState<HTMLSpanElement | null>(null);
 
   useEffect(() => {
     syncDockBadge(sessions);
@@ -2979,14 +2737,13 @@ function Workspace({
     void refreshHistory(sidebarCwd);
   }, [sidebarCwd, refreshHistory]);
 
-  // The chat layout lists every project's chats, not only the current one's.
+  // The window lists every project's chats, not only the current one's.
   useEffect(() => {
-    if (!chatLayout) return;
     void loadChatsRoot().catch(() => undefined);
     void listRecentSessions()
       .then((rows) => setHistory((current) => mergeRecent(current, rows)))
       .catch(() => undefined);
-  }, [chatLayout]);
+  }, []);
 
   useEffect(() => {
     if (!inboxViewOpen) return;
@@ -3023,9 +2780,7 @@ function Workspace({
       .then((summary) => {
         if (!summary) return;
         lastPersisted.current.set(session.id, fingerprint);
-        if (summary.cwd === sidebarCwdRef.current || loadChatLayout()) {
-          setHistory((current) => mergeProjectHistorySummary(current, summary));
-        }
+        setHistory((current) => mergeProjectHistorySummary(current, summary));
       })
       .catch(() => undefined);
   }, []);
@@ -3103,11 +2858,9 @@ function Workspace({
             const summary = await upsertSession(session).catch(() => null);
             if (!summary) return;
             lastPersisted.current.set(session.id, fingerprint);
-            if (summary.cwd === sidebarCwdRef.current || loadChatLayout()) {
-              setHistory((current) =>
+            setHistory((current) =>
                 mergeProjectHistorySummary(current, summary),
               );
-            }
           }),
         );
       }, 650);
@@ -3216,11 +2969,9 @@ function Workspace({
 
   useEffect(() => {
     if (lastProjectPath()) return;
-    // The chat layout starts without a project, not in the home folder.
+    // The window starts without a project, not in the home folder.
     void (
-      loadChatLayout()
-        ? loadChatsRoot().then(newChatHome)
-        : invoke<string>("default_cwd")
+      loadChatsRoot().then(newChatHome)
     )
       .then((cwd) => {
         if (!looksLikeProject(cwd)) return;
@@ -3388,58 +3139,6 @@ function Workspace({
   const usageLimitAccountChangeRef = useRef<
     ((sessionId: string, accountId: string) => Promise<void>) | null
   >(null);
-  const onSelectProviderAccount = useCallback(
-    (provider: ProviderAccountProvider, accountId: string) => {
-      const current = sessionsRef.current.find(
-        (session) => session.id === active?.id,
-      );
-      if (!current || current.harness !== provider) return;
-
-      // A limited session continues in place under the selected account.
-      if (current.usageLimit && !current.busy) {
-        void usageLimitAccountChangeRef.current?.(current.id, accountId);
-        return;
-      }
-
-      if (current.blocks.length === 0 && !current.busy) {
-        if (current.providerAccountId === accountId) return;
-        updateSessionState(sessionsRef, setSessions, (sessions) =>
-          sessions.map((session) =>
-            session.id === current.id
-              ? { ...session, providerAccountId: accountId }
-              : session,
-          ),
-        );
-        return;
-      }
-
-      const currentId =
-        current.providerAccountId ?? DEFAULT_PROVIDER_ACCOUNT_ID;
-      if (currentId === accountId) return;
-
-      // Provider thread ids are account-owned. Keep the current conversation
-      // pinned to its account and open a clean one for the selected profile.
-      const session = {
-        ...newSession(
-          current.harness,
-          current.cwd,
-          current.model,
-          current.runtimeMode,
-          current.modelSettings,
-        ),
-        providerAccountId: accountId,
-      };
-      const tab = newTab(session.id);
-      updateSessionState(sessionsRef, setSessions, (sessions) => [
-        ...sessions,
-        session,
-      ]);
-      appendTab(tab, current.cwd);
-      setActiveTabId(tab.id);
-      setComposerFocused(true);
-    },
-    [active?.id, appendTab],
-  );
 
   const onOpenWhatsNew = useCallback((version: string) => {
     const document = releaseNotesForVersion(version);
@@ -3528,7 +3227,6 @@ function Workspace({
         setArtifactsViewOpen(false);
         const cwd =
           item.projectPath || active?.cwd || sessionDefaults?.cwd || projectCwd;
-        setSidebarTab("sessions", cwd);
         const ref =
           item.provider === "linear" || item.provider === "jira"
             ? item.identifier?.trim() || `#${item.number}`
@@ -3573,7 +3271,6 @@ function Workspace({
         active?.cwd ||
         sessionDefaults?.cwd ||
         projectCwd;
-      setSidebarTab("sessions", cwd);
       const title = card.title.trim();
       const session = {
         ...newDefaultSession(cwd, sessionDefaults?.runtimeMode),
@@ -3668,34 +3365,14 @@ function Workspace({
   const openReviewRef = useRef<(session: { sessionId: string; cwd: string }, path?: string, project?: string) => void>(() => {});
   const newChatRef = useRef<() => void>(() => {});
   const splitDeckRef = useRef<(dir: SplitDir) => void>(() => {});
-  /** In the chat layout a chat opened from another is a tab beside it, not a split in its tab. */
+  /** A chat opened from another is a tab beside it, not a split in its tab. */
   const besideInDeckRef = useRef<(tabId: string, besideId: string, edge?: DeckEdge) => void>(() => {});
   const onSplit = useCallback(
     (dir: SplitDir) => {
       closeMonoView();
-      if (loadChatLayout()) {
-        splitDeckRef.current(dir);
-        return;
-      }
-      if (!activeTab) return;
-      const session = newDefaultSession(
-        sessionDefaults?.cwd ?? projectCwd,
-        sessionDefaults?.runtimeMode,
-      );
-      setSessions((prev) => [...prev, session]);
-      setTabs((prev) =>
-        prev.map((t) => {
-          if (t.id !== activeTab.id) return t;
-          return {
-            ...t,
-            layout: splitPane(t.layout, t.focusedId, dir, session.id),
-            focusedId: session.id,
-          };
-        }),
-      );
-      setComposerFocused(true);
+      splitDeckRef.current(dir);
     },
-    [activeTab, projectCwd, sessionDefaults?.cwd, sessionDefaults?.runtimeMode],
+    [],
   );
 
   const focusProjectTerminal = useCallback(() => {
@@ -3966,69 +3643,9 @@ function Workspace({
     [],
   );
 
-  const onToggleRunningTerminal = useCallback(
-    (fileId: string) => {
-      const dock = projectTerminalsRef.current.find((entry) =>
-        entry.pane.files.some((file) => file.id === fileId),
-      );
-      if (dock) {
-        if (dock.open) {
-          setProjectTerminals((prev) =>
-            mapProjectTerminal(prev, dock.projectPath, (entry) =>
-              withDockOpen(entry, false),
-            ),
-          );
-          setProjectTerminalFocused(false);
-          return;
-        }
-        setProjectTerminals((prev) =>
-          mapProjectTerminal(prev, dock.projectPath, (entry) =>
-            withDockOpen(selectDockTerminal(entry, fileId), true),
-          ),
-        );
-        focusProjectTerminal();
-        return;
-      }
-      for (const tab of tabsRef.current) {
-        for (const pane of tab.terminalPanes ?? []) {
-          if (!pane.files.some((file) => file.id === fileId)) continue;
-          const showing =
-            activeTabIdRef.current === tab.id &&
-            tab.focusedId === pane.id &&
-            pane.activeFileId === fileId;
-          if (showing) {
-            setComposerFocused(true);
-            setProjectTerminalFocused(false);
-            return;
-          }
-          setActiveTabId(tab.id);
-          setTabs((prev) =>
-            prev.map((entry) => {
-              if (entry.id !== tab.id) return entry;
-              return withSurfacePanes(
-                { ...entry, focusedId: pane.id },
-                "terminal",
-                (entry.terminalPanes ?? []).map((item) =>
-                  item.id === pane.id
-                    ? { ...item, activeFileId: fileId }
-                    : item,
-                ),
-              );
-            }),
-          );
-          setProjectTerminalFocused(false);
-          setComposerFocused(false);
-          return;
-        }
-      }
-    },
-    [focusProjectTerminal],
-  );
-
   const onNewTerminalTab = useCallback(() => {
     // As the + menu does it. "New Terminal" is the panel at the bottom.
-    if (loadChatLayout()) startFromRef.current("terminal", null);
-    else onOpenTerminal(terminalCwd, true);
+    startFromRef.current("terminal", null);
   }, [terminalCwd, onOpenTerminal]);
 
   const onCloseTab = useCallback(
@@ -4093,7 +3710,6 @@ function Workspace({
         // A view shown over this tab stays up; only the workspace beneath it
         // moves on.
         if (
-          insetLayoutRef.current &&
           navigation.activeId !== id &&
           isViewTab(navigation.activeId)
         ) {
@@ -4563,7 +4179,7 @@ function Workspace({
 
   // The workspace always keeps one tab, so close every other tab and reset
   // the active one to a blank session. `scope` limits this to those tabs,
-  // such as the ones the title bar shows. Every confirmation runs before
+  // such as the ones the tab strip shows. Every confirmation runs before
   // any tab changes, so a cancelled prompt leaves all tabs.
   const onCloseEveryTab = useCallback(
     (scope?: readonly string[]) => {
@@ -4784,7 +4400,7 @@ function Workspace({
     );
   }, []);
 
-  /** The chat layout's plus menu. False where there is none. */
+  /** The window's plus menu. False where there is none. */
   const openPlusRef = useRef<() => boolean>(() => false);
   /** ⌘T / Ctrl+T: add a dock terminal while the dock has focus, else a tab. */
   const onNewFocused = useCallback(() => {
@@ -4799,45 +4415,6 @@ function Workspace({
     else onClosePane();
   }, [focusedDockTerminal, onCloseProjectTerminal, onClosePane]);
 
-  const onCloseTitleTab = useCallback(
-    (id: string) => {
-      // The inset layout shows a Mono as its own tab, which closing another
-      // tab leaves alone.
-      if (!insetLayoutRef.current) closeMonoView();
-      const closePlan = planWorkspaceTabClose({
-        tabs: tabsRef.current,
-        sessions: sessionsRef.current,
-        closingTabId: id,
-        scope: tabCloseScope,
-        worktreeOf: tabWorktreeOf,
-      });
-      if (closePlan.action === "keep" && id === activeTabIdRef.current) {
-        onClosePane();
-        return;
-      }
-      onCloseTab(id);
-    },
-    [onClosePane, onCloseTab, tabCloseScope],
-  );
-
-  /** Open tabs per workspace in the sidebar's project, keyed by worktree
-   * path, so the switcher can show what each worktree still has open. */
-  const worktreeTabStats = useMemo(() => {
-    const stats = new Map<string, { tabs: number; busy: boolean }>();
-    if (!sidebarCwd || sidebarCwd === "~" || isRemoteProjectPath(sidebarCwd))
-      return stats;
-    for (const tab of filterTabsForProject(tabs, sessions, sidebarCwd)) {
-      const workspace = tabWorkspace(tab, sessions) ?? sidebarCwd;
-      const key = pathKey(workspace);
-      const entry = stats.get(key) ?? { tabs: 0, busy: false };
-      entry.tabs += 1;
-      entry.busy ||= leafIds(tab.layout).some(
-        (id) => sessions.find((session) => session.id === id)?.busy,
-      );
-      stats.set(key, entry);
-    }
-    return stats;
-  }, [tabs, sessions, sidebarCwd, tabWorkspace, workspaceNavigation.revision]);
   /** Every open tab grouped by project, for the strip that spans projects. */
   const projectTabStrip = useMemo(
     () =>
@@ -5024,23 +4601,13 @@ function Workspace({
             : ((await resolveOpenablePath(diffCwd, path)) ?? path)
           : undefined;
         if (resolved) rememberOpenedFile(diffCwd, resolved);
-        if (session && loadChatLayout()) {
+        if (session) {
           openReviewRef.current(session, resolved, diffProjectCwd);
           return;
         }
         setTabs((prev) =>
           prev.map((tab) => {
             if (tab.id !== activeTabId) return tab;
-            if (session) {
-              return openSessionChangesTab(
-                tab,
-                session.cwd,
-                session.sessionId,
-                resolved,
-                diffProjectCwd,
-                pin,
-              );
-            }
             if (loadDiffViewer() === "unified") {
               return openChangesTab(
                 tab,
@@ -5058,7 +4625,7 @@ function Workspace({
             );
           }),
         );
-        setSidebarTab("changes", diffProjectCwd);
+        showRightPanel("changes");
         setComposerFocused(false);
       })();
     },
@@ -5141,32 +4708,12 @@ function Workspace({
   );
 
   const onShowSourceControl = useCallback(() => {
-    setSidebarTab("changes");
+    showRightPanel("changes");
   }, []);
 
   const onToggleChanges = useCallback(() => {
     onShowSourceControl();
   }, [onShowSourceControl]);
-
-  const onReorderTabs = useCallback(
-    (ids: string[], movedId?: string) => {
-      setTabs((prev) => {
-        const visibleIds = new Set(ids);
-        const visibleTabs = prev.filter((tab) => visibleIds.has(tab.id));
-        if (movedId) {
-          const reordered = applyGroupedReorder(
-            visibleTabs,
-            ids,
-            movedId,
-            projectOfTab,
-          );
-          return reordered ? mergeOrderedSubset(prev, reordered) : prev;
-        }
-        return mergeOrderedSubset(prev, orderByIds(visibleTabs, ids));
-      });
-    },
-    [projectOfTab],
-  );
 
   const onReorderFiles = useCallback((paneId: string, ids: string[]) => {
     setTabs((prev) =>
@@ -5488,8 +5035,7 @@ function Workspace({
         );
         return;
       }
-      if (loadChatLayout() || news.summary.cwd === sidebarCwdRef.current)
-        setHistory((current) => mergeProjectHistorySummary(current, news.summary));
+      setHistory((current) => mergeProjectHistorySummary(current, news.summary));
       if (!news.busy) void rereadSession(news.id);
     }, () => sayWorkingRef.current());
     return () => {
@@ -5772,11 +5318,9 @@ function Workspace({
       setAutomationsViewOpen(false);
       setArtifactsViewOpen(false);
       setMonoViewId(session.id);
-      if (insetLayoutRef.current) {
-        setOpenMonoTabs((current) =>
-          current.includes(monoId) ? current : [...current, monoId],
-        );
-      }
+      setOpenMonoTabs((current) =>
+        current.includes(monoId) ? current : [...current, monoId],
+      );
       setProjectTerminalFocused(false);
       setComposerFocused(true);
       setComposerFocusToken((token) => token + 1);
@@ -5955,10 +5499,9 @@ function Workspace({
       const session = await ensureOpenSession(sessionId);
       if (!session) throw new Error("This session is no longer available.");
       closeMonoView();
-      setSidebarTab("sessions", session.cwd);
       await onSelectHistorySession(sessionId);
     },
-    [ensureOpenSession, closeMonoView, setSidebarTab, onSelectHistorySession],
+    [ensureOpenSession, closeMonoView, onSelectHistorySession],
   );
 
   // A launched session opens over the overview, where it can be followed,
@@ -6011,7 +5554,6 @@ function Workspace({
       setArtifactsViewOpen(false);
       setSettingsOpen(false);
       setFilePickerOpen(false);
-      setSidebarTab("sessions", session.cwd);
       setProjectCwd(session.cwd);
       setRecents(rememberProject(session.cwd));
       await onSelectHistorySession(sessionId);
@@ -6056,101 +5598,6 @@ function Workspace({
       );
     },
     [sessionReminders.dismissDue, setLinkedWorkItemUpdateCard],
-  );
-
-  const onPlaceSessionOnPane = useCallback(
-    async (sessionId: string, targetId: string, edge: PaneEdge) => {
-      if (sessionId === targetId) return;
-      const targetTab = tabsRef.current.find((tab) =>
-        leafIds(tab.layout).includes(targetId),
-      );
-      if (!targetTab) return;
-
-      const alreadyHere = leafIds(targetTab.layout).includes(sessionId);
-      if (!alreadyHere) {
-        const session = await ensureOpenSession(sessionId);
-        if (!session) return;
-      }
-
-      const tab = tabsRef.current.find((entry) => entry.id === targetTab.id);
-      if (!tab || !leafIds(tab.layout).includes(targetId)) return;
-
-      const replaceTarget =
-        !leafIds(tab.layout).includes(sessionId) &&
-        isBlankSession(
-          sessionsRef.current.find((entry) => entry.id === targetId),
-        );
-
-      if (replaceTarget) {
-        lastPersisted.current.delete(targetId);
-        const blank = sessionsRef.current.find(
-          (entry) => entry.id === targetId,
-        );
-        if (blank) void forgetHarnessSession(blank.harness, targetId);
-      }
-
-      const result = applyPlaceSessionOnPane({
-        tabs: tabsRef.current,
-        sessions: sessionsRef.current,
-        sessionId,
-        targetId,
-        edge,
-        replaceTarget,
-        scope: tabCloseScope,
-        createReplacement: (seed) =>
-          newDefaultSession(
-            seed?.cwd ?? projectCwdRef.current,
-            seed?.runtimeMode,
-          ),
-      });
-      if (!result) return;
-
-      sessionsRef.current = result.sessions;
-      tabsRef.current = result.tabs;
-      setSessions(result.sessions);
-      setTabs(result.tabs);
-      setActiveTabId(result.activeTabId);
-      setProjectTerminalFocused(false);
-      setComposerFocused(true);
-    },
-    [ensureOpenSession, tabCloseScope],
-  );
-
-  const onPlaceTabOnPane = useCallback(
-    (sourceTabId: string, targetId: string, edge: PaneEdge) => {
-      const targetTab = tabsRef.current.find((tab) =>
-        leafIds(tab.layout).includes(targetId),
-      );
-      if (!targetTab || targetTab.id === sourceTabId) return;
-
-      const blankTarget = sessionsRef.current.find(
-        (session) => session.id === targetId && isBlankSession(session),
-      );
-      const result = applyPlaceTabOnPane({
-        tabs: tabsRef.current,
-        sessions: sessionsRef.current,
-        sourceTabId,
-        targetId,
-        edge,
-        replaceTarget: blankTarget != null,
-      });
-      if (!result) return;
-
-      if (blankTarget) {
-        lastPersisted.current.delete(blankTarget.id);
-        void forgetHarnessSession(blankTarget.harness, blankTarget.id);
-      }
-      sessionsRef.current = result.sessions;
-      tabsRef.current = result.tabs;
-      setSessions(result.sessions);
-      setTabs(result.tabs);
-      setActiveTabId(result.activeTabId);
-      setProjectTerminalFocused(false);
-      setComposerFocused(
-        result.sessions.some((session) => session.id === result.focusedId),
-      );
-    },
-    [],
   );
 
   const onRenameHistorySession = useCallback(
@@ -6671,100 +6118,6 @@ function Workspace({
     [],
   );
 
-  const onSetHistorySessionLinkedWorkItem = useCallback(
-    (sessionId: string, linkedWorkItem: LinkedWorkItem | undefined) => {
-      const previousLinkedWorkItem =
-        sessionsRef.current.find((session) => session.id === sessionId)
-          ?.linkedWorkItem ??
-        history.find((session) => session.id === sessionId)?.linkedWorkItem;
-      invalidateLoadedSession(sessionId);
-      loadedSessionCache.current.delete(sessionId);
-
-      const nextSessions = sessionsRef.current.map((session) =>
-        session.id === sessionId ? { ...session, linkedWorkItem } : session,
-      );
-      sessionsRef.current = nextSessions;
-      setSessions(nextSessions);
-      setHistory((current) =>
-        current.map((session) =>
-          session.id === sessionId ? { ...session, linkedWorkItem } : session,
-        ),
-      );
-      setStoredLinkedSessions((current) =>
-        linkedWorkItem
-          ? current.map((session) =>
-              session.id === sessionId
-                ? { ...session, linkedWorkItem }
-                : session,
-            )
-          : current.filter((session) => session.id !== sessionId),
-      );
-      setLinkedWorkItemPanels((current) => {
-        if (!current.has(sessionId)) return current;
-        const next = new Map(current);
-        next.delete(sessionId);
-        return next;
-      });
-
-      void setSessionLinkedWorkItem(sessionId, linkedWorkItem).catch(
-        (error) => {
-          const rolledBackSessions = sessionsRef.current.map((session) =>
-            session.id === sessionId &&
-            session.linkedWorkItem === linkedWorkItem
-              ? { ...session, linkedWorkItem: previousLinkedWorkItem }
-              : session,
-          );
-          sessionsRef.current = rolledBackSessions;
-          setSessions(rolledBackSessions);
-          setHistory((current) =>
-            current.map((session) =>
-              session.id === sessionId &&
-              session.linkedWorkItem === linkedWorkItem
-                ? { ...session, linkedWorkItem: previousLinkedWorkItem }
-                : session,
-            ),
-          );
-          setStoredLinkedSessions((current) =>
-            previousLinkedWorkItem
-              ? current.map((session) =>
-                  session.id === sessionId
-                    ? {
-                        ...session,
-                        linkedWorkItem: previousLinkedWorkItem,
-                      }
-                    : session,
-                )
-              : current.filter((session) => session.id !== sessionId),
-          );
-          void refreshHistory(sidebarCwd);
-          void message(
-            `Could not update this conversation's GitHub link.\n\n${String(error)}`,
-            { title: "Fibril", kind: "error" },
-          );
-        },
-      );
-    },
-    [history, invalidateLoadedSession, refreshHistory, sidebarCwd],
-  );
-
-  const onArchiveHistorySessions = useCallback(
-    async (sessionIds: readonly string[], archived: boolean) => {
-      for (const sessionId of sessionIds) {
-        if (!(await onArchiveHistorySession(sessionId, archived))) break;
-      }
-    },
-    [onArchiveHistorySession],
-  );
-
-  const onPinHistorySessions = useCallback(
-    async (sessionIds: readonly string[], pinned: boolean) => {
-      await Promise.all(
-        sessionIds.map((sessionId) => onPinHistorySession(sessionId, pinned)),
-      );
-    },
-    [onPinHistorySession],
-  );
-
   const onDeleteWorktreeSessions = useCallback(
     async (sessionIds: readonly string[]): Promise<boolean> => {
       for (const sessionId of sessionIds) {
@@ -6799,81 +6152,6 @@ function Workspace({
       });
     },
     [onRemoteSessionDeleted, onRemoveHistorySession],
-  );
-
-  /** Deletes the Mono's conversation, then the Mono. Its files stay on disk. */
-  const onDeleteMono = useCallback(
-    async (monoId: string) => {
-      const mono = findMono(monoId);
-      if (!mono) return;
-      const { name } = monoLook(mono);
-      const confirmed = await ask(
-        `Delete ${name}? Its conversation will be deleted and its habits stop. This can’t be undone.`,
-        { title: "Fibril", kind: "warning", okLabel: "Delete", cancelLabel: "Keep" },
-      );
-      if (!confirmed) return;
-      if (mono.sessionId) {
-        if (monoViewIdRef.current === mono.sessionId) closeMonoView();
-        if (
-          sessionsRef.current.some(
-            (session) => session.id === mono.sessionId,
-          ) ||
-          history.some((entry) => entry.id === mono.sessionId)
-        ) {
-          const removed = await onRemoveHistorySession(
-            mono.sessionId,
-            "delete",
-            true,
-          );
-          if (!removed) return;
-        }
-      }
-      removeMono(monoId);
-      if (lastMonoIdRef.current === monoId) lastMonoIdRef.current = undefined;
-    },
-    [closeMonoView, history, onRemoveHistorySession],
-  );
-
-  const onDeleteHistorySessions = useCallback(
-    async (sessionIds: readonly string[]) => {
-      if (sessionIds.length === 0) return;
-      if (!(await confirmDeleteChats(sessionIds.length))) return;
-      for (const sessionId of sessionIds) {
-        if (!(await onRemoveHistorySession(sessionId, "delete", true))) break;
-        forgetSessionContext(sessionId);
-        forgetSiteRules("chat", sessionId);
-      }
-    },
-    [onRemoveHistorySession],
-  );
-
-  const sessionIdsInTitleTab = useCallback((tabId: string): string[] => {
-    const tab = tabsRef.current.find((entry) => entry.id === tabId);
-    if (!tab) return [];
-    const openSessionIds = new Set(
-      sessionsRef.current.map((session) => session.id),
-    );
-    return leafIds(tab.layout).filter((id) => openSessionIds.has(id));
-  }, []);
-
-  const onArchiveTitleTab = useCallback(
-    (tabId: string) => {
-      const sessionIds = sessionIdsInTitleTab(tabId);
-      void onArchiveHistorySessions(sessionIds, true);
-    },
-    [onArchiveHistorySessions, sessionIdsInTitleTab],
-  );
-
-  const onDeleteTitleTab = useCallback(
-    (tabId: string) => {
-      const sessionIds = sessionIdsInTitleTab(tabId);
-      if (sessionIds.length === 1) {
-        void onDeleteHistorySession(sessionIds[0]);
-      } else if (sessionIds.length > 1) {
-        void onDeleteHistorySessions(sessionIds);
-      }
-    },
-    [onDeleteHistorySession, onDeleteHistorySessions, sessionIdsInTitleTab],
   );
 
   const onFocusDir = useCallback(
@@ -7188,15 +6466,6 @@ function Workspace({
     [onWorktreeChange],
   );
 
-  const onSelectWorkspace = useCallback(
-    (focus?: WorktreeFocus) => {
-      closeMonoView();
-      setProjectCwd(sidebarCwdRef.current);
-      workspaceNavigation.selectWorkspace(sidebarCwdRef.current, focus);
-    },
-    [workspaceNavigation.selectWorkspace, closeMonoView],
-  );
-
   /**
    * Open a run of folders from one snapshot, committed in a single transition.
    *
@@ -7341,11 +6610,6 @@ function Workspace({
         : archiveProject(normalized);
       if (options.purgeData) {
         forgetProjectLocation(normalized);
-        setSidebarTabSelection((current) =>
-          sameProjectPath(current.project, normalized)
-            ? { project: "~", tab: loadProjectSidebarTab("~") }
-            : current,
-        );
       }
       setRecents(remaining);
 
@@ -7543,11 +6807,6 @@ function Workspace({
       projectTerminalsRef.current = nextDocks;
       setProjectTerminals(nextDocks);
       rebaseProjectData(from, to);
-      setSidebarTabSelection((current) =>
-        sameProjectPath(current.project, from)
-          ? { ...current, project: pathKey(to) }
-          : current,
-      );
       setRecents(replaceProjectPath(from, to));
       onFileMoved(from, to);
       notifyDirsChanged();
@@ -7600,8 +6859,7 @@ function Workspace({
           fileProjectCwd,
         );
         const pin = !!options?.pin;
-        if (loadChatLayout() || loadFileTabMode() === "workspace") {
-          // Built once: the updater may run twice in StrictMode.
+        // Built once: the updater may run twice in StrictMode.
           const created = newEditorWorkspaceTab(
             pin ? file : { ...file, preview: true },
           );
@@ -7635,28 +6893,6 @@ function Workspace({
             });
           }
           return;
-        }
-        setTabs((prev) =>
-          prev.map((entry) => {
-            if (entry.id !== tab.id) return entry;
-            const focusedSession = sessionsRef.current.find(
-              (session) => session.id === entry.focusedId,
-            );
-            return openEditorTab(entry, file, {
-              split: focusedSession?.blocks.length === 0 ? "left" : "right",
-              pin,
-            });
-          }),
-        );
-        if (navigation) {
-          editorNavigationToken.current += 1;
-          setEditorNavigation({
-            path: resolved,
-            ...navigation,
-            token: editorNavigationToken.current,
-          });
-        }
-        setComposerFocused(false);
       })();
     },
     [activateTab, insertBesideActive, closeMonoView],
@@ -7815,14 +7051,14 @@ function Workspace({
       const running = sessionsRef.current.some(
         (s) => s.id === sessionId && s.busy,
       );
-      if (chatLayout && running && runtimeMode === "full-access")
+      if (running && runtimeMode === "full-access")
         neverAskNow.current.set(sessionId, new Set());
       else neverAskNow.current.delete(sessionId);
       setSessions((prev) =>
         prev.map((s) => (s.id === sessionId ? { ...s, runtimeMode } : s)),
       );
     },
-    [chatLayout],
+    [],
   );
 
   // Both handlers below also write the ref. A harness event flush rebuilds
@@ -9838,7 +9074,6 @@ function Workspace({
           setNotesViewOpen(false);
           setAutomationsViewOpen(false);
           setArtifactsViewOpen(false);
-          setSidebarTab("sessions", session.cwd);
         }
 
         await updateAutomationRun(run.id, "running", {
@@ -9953,34 +9188,14 @@ function Workspace({
               throw new Error(
                 "The target session must be open in this project",
               );
-            if (loadChatLayout()) {
-              const beside = newTab(sessionId);
+            const beside = newTab(sessionId);
               appendTab(beside, cwd);
               besideInDeckRef.current(beside.id, tab.id, target.direction === "right" ? "right" : "bottom");
               return beside.id;
-            }
-            const nextTabs = tabsRef.current.map((entry) =>
-              entry.id === tab.id
-                ? {
-                    ...entry,
-                    layout: splitPane(
-                      entry.layout,
-                      target.besideSessionId,
-                      target.direction,
-                      sessionId,
-                    ),
-                    focusedId: launch.reveal ? sessionId : entry.focusedId,
-                    diffFocused: launch.reveal ? false : entry.diffFocused,
-                  }
-                : entry,
-            );
-            tabsRef.current = nextTabs;
-            setTabs(nextTabs);
-            return tab.id;
           },
           setProjectCwd,
           setRecents,
-          revealTab: (id, cwd) => {
+          revealTab: (id) => {
             setActiveTabId(id);
             setComposerFocused(false);
             setSearchViewOpen(false);
@@ -9988,7 +9203,6 @@ function Workspace({
             setNotesViewOpen(false);
             setAutomationsViewOpen(false);
             setArtifactsViewOpen(false);
-            setSidebarTab("sessions", cwd);
           },
           submit: (id, text, attachments, options) =>
             onSettled
@@ -10817,25 +10031,11 @@ function Workspace({
       const tab = tabsRef.current.find((entry) =>
         leafIds(entry.layout).includes(sourceId),
       );
-      if (tab && loadChatLayout()) {
+      if (tab) {
         const nextTab = newTab(session.id);
         appendTab(nextTab, cwd);
         setActiveTabId(nextTab.id);
         besideInDeckRef.current(nextTab.id, tab.id);
-      } else if (tab) {
-        const nextTabs = tabsRef.current.map((entry) =>
-          entry.id === tab.id
-            ? {
-                ...entry,
-                layout: splitPane(entry.layout, sourceId, "right", session.id),
-                focusedId: session.id,
-                diffFocused: false,
-              }
-            : entry,
-        );
-        tabsRef.current = nextTabs;
-        setTabs(nextTabs);
-        if (tab.id !== activeTabIdRef.current) setActiveTabId(tab.id);
       } else {
         const nextTab = newTab(session.id);
         appendTab(nextTab, cwd);
@@ -12962,8 +12162,7 @@ function Workspace({
           projectTabStrip?.placements.get(tab.id),
         ),
       ),
-      ...(insetLayout
-        ? openAppViews
+      ...(openAppViews
             .filter((view) => view !== "notes" || notesEnabled)
             .map((view): TitleTab => ({
               id: appViewTabId(view),
@@ -12975,8 +12174,7 @@ function Workspace({
               harnesses: [],
               busyHarnesses: [],
               files: [],
-            }))
-        : []),
+            }))),
       ...shownMonoTabs.flatMap((monoId): TitleTab[] => {
         const mono = findMono(monoId);
         // Like the sidebar's Monos, a Mono's tab shows in the projects it
@@ -13005,7 +12203,7 @@ function Workspace({
         ];
       }),
     ],
-    insetLayout ? titleTabOrder : [],
+    titleTabOrder,
   );
   const orderedTitleTabs = projectTabStrip
     ? gatherProjectRuns(titleTabsInOrder)
@@ -13021,7 +12219,6 @@ function Workspace({
         ? appViewTabId(activeAppView)
         : undefined;
   const placeholderTab =
-    insetLayout &&
     shownViewTabId &&
     orderedTitleTabs.some((tab) => tab.id === shownViewTabId) &&
     deckProjectTabs.length === 1 &&
@@ -13042,10 +12239,6 @@ function Workspace({
 
   // `history` now spans every visited project; consumers that expect the
   // current project only get this slice.
-  const projectHistory = useMemo(
-    () => history.filter((entry) => sameProjectPath(entry.cwd, sidebarCwd)),
-    [history, sidebarCwd],
-  );
 
   const sidebarHistoryRows = useMemo(
     () =>
@@ -13077,8 +12270,6 @@ function Workspace({
     sameSessionSummaries,
   );
   const {
-    unseen: inboxUnseen,
-    linkedSessionUpdateIds,
     linkedSessionUpdates,
   } = useInboxActivity(recents, sidebarCwd, sidebarHistory, {
     onAppeared: onInboxAppeared,
@@ -13118,32 +12309,6 @@ function Workspace({
     () => ciRepairSessions(history, sessions),
     [history, sessions],
   );
-  const openProjectSessionRows = useMemo(
-    () =>
-      sessions
-        .filter(
-          (session) =>
-            !session.inboxAsk &&
-            !session.ephemeral &&
-            !session.orchestrationLeadId &&
-            sameProjectPath(session.cwd, sidebarCwd),
-        )
-        .map((session) =>
-          summaryFromSession(session, {
-            ...(projectBranches?.current
-              ? { branch: projectBranches.current }
-              : {}),
-            ...(sidebarCwd && sidebarCwd !== "~"
-              ? { repo: projectName(sidebarCwd) }
-              : {}),
-          }),
-        ),
-    [projectBranches, sessions, sidebarCwd],
-  );
-  const openProjectSessions = useStableValue(
-    openProjectSessionRows,
-    sameSessionSummaries,
-  );
 
   const onToggleSessionSidebar = useCallback(() => {
     setSessionSidebarOpen((open) => {
@@ -13153,37 +12318,11 @@ function Workspace({
     });
   }, []);
 
-  // The inset layout has no project rail, so its sidebar takes the primary
-  // toggle.
-  const onToggleSidebar = useCallback(() => {
-    if (insetLayout) {
-      onToggleSessionSidebar();
-      return;
-    }
-    setProjectRailOpen((open) => {
-      const next = !open;
-      saveProjectRailOpen(next);
-      return next;
-    });
-  }, [insetLayout, onToggleSessionSidebar]);
+  const onToggleSidebar = onToggleSessionSidebar;
 
-  // The inset layout's sidebar already answers the primary toggle, so the
-  // session sidebar's shortcut takes the right panel instead.
   const rightPanelToggleRef = useRef<(() => void) | null>(null);
   const onToggleSessionSidebarShortcut = useCallback(() => {
-    if (insetLayout) {
-      rightPanelToggleRef.current?.();
-      return;
-    }
-    onToggleSessionSidebar();
-  }, [insetLayout, onToggleSessionSidebar]);
-
-  const onToggleProjectRail = useCallback(() => {
-    setProjectRailOpen((open) => {
-      const next = !open;
-      saveProjectRailOpen(next);
-      return next;
-    });
+    rightPanelToggleRef.current?.();
   }, []);
 
   const onGoToFile = useCallback(() => {
@@ -13224,7 +12363,7 @@ function Workspace({
     setNotesViewOpen(false);
     setAutomationsViewOpen(false);
     setArtifactsViewOpen(false);
-    setSidebarTab("files");
+    showRightPanel("files");
     setFilesSearchOpen(true);
     setSearchFocusToken((token) => token + 1);
   }, []);
@@ -13306,10 +12445,6 @@ function Workspace({
   const onOpenInboxSession = useCallback(
     (sessionId: string) => {
       setInboxViewOpen(false);
-      const cwd =
-        sessionsRef.current.find((session) => session.id === sessionId)?.cwd ??
-        history.find((session) => session.id === sessionId)?.cwd;
-      setSidebarTab("sessions", cwd);
       void onSelectHistorySession(sessionId);
     },
     [history, onSelectHistorySession],
@@ -13359,7 +12494,6 @@ function Workspace({
       setInboxViewOpen(false);
       setNotesViewOpen(false);
       setSearchViewOpen(false);
-      setSidebarTab("sessions", cwd);
       await onSelectHistorySession(session.id);
     },
     [
@@ -13440,7 +12574,6 @@ function Workspace({
       setNotesViewOpen(false);
       setSettingsOpen(false);
       setFilePickerOpen(false);
-      setSidebarTab("sessions", session.cwd);
       setProjectCwd(session.cwd);
       setRecents(rememberProject(session.cwd));
       await onSelectHistorySession(sessionId);
@@ -13462,14 +12595,6 @@ function Workspace({
       }
       startTransition(() => {
         setFilePickerOpen(false);
-        // The chat layout's settings float over the page you are on.
-        if (!loadChatLayout()) {
-          setSearchViewOpen(false);
-          setInboxViewOpen(false);
-          setNotesViewOpen(false);
-          setAutomationsViewOpen(false);
-          setArtifactsViewOpen(false);
-        }
         if (section) {
           setSettingsSection(section);
           saveSettingsSection(section);
@@ -13555,21 +12680,13 @@ function Workspace({
   );
 
   const onCloseSettings = useCallback(() => {
-    if (loadChatLayout()) {
-      setSettingsOpen(false);
-      return;
-    }
-    const returnView = settingsReturnViewRef.current;
-    setSearchViewOpen(returnView.search);
-    setInboxViewOpen(returnView.inbox);
-    setNotesViewOpen(returnView.notes && loadNotesEnabled());
-    setAutomationsViewOpen(returnView.automations);
-    setArtifactsViewOpen(returnView.artifacts);
     setSettingsOpen(false);
+      return;
   }, []);
 
-  const onSelectSettingsSection = useCallback((section: SettingsSectionId) => {
+  const onSelectSettingsSection = useCallback((section: SettingsSectionId, anchor?: SettingsAnchor) => {
     setSettingsSection(section);
+    setSettingsAnchor(anchor ?? null);
     saveSettingsSection(section);
   }, []);
 
@@ -13631,10 +12748,6 @@ function Workspace({
   }, [onVisitForward]);
 
   useEffect(() => {
-    if (sidebarTab === "inbox") setSidebarTab("sessions");
-  }, [sidebarTab]);
-
-  useEffect(() => {
     if (!dockVisible) setProjectTerminalFocused(false);
   }, [dockVisible]);
 
@@ -13673,35 +12786,17 @@ function Workspace({
         (session) => session.id === activeWorkspace.focusedId,
       );
       if (!current) return;
-      const remoteProject = isRemoteProjectPath(current.cwd);
-      const navigationId = remoteProject
-        ? remoteSessionFor(current.id)
-        : current.id;
-      if (!navigationId) return;
-
-      const next = adjacentItemId(
-        sessionNavigationIdsRef.current,
-        navigationId,
-        delta,
-      );
-      if (!next || next === navigationId) return;
-      if (remoteProject) {
-        if (inCurrentTab) {
-          rememberRemoteSession(current.id, next);
-          setComposerFocused(true);
-        } else {
-          onSelectRemoteSession(current.cwd, next);
-        }
+      const ids = sessionNavigationIdsRef.current;
+      const next = adjacentItemId(ids, current.id, delta);
+      if (!next || next === current.id) return;
+      if (machineChat(next) || isRemoteProjectPath(current.cwd)) {
+        void onSelectHistorySession(next);
         return;
       }
       // Stepping gives no hover to warm the transcript, so load the one a
       // further step away once this switch has its own session.
       const prefetchAhead = () => {
-        const ahead = adjacentItemId(
-          sessionNavigationIdsRef.current,
-          next,
-          delta,
-        );
+        const ahead = adjacentItemId(ids, next, delta);
         if (ahead && ahead !== current.id) onPrefetchHistorySession(ahead);
       };
       if (!inCurrentTab) {
@@ -13731,7 +12826,6 @@ function Workspace({
       ensureOpenSession,
       onPrefetchHistorySession,
       onSelectHistorySession,
-      onSelectRemoteSession,
       revealLinkedSessionUpdate,
     ],
   );
@@ -13744,7 +12838,6 @@ function Workspace({
       );
       const next = adjacentItemId(ids, current, delta);
       if (!next || sameProjectPath(next, current)) return;
-      noteProjectStep(next, delta);
       onSelectProject(next);
     },
     [onSelectProject],
@@ -13789,7 +12882,7 @@ function Workspace({
   );
 
   displayedTabNavigation.current = {
-    tabs: insetLayout ? titleTabs : [],
+    tabs: titleTabs,
     activeId: settingsOpen
       ? ""
       : monoCovers
@@ -13852,13 +12945,6 @@ function Workspace({
     },
     [onCloseAppView, onCloseMonoTab],
   );
-  const onCloseDisplayedTab = useCallback(
-    (id: string) => {
-      if (isViewTab(id)) closeViewTab(id);
-      else onCloseTitleTab(id);
-    },
-    [closeViewTab, onCloseTitleTab],
-  );
   const onCloseDisplayedTabs = useCallback(
     (ids: string[], fallbackId: string) => {
       const navigation = displayedTabNavigation.current;
@@ -13902,40 +12988,13 @@ function Workspace({
     },
     [closeViewTab, onCloseEveryTab],
   );
-  const onReorderDisplayedTabs = useCallback(
-    (ids: string[], movedId?: string) => {
-      setTitleTabOrder((current) =>
-        mergeOrderedSubset(
-          current.map((id) => ({ id })),
-          ids.map((id) => ({ id })),
-        ).map((tab) => tab.id),
-      );
-      onReorderTabs(
-        ids.filter((id) => !isViewTab(id)),
-        isViewTab(movedId ?? "") ? undefined : movedId,
-      );
-    },
-    [onReorderTabs],
-  );
   const onCloseVisibleTab = useCallback(() => {
-    if (insetLayout && monoCovers && monoViewTabId) closeViewTab(monoViewTabId);
-    else if (insetLayout && activeAppView) onCloseAppView(activeAppView);
+    if (monoCovers && monoViewTabId) closeViewTab(monoViewTabId);
+    else if (activeAppView) onCloseAppView(activeAppView);
     else onCloseFocused();
-  }, [
-    insetLayout,
-    monoCovers,
-    monoViewTabId,
-    activeAppView,
-    closeViewTab,
-    onCloseAppView,
-    onCloseFocused,
-  ]);
+  }, [monoCovers, monoViewTabId, activeAppView, closeViewTab, onCloseAppView, onCloseFocused]);
   const onCycleVisibleTab = useCallback(
     (delta: number) => {
-      if (!insetLayout) {
-        (delta > 0 ? onNext : onPrev)();
-        return;
-      }
       const current =
         monoCovers && monoViewTabId
           ? monoViewTabId
@@ -13947,53 +13006,31 @@ function Workspace({
         titleTabs[(index + delta + titleTabs.length) % titleTabs.length];
       if (next) onSelectTitleTab(next.id);
     },
-    [
-      insetLayout,
-      monoCovers,
-      monoViewTabId,
-      activeAppView,
-      activeTabId,
-      titleTabs,
-      onSelectTitleTab,
-      onNext,
-      onPrev,
-    ],
+    [monoCovers, monoViewTabId, activeAppView, activeTabId, titleTabs, onSelectTitleTab, onNext, onPrev],
   );
   const onActivateVisibleTab = useCallback(
     (slot: number) => {
-      if (!insetLayout) {
-        onActivate(slot);
-        return;
-      }
       const tab = slot < 0 ? titleTabs[titleTabs.length - 1] : titleTabs[slot];
       if (tab) onSelectTitleTab(tab.id);
     },
-    [insetLayout, titleTabs, onSelectTitleTab, onActivate],
+    [titleTabs, onSelectTitleTab, onActivate],
   );
 
-  // The inset layout's shortcuts close every kind of title tab, like its
+  // The window's shortcuts close every kind of title tab, like its
   // tab menu.
   const onCloseOtherVisibleTabs = useCallback(() => {
-    if (!insetLayout) {
-      onCloseOtherTabs();
-      return;
-    }
     const { tabs: shown, activeId } = displayedTabNavigation.current;
     if (!shown.some((tab) => tab.id === activeId)) return;
     onCloseDisplayedTabs(
       shown.filter((tab) => tab.id !== activeId).map((tab) => tab.id),
       activeId,
     );
-  }, [insetLayout, onCloseOtherTabs, onCloseDisplayedTabs]);
+  }, [onCloseOtherTabs, onCloseDisplayedTabs]);
   const onCloseAllVisibleTabs = useCallback(() => {
-    if (!insetLayout) {
-      onCloseAllTabs();
-      return;
-    }
     onCloseAllDisplayedTabs(
       displayedTabNavigation.current.tabs.map((tab) => tab.id),
     );
-  }, [insetLayout, onCloseAllTabs, onCloseAllDisplayedTabs]);
+  }, [onCloseAllTabs, onCloseAllDisplayedTabs]);
 
   const actions = useRef({
     onNewFocused,
@@ -14071,7 +13108,6 @@ function Workspace({
     // them, and Close closes them.
     const over =
       !OVER_POPOUT.has(name) &&
-      loadChatLayout() &&
       document.querySelector("[data-settings-window], [data-new-project]");
     if (over) {
       if (name === "close")
@@ -14111,7 +13147,7 @@ function Workspace({
       // editor guards already do, and the app shortcut resolver does too, so
       // this keeps the whole handler consistent for whatever is added next.
       if (e.isComposing) return;
-      if (loadChatLayout() && typedNowhere(e)) focusChatBox(activeTabIdRef.current);
+      if (typedNowhere(e)) focusChatBox(activeTabIdRef.current);
       const customCommand = matchCustomKeybinding(e);
       const pressed = (command: string, defaultMatch: boolean) =>
         keybindingPressed(command, e, defaultMatch);
@@ -14138,7 +13174,6 @@ function Workspace({
       }
       // The sidebar's own shortcut. A terminal keeps Ctrl+N for its shell.
       if (
-        loadChatLayout() &&
         (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && !e.repeat && !customCommand &&
         e.key.toLowerCase() === "n" &&
         !(e.ctrlKey && !e.metaKey && e.target instanceof Element && e.target.closest(".fibril-terminal")) &&
@@ -14218,7 +13253,7 @@ function Workspace({
           inPicker &&
           typeof cmd === "object" &&
           "activate" in cmd &&
-          !(insetLayoutRef.current && target?.closest("[data-app-search]"))
+          !target?.closest("[data-app-search]")
         ) {
           return;
         }
@@ -14503,7 +13538,7 @@ function Workspace({
       "(prefers-reduced-motion: reduce)",
     ).matches;
     const animates =
-      insetLayout && !reduceMotion && typeof el.animate === "function";
+      !reduceMotion && typeof el.animate === "function";
     // Render the dock once more so it can slide out; the grid keeps its
     // track until then.
     if (
@@ -14577,14 +13612,7 @@ function Workspace({
     // A closed dock holds its last frame until it is no longer rendered.
     animation.onfinish = opening ? stop : () => setDockClosing(null);
     dockAnimation.current = { key, stop };
-  }, [
-    currentProjectDock,
-    dockVisible,
-    dockClosingShown,
-    monoCovers,
-    insetLayout,
-    projectCwd,
-  ]);
+  }, [currentProjectDock, dockVisible, dockClosingShown, monoCovers, projectCwd]);
   useEffect(() => () => dockAnimation.current?.stop(), []);
 
   const lastRemoteSnapshot = useRef(new Map<string, HostSession>());
@@ -15308,88 +14336,15 @@ function Workspace({
         onClose={() => setMonoSettingsFor(null)}
       />
     ) : null;
-  const monoRailState = useMemo(() => {
-    const states = new Map<string, MonoState>();
-    const unseen = new Map<string, number>();
-    for (const mono of listMonos()) {
-      const session = mono.sessionId
-        ? sessions.find((entry) => entry.id === mono.sessionId)
-        : undefined;
-      if (session) states.set(mono.id, monoState(session));
-      const count = mono.sessionId
-        ? monoReplies.counts.get(mono.sessionId)
-        : undefined;
-      if (count) unseen.set(mono.id, count);
-    }
-    return { states, unseen };
-    // The roster is read through its snapshot.
-  }, [monosSnap, sessions, monoReplies.counts]);
-  const monoRail = useStableValue(monoRailState);
-  const busyProjectPaths = useStableValue(
-    promptableSessions.flatMap((session) =>
-      session.busy && session.cwd ? [session.cwd] : [],
-    ),
-  );
-  const onOpenRailMono = useCallback(
-    (monoId: string) => void onOpenMono(monoId),
-    [onOpenMono],
-  );
-  const onDeleteRailMono = useCallback(
-    (monoId: string) => void onDeleteMono(monoId),
-    [onDeleteMono],
-  );
   // The memoized sidebar only skips a streamed batch if this keeps identity.
-  const sidebarMonos = useMemo(
-    () =>
-      monosEnabled
-        ? {
-            activeId: monoViewMono?.id,
-            states: monoRail.states,
-            unseenCounts: monoRail.unseen,
-            onOpen: onOpenRailMono,
-            onCreate: onCreateMono,
-            onDelete: onDeleteRailMono,
-          }
-        : undefined,
-    [
-      monosEnabled,
-      monoViewMono?.id,
-      monoRail,
-      onOpenRailMono,
-      onCreateMono,
-      onDeleteRailMono,
-    ],
-  );
-  const onDismissUpdate = useCallback(() => setUpdateNotice(null), []);
 
-  const chromeSurfaceOpen =
-    searchViewOpen ||
-    settingsOpen ||
-    inboxViewOpen ||
-    notesViewOpen ||
-    laterPageOpen;
-  const compactProjectRail = collapsedProjectRailMode === "compact";
-  const compactRailActive = compactProjectRail && !projectRailOpen;
-  const compactTitleNavigation =
-    IS_MAC && compactRailActive && !chromeSurfaceOpen;
-  const compactTitleBar = compactTitleNavigation && !monoCovers;
-  // In the chat layout settings are a window over the page, not a page.
-  const settingsPageOpen = settingsOpen && !chatLayout;
-  // The inset layout keeps its tabs across the top of the window at all
-  // times, with the rail and the card below them.
-  const titleBarSpansWindow = !chatLayout && (insetLayout || compactTitleBar);
-  const titleBarInBody = !insetLayout && !compactTitleBar;
   // Matches when the sidebar portals Explorer or Changes into the panel.
   const insetRightPanelShown =
-    insetLayout &&
     (rightPanelOpen || rightPanelClosing) &&
-    !settingsPageOpen &&
     !monoCovers &&
     !activeAppView &&
     // A page of its own takes the whole width.
-    !(chatLayout && shellPage) &&
-    // The Session tab is about the chat, which may have no project.
-    (chatLayout || looksLikeProject(sidebarCwd));
+    !shellPage;
   // The right panel grows from the card's edge and pushes the workspace. Its
   // own contents keep their full width and ride its edge.
   // A reversal mid-slide starts from wherever the width currently is.
@@ -15459,290 +14414,55 @@ function Workspace({
   // The same shared stats the sidebar's Changes tab reads, so the toggle
   // that opens it can carry its dot.
   const showRightPanelToggle =
-    insetLayout && !settingsPageOpen && looksLikeProject(sidebarCwd);
+    looksLikeProject(sidebarCwd);
   rightPanelToggleRef.current =
     showRightPanelToggle && !(monoCovers && monoViewMono) && !activeAppView
       ? onToggleRightPanel
       : null;
-  const rightPanelChanges = useProjectDiffStats(
-    gitCwd || sidebarCwd,
-    showRightPanelToggle && isLocalProject(sidebarCwd),
-  );
   const onToggleMonoOverview = () => setMonoOverviewOpen(!monoOverviewOpen);
   const onOpenMonoViewSettings = monoViewMono
     ? () => setMonoSettingsFor(monoViewMono.id)
     : undefined;
-  // A new session takes over from a Mono in view.
-  const onNewFromTitleBar = () => {
-    if (monoViewIdRef.current) closeMonoView();
-    onNew();
-  };
-  const workspaceTitleBar = (
-    <TitleBar
-      // A Mono in full view stands apart from the project's tabs, except
-      // in the inset layout, where it is one of them.
-      tabs={monoCovers && !insetLayout ? NO_TITLE_TABS : titleTabs}
-      content={
-        insetLayout && settingsPageOpen ? (
-          <div
-            ref={setSettingsHeaderHost}
-            data-settings-title
-            className="flex h-full min-w-0 flex-1"
-          />
-        ) : undefined
+  const projectTools = (
+    <ProjectTools
+      host={rightPanelHost}
+      tab={
+        !monoCovers && (rightPanelOpen || rightPanelClosing) && panelTab !== "session" && panelTab !== "checks"
+          ? rightPanelTab
+          : null
       }
-      mono={
-        monoCovers && monoViewMono && monoViewSession
-          ? { look: monoLook(monoViewMono), state: monoState(monoViewSession) }
-          : undefined
-      }
-      // The inset layout keeps these in the Mono's pane, under its tab.
-      onToggleMonoOverview={
-        monoCovers && !insetLayout ? onToggleMonoOverview : undefined
-      }
-      monoOverviewOpen={monoOverviewOpen}
-      onOpenMonoSettings={
-        monoCovers && !insetLayout ? onOpenMonoViewSettings : undefined
-      }
-      hideWindowControls={monoCovers && monoOverviewOpen && !!monoOverviewPanel}
-      activeId={
-        monoViewSession
-          ? insetLayout
-            ? (monoViewTabId ?? "")
-            : ""
-          : insetLayout && activeAppView
-            ? appViewTabId(activeAppView)
-            : activeTabId
-      }
-      cwd={sidebarCwd}
-      groupByProject={tabsAcrossProjects}
-      projectRailOpen={projectRailOpen}
-      sessionSidebarOpen={sessionSidebarOpen}
-      compactRail={!insetLayout && compactTitleNavigation}
-      inset={insetLayout}
-      rightPanelOpen={rightPanelOpen}
-      onToggleRightPanel={
-        showRightPanelToggle ? onToggleRightPanel : undefined
-      }
-      rightPanelDot={(rightPanelChanges?.files ?? 0) > 0}
-      rightPanelUnavailable={!!activeAppView}
-      canGoBack={!!monoViewId || tabVisitNav.canBack}
-      canGoForward={tabVisitNav.canForward}
-      onGoBack={onRailBack}
-      onGoForward={onRailForward}
-      onToggleSidebar={onToggleSidebar}
-      onToggleSessionSidebar={onToggleSessionSidebar}
-      onSelect={onSelectTitleTab}
-      onNewTerminal={onNewTerminal}
-      onNewSession={
-        insetLayout && !settingsPageOpen && looksLikeProject(sidebarCwd)
-          ? onNewFromTitleBar
-          : undefined
-      }
-      onOpenSettings={onOpenSettings}
-      onOpenInbox={onOpenInbox}
-      onOpenNotes={notesEnabled ? onOpenNotes : undefined}
-      onClose={onCloseDisplayedTab}
-      onCloseMany={onCloseDisplayedTabs}
-      onCloseAll={onCloseAllDisplayedTabs}
-      onArchiveTab={onArchiveTitleTab}
-      onDeleteTab={onDeleteTitleTab}
-      onReorder={onReorderDisplayedTabs}
-      onPlaceOnPane={onPlaceTabOnPane}
-      onPinFile={onPinFile}
-      recents={recents}
-      onSelectProject={onSelectProject}
-    />
-  );
-
-  const sessionSidebar = (
-    <Sidebar
       cwd={sidebarCwd}
       gitCwd={gitCwd}
-      worktreeTabStats={worktreeTabStats}
-      onSelectWorkspace={onSelectWorkspace}
-      workspaceSwitchPending={
-        workspaceNavigation.pending?.project === sidebarCwd
-      }
-      workspaceSwitchError={
-        workspaceNavigation.error?.project === sidebarCwd
-          ? workspaceNavigation.error.message
-          : undefined
-      }
-      explorerRootLabel={explorerRootLabel}
-      open={sessionSidebarOpen}
-      tab={insetLayout ? "sessions" : sidebarTab}
-      onTabChange={setSidebarTab}
-      rightPanel={
-        insetLayout && !settingsPageOpen && !monoCovers
-          ? {
-              host: rightPanelHost,
-              open:
-                (rightPanelOpen || rightPanelClosing) &&
-                (!chatLayout ||
-                  (panelTab !== "session" && panelTab !== "checks")),
-              bare: chatLayout,
-              tab: rightPanelTab,
-              onTabChange: showRightPanel,
-            }
-          : undefined
-      }
-      filesSearchOpen={filesSearchOpen}
-      onFilesSearchOpenChange={setFilesSearchOpen}
-      onOpenFilesSearch={onFindInProject}
-      searchFocusToken={searchFocusToken}
-      sessions={sidebarHistory}
-      busySessionIds={busySessionIds}
-      approvalSessionIds={approvalSessionIds}
+      rootLabel={explorerRootLabel}
       activeSessionId={activeSessionId}
-      status={historyFailed ? "error" : "idle"}
-      pending={historyPending}
-      onSelectSession={onSelectHistorySession}
-      onSelectRemoteSession={onSelectRemoteSession}
-      onRemoteSessionDeleted={onRemoteSessionDeleted}
-      onPrefetchSession={onPrefetchHistorySession}
-      onSessionNavigationOrder={onSessionNavigationOrder}
-      onPlaceSessionOnPane={onPlaceSessionOnPane}
-      onRenameSession={onRenameHistorySession}
-      onArchiveSession={onArchiveHistorySession}
-      onArchiveSessions={onArchiveHistorySessions}
-      onPinSession={onPinHistorySession}
-      onPinSessions={onPinHistorySessions}
-      onSetSessionLinkedWorkItem={onSetHistorySessionLinkedWorkItem}
-      reminders={sessionReminders.reminders}
-      onSetReminders={sessionReminders.schedule}
-      onCancelReminders={sessionReminders.cancel}
-      onDeleteSession={onDeleteHistorySession}
-      onDeleteSessions={onDeleteHistorySessions}
+      searching={filesSearchOpen}
+      onSearching={setFilesSearchOpen}
+      searchFocusToken={searchFocusToken}
       onOpenFile={onOpenFile}
       onOpenTerminal={onOpenTerminal}
       onFileMoved={onFileMoved}
       onFileDeleted={onFileDeleted}
-      canGoBack={
-        !!monoViewId ||
-        tabVisitNav.canBack ||
-        searchViewOpen ||
-        settingsPageOpen ||
-        inboxViewOpen ||
-        notesViewOpen ||
-        laterPageOpen
-      }
-      canGoForward={tabVisitNav.canForward}
-      onGoBack={onRailBack}
-      onGoForward={onRailForward}
       onOpenDiff={onOpenWorkingTreeDiff}
       onOpenAllChanges={onOpenAllChanges}
       onOpenCommit={onOpenCommit}
-      selectedDiffPath={
-        activeTab ? selectedChangePath(activeTab, gitCwd) : undefined
-      }
-      selectedDiffKind={activeTab ? selectedChangeKind(activeTab) : undefined}
-      selectedCommitSha={activeTab ? selectedCommitSha(activeTab) : undefined}
-      textHarness={
-        helperRouteForCheckout(sessions, gitCwd, active) ??
-        pickTextHarness(active?.harness)
-      }
-      recents={recents}
-      busyProjectPaths={busyProjectPaths}
-      liveAgents={liveAgents}
-      onSelectAgent={onSelectLiveAgent}
-      onSelectProject={onSelectProject}
-      onOpenProject={pickProject}
-      onRemoveProject={onRemoveProject}
-      monos={sidebarMonos}
-      monoViewActive={monoCovers}
-      onNew={onNew}
-      openSessions={openProjectSessions}
-      onNewTerminal={onNewTerminal}
-      onSearch={onOpenSearch}
-      onOpenInbox={onOpenInbox}
-      onOpenInboxItem={onOpenLinkedWorkItem}
-      onOpenNotes={notesEnabled ? onOpenNotes : undefined}
-      onOpenAutomations={onOpenAutomations}
-      onOpenArtifacts={onOpenArtifacts}
-      onGoToFile={onGoToFile}
-      searchActive={searchViewOpen}
-      inboxActive={inboxViewOpen}
-      notesActive={notesViewOpen}
-      automationsActive={automationsViewOpen}
-      artifactsActive={artifactsViewOpen}
-      notesEnabled={notesEnabled}
-      // The inset layout has no project rail: the sidebar header's menu
-      // switches projects.
-      projectRailOpen={!insetLayout && projectRailOpen}
-      compactProjectRail={!insetLayout && compactProjectRail}
-      titleBarAbove={insetLayout || compactTitleBar}
-      inset={insetLayout}
-      onToggleProjectRail={onToggleProjectRail}
-      unseenFinishedIds={unseenFinishedIds}
-      failedTurnErrors={failedTurnErrors}
-      inboxUnseen={inboxUnseen}
-      linkedSessionUpdateIds={linkedSessionUpdateIds}
-      settingsOpen={settingsPageOpen}
-      settingsSection={settingsSection}
-      onOpenSettings={onOpenSettings}
-      onOpenNotificationSettings={onOpenNotificationSettings}
-      onSelectSettingsSection={onSelectSettingsSection}
-      onCloseSettings={onCloseSettings}
-      updateNotice={updateNotice}
-      onOpenWhatsNew={onOpenWhatsNew}
-      onDismissUpdate={onDismissUpdate}
+      selectedPath={activeTab ? selectedChangePath(activeTab, gitCwd) : undefined}
+      selectedKind={activeTab ? selectedChangeKind(activeTab) : undefined}
+      selectedSha={activeTab ? selectedCommitSha(activeTab) : undefined}
+      textHarness={helperRouteForCheckout(sessions, gitCwd, active) ?? pickTextHarness(active?.harness)}
     />
   );
 
-  const usageFooter =
-    (chromeSurfaceOpen && !(insetLayout && activeAppView)) ||
-    (monoCovers && !insetLayout) ? null : (
-      <UsageFooter
-        pressureSlot={setPressureChipHost}
-        providers={usageProviders}
-        session={usageSession}
-        project={usageSource?.cwd ?? projectCwd}
-        onSelectAccount={onSelectProviderAccount}
-        onManageAccounts={() => openSettings("providers", "provider-accounts")}
-        // A Mono in full view has no terminal of its own.
-        terminals={monoCovers ? undefined : runningTerminals}
-        terminalOpen={!monoCovers && runningTerminalOpen}
-        onToggleTerminal={onToggleRunningTerminal}
-        onNewTerminal={
-          !monoCovers && looksLikeProject(projectCwd)
-            ? onNewTerminal
-            : undefined
-        }
-        onToggleProjectTerminal={
-          !monoCovers && looksLikeProject(projectCwd)
-            ? onToggleProjectTerminal
-            : undefined
-        }
-        projectTerminalActive={
-          !monoCovers &&
-          !!currentProjectDock &&
-          currentProjectDock.pane.files.length > 0
-        }
-        projectTerminalOpen={!monoCovers && !!currentProjectDock?.open}
-        inset={insetLayout}
-      />
-    );
-
-  // ---- The chat layout: one list of chats, panes with their own tabs.
+  // ---- The window: one list of chats, panes with their own tabs.
   const allChatRows = useMemo(
     () =>
-      chatLayout
-        ? chatsAcrossProjects(
+      chatsAcrossProjects(
             machineChats.rows.length
               ? [...history, ...machineChats.rows]
               : history,
             promptableSessions,
             orchestrationRuns,
-          )
-        : [],
-    [
-      chatLayout,
-      history,
-      machineChats,
-      promptableSessions,
-      orchestrationRuns,
-    ],
+          ),
+    [history, machineChats, promptableSessions, orchestrationRuns],
   );
   const allChats = useStableValue(allChatRows, sameSessionSummaries);
   /** The project a chat is in and its machine, for a line about the chat. */
@@ -15781,7 +14501,7 @@ function Workspace({
   const { projects: shellProjects, projectOf: shellProjectOf } =
     useShellProjects(recents);
   // Closing a tab stays in its pane, so no other pane changes what it shows.
-  if (chatLayout && !settingsOpen && activeTabId)
+  if (!settingsOpen && activeTabId)
     displayedTabNavigation.current = {
       tabs: (paneOfTab(deck, activeTabId)?.tabIds ?? []).map((id) => ({ id })),
       activeId: activeTabId,
@@ -15795,7 +14515,6 @@ function Workspace({
     anchor: HTMLElement;
   } | null>(null);
   openPlusRef.current = () => {
-    if (!chatLayout) return false;
     leavePages();
     const paneId = focusedPane(deck).id;
     // A page can cover the panes until the next frame.
@@ -15808,8 +14527,7 @@ function Workspace({
     return true;
   };
   const trafficLightsVisible = useTrafficLightsVisible();
-  const stripTabs: StripTab[] = chatLayout
-    ? tabs.map((tab) => {
+  const stripTabs: StripTab[] = tabs.map((tab) => {
         const cwd = workspaceTabCwd(tab, sessions);
         const project = cwd ? shellProjectOf(cwd) : null;
         const chatIds = leafIds(tab.layout).filter((id) =>
@@ -15853,8 +14571,7 @@ function Workspace({
           dirty: title.dirty,
           closable: titleTabClosable(title, tabs.length),
         };
-      })
-    : [];
+      });
   const openChatIds = useMemo(
     () => new Set(tabs.flatMap((tab) => leafIds(tab.layout))),
     [tabs],
@@ -15882,10 +14599,7 @@ function Workspace({
     setActiveTabId(tab.id);
     setComposerFocused(true);
     window.setTimeout(() =>
-      changeDeck((now) => {
-        const pane = beside ? paneOfTab(now, beside) : undefined;
-        return pane ? dropDeckTab(now, tab.id, pane.id, dir === "right" ? "right" : "bottom") : now;
-      }),
+      changeDeck((now) => (beside ? splitDeckTab(now, tab.id, beside, dir === "right" ? "right" : "bottom") : now)),
     );
   };
   /** The folder for a chat without a project: where new chats run, or the place named. */
@@ -15933,7 +14647,7 @@ function Workspace({
       const session = {
         ...newWorkspaceSession(
           cwd,
-          chatLayout ? loadShellSettings().access : sessionDefaults?.runtimeMode,
+          loadShellSettings().access,
         ),
         ...(branch
           ? {
@@ -15952,15 +14666,7 @@ function Workspace({
       setComposerFocusToken((token) => token + 1);
       return session.id;
     },
-    [
-      activateTab,
-      appendTab,
-      changeDeck,
-      chatLayout,
-      chatPlace,
-      leavePages,
-      sessionDefaults?.runtimeMode,
-    ],
+    [activateTab, appendTab, changeDeck, chatPlace, leavePages, sessionDefaults?.runtimeMode],
   );
   /** Finds the folder a branch is checked out in, or makes one. */
   const branchFolder = useCallback(
@@ -15984,7 +14690,7 @@ function Workspace({
     null,
   );
   useRememberLastLines(sessions);
-  useKeepVersions(sessions, chatLayout);
+  useKeepVersions(sessions, true);
   usePages();
   const lastChatRef = useRef<string | undefined>(undefined);
   if (active) lastChatRef.current = active.id;
@@ -16107,11 +14813,9 @@ function Workspace({
   const shellProjectMenu = useProjectMenu({
     onRemoveProject,
     onOpenNotificationSettings,
-    railOptions: true,
-    chat: true,
   });
   const pinnedProjectKeys = new Set(
-    chatLayout ? loadPinnedProjects().map(projectKey) : [],
+    loadPinnedProjects().map(projectKey),
   );
   const projectPagePath =
     shellPage?.kind === "project" ? shellPage.path : undefined;
@@ -16263,16 +14967,14 @@ function Workspace({
   );
   const shellValue = useMemo<ShellContextValue | null>(
     () =>
-      chatLayout
-        ? {
+      ({
             projects: shellProjects,
             projectOf: shellProjectOf,
             chats: allChats,
             stateOf: chatStateOf,
             ...shellActions,
-          }
-        : null,
-    [chatLayout, shellProjects, shellProjectOf, allChats, chatStateOf, shellActions],
+          }),
+    [shellProjects, shellProjectOf, allChats, chatStateOf, shellActions],
   );
   const newMarkdownFile = useCallback(
     async (folder: string) => {
@@ -16351,8 +15053,9 @@ function Workspace({
   const shellCurrentProject = shellProjectOf(sidebarCwd);
   newChatRef.current = () => void startChat(shellCurrentProject?.path ?? null);
   const chatSidebar =
-    chatLayout && sessionSidebarOpen ? (
+    sessionSidebarOpen ? (
       <ChatSidebar
+        onOrder={onSessionNavigationOrder}
         newsRef={setSidebarNews}
         page={shellPageName}
         chats={allChats}
@@ -16445,61 +15148,61 @@ function Workspace({
     at: { visible: boolean; focused: boolean },
   ) => (
     <PaneTree
-                                        {...sessionPaneProps}
-                                        visible={
-                                          at.visible &&
-                                          !inboxViewOpen &&
-                                          !monoCovers
-                                        }
-                                        layout={tab.layout}
-                                        sessions={sessions}
-                                        editorPanes={[
-                                          ...tab.editorPanes,
-                                          ...(tab.terminalPanes ?? []),
-                                        ]}
-                                        dirtyFileIds={dirtyFiles}
-                                        fileErrorCounts={fileErrorCounts}
-                                        focusedId={
-                                          at.focused &&
-                                          !monoViewId &&
-                                          !inboxViewOpen &&
-                                          !tab.diffFocused &&
-                                          !projectTerminalFocused
-                                            ? tab.focusedId
-                                            : ""
-                                        }
-                                        addToChatSessionId={
-                                          tab.id === activeTabId
-                                            ? active?.id
-                                            : undefined
-                                        }
-                                        composerFocused={
-                                          composerFocused &&
-                                          !projectTerminalFocused &&
-                                          !monoViewId
-                                        }
-                                        composerFocusToken={composerFocusToken}
-                                        onSelectFile={onSelectFileSurface}
-                                        onCloseFile={onCloseFile}
-                                        onCloseOtherFiles={onCloseOtherFiles}
-                                        onPinFile={onPinFile}
-                                        onReorderFiles={onReorderFiles}
-                                        onFileDirtyChange={onFileDirtyChange}
-                                        onFileErrorCountChange={
-                                          onFileErrorCountChange
-                                        }
-                                        transcriptPool={transcriptPool}
-                                        onRatio={(splitId, index, ratio) =>
-                                          onRatio(tab.id, splitId, index, ratio)
-                                        }
-                                        editorNavigation={editorNavigation}
-                                        onUpdatePlan={onUpdatePlan}
-                                        onMovePane={onMovePane}
-                                        onDetachPane={onDetachPane}
-                                        onTerminalMetaChange={
-                                          onTerminalMetaChange
-                                        }
-                                      />
+      {...sessionPaneProps}
+      visible={
+        at.visible &&
+        !inboxViewOpen &&
+        !monoCovers
+      }
+      layout={tab.layout}
+      sessions={sessions}
+      editorPanes={[
+        ...tab.editorPanes,
+        ...(tab.terminalPanes ?? []),
+      ]}
+      dirtyFileIds={dirtyFiles}
+      fileErrorCounts={fileErrorCounts}
+      focusedId={
+        at.focused &&
+        !monoViewId &&
+        !inboxViewOpen &&
+        !tab.diffFocused &&
+        !projectTerminalFocused
+          ? tab.focusedId
+          : ""
+      }
+      addToChatSessionId={
+        tab.id === activeTabId
+          ? active?.id
+          : undefined
+      }
+      composerFocused={
+        composerFocused &&
+        !projectTerminalFocused &&
+        !monoViewId
+      }
+      composerFocusToken={composerFocusToken}
+      onSelectFile={onSelectFileSurface}
+      onCloseFile={onCloseFile}
+      onCloseOtherFiles={onCloseOtherFiles}
+      onPinFile={onPinFile}
+      onReorderFiles={onReorderFiles}
+      onFileDirtyChange={onFileDirtyChange}
+      onFileErrorCountChange={
+        onFileErrorCountChange
+      }
+      transcriptPool={transcriptPool}
+      onRatio={(splitId, index, ratio) =>
+        onRatio(tab.id, splitId, index, ratio)
+      }
+      editorNavigation={editorNavigation}
+      onUpdatePlan={onUpdatePlan}
+      onMovePane={onMovePane}
+      onDetachPane={onDetachPane}
+      onTerminalMetaChange={
+        onTerminalMetaChange
+      }
+    />
   );
   const sidebarOpener = sessionSidebarOpen ? undefined : (
           <div
@@ -16533,7 +15236,7 @@ function Workspace({
       {IS_MAC ? null : <WindowControls />}
     </div>
   );
-  const deckView = chatLayout ? (
+  const deckView = (
     <DeckView
       onSplitTerminal={splitTerminal}
       deck={deck}
@@ -16600,12 +15303,12 @@ sidebarOpener
           });
       }}
     />
-  ) : null;
+  );
   // Beside a page, a file or a terminal, the panel stays with the chat you came from.
   const panelChat = active ?? sessions.find((session) => session.id === lastChatRef.current);
   const panelCwd = active ? sessionWorkCwd(active) : gitCwd;
   const panelHasProject = looksLikeProject(sidebarCwd);
-  const sidePanel = chatLayout ? (
+  const sidePanel = (
     <SidePanel
       tab={panelTab}
       onTab={showPanelTab}
@@ -16657,7 +15360,7 @@ sidebarOpener
         }
       />
     </SidePanel>
-  ) : null;
+  );
   // The files window may show a folder of any project, whatever is in front.
   const openFileOf = (path: string, root?: string, changes = false, navigation?: EditorNavigation) => {
     const own = [...shellProjects]
@@ -16721,7 +15424,6 @@ sidebarOpener
       });
     },
     openProject: (path) => {
-      if (!chatLayout) return openProjects([path]);
       setRecents(rememberProject(path));
       leavePages();
       setProjectTab("chats");
@@ -16803,14 +15505,12 @@ sidebarOpener
                       notificationSettingsRequest={notificationSettingsRequest}
                       recents={recents}
                       cwd={sidebarCwd}
-                      sessions={chatLayout ? allChats : sidebarHistory}
-                      placeOf={chatLayout ? placeOfChat : undefined}
+                      sessions={allChats}
+                      placeOf={placeOfChat}
                       liveSessions={sessions}
                       onRemoveWorktree={onRemoveWorktree}
                       onCheckWorktreeRemoval={onCheckWorktreeRemoval}
                       onDeleteWorktreeSessions={onDeleteWorktreeSessions}
-                      besideRail
-                      headerHost={insetLayout ? settingsHeaderHost : undefined}
                       onClose={onCloseSettings}
                       onSelectSection={onSelectSettingsSection}
                       onOpenSession={onOpenArchivedSession}
@@ -16821,10 +15521,6 @@ sidebarOpener
                         onRemoveProject(path, { purgeData: true })
                       }
                       onOpenWhatsNew={onOpenWhatsNew}
-                      collapsedProjectRailMode={collapsedProjectRailMode}
-                      onCollapsedProjectRailModeChange={
-                        setCollapsedProjectRailMode
-                      }
                       onOpenContextFile={(path) => {
                         onCloseSettings();
                         onOpenFile(path);
@@ -16925,62 +15621,23 @@ sidebarOpener
     <OrchestrationActions.Provider value={orchestrationActions}>
       <OrchestrationWorkers.Provider value={orchestrationWorkers}>
         <div
-          className={`workspace-background flex h-full flex-col text-content ${
-            chatLayout
-              ? "cs-window inset-shell"
-              : insetLayout
-              ? "inset-shell inset-outer"
-              : HAS_NATIVE_GLASS
-                ? "bg-background-base/[var(--window-background-opacity)]"
-                : "bg-background-base"
-          }`}
+          className="workspace-background flex h-full flex-col text-content cs-window inset-shell"
         >
-          {titleBarSpansWindow ? workspaceTitleBar : null}
           <div className="flex min-h-0 min-w-0 flex-1">
-            {chatLayout ? (
-              <>
-                {chatSidebar}
-                {/* Kept for the explorer, changes and history it puts in the
-                    right panel; its own lists stay hidden. */}
-                <div hidden>{sessionSidebar}</div>
-              </>
-            ) : insetLayout ? (
-              <div
-                ref={setInsetRailHost}
-                className="inset-rail-host flex h-full shrink-0"
-              >
-                {sessionSidebar}
-              </div>
-            ) : null}
-            {/* `contents` keeps the classic layout's flat row; the inset
-                layout stacks the tabs, the card and the footer. */}
+            {chatSidebar}
+            {projectTools}
             <div
-              className={
-                insetLayout
-                  ? "flex min-h-0 min-w-0 flex-1 flex-col"
-                  : "contents"
-              }
+              className="flex min-h-0 min-w-0 flex-1 flex-col"
             >
               <div
-                className={
-                  chatLayout
-                    ? "cs-canvas flex min-h-0 min-w-0 flex-1 overflow-hidden"
-                    : insetLayout
-                    ? "inset-card mr-1.5 flex min-h-0 min-w-0 flex-1 overflow-hidden rounded-[10px] border border-stroke"
-                    : "contents"
-                }
+                className="cs-canvas flex min-h-0 min-w-0 flex-1 overflow-hidden"
               >
-                {insetLayout ? null : sessionSidebar}
-
                 <div
-                  className={`flex min-h-0 min-w-0 flex-1 flex-col${
-                    insetLayout ? "" : " body-glass"
-                  }`}
+                  className="flex min-h-0 min-w-0 flex-1 flex-col"
                 >
                   <div
                     className={
                       searchViewOpen ||
-                      settingsPageOpen ||
                       inboxViewOpen ||
                       notesViewOpen ||
                       laterPageOpen
@@ -16989,14 +15646,12 @@ sidebarOpener
                     }
                     aria-hidden={
                       searchViewOpen ||
-                      settingsPageOpen ||
                       inboxViewOpen ||
                       notesViewOpen ||
                       laterPageOpen
                     }
                     inert={
                       searchViewOpen ||
-                      settingsPageOpen ||
                       inboxViewOpen ||
                       notesViewOpen ||
                       laterPageOpen ||
@@ -17046,8 +15701,6 @@ sidebarOpener
                     ) : null}
                     <div className="flex min-h-0 min-w-0 flex-1">
                       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-                        {titleBarInBody ? workspaceTitleBar : null}
-
                         <main className="relative flex min-h-0 min-w-0 flex-1">
                           <div
                             ref={dockGridRef}
@@ -17100,29 +15753,7 @@ sidebarOpener
                               style={{ gridArea: "main" }}
                             >
                               <div className="relative min-h-0 min-w-0 flex-1">
-                                {chatLayout
-                                  ? deckView
-                                  : tabs.map((tab) => (
-                                      <div
-                                        key={tab.id}
-                                        data-workspace-tab={tab.id}
-                                        aria-hidden={
-                                          tab.id !== activeTabId || monoCovers
-                                        }
-                                        className={
-                                          tab.id === activeTabId && !monoCovers
-                                            ? "absolute inset-0 flex h-full min-h-0 flex-col"
-                                            : "hidden"
-                                        }
-                                      >
-                                        <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
-                                          {renderWorkspaceTab(tab, {
-                                            visible: tab.id === activeTabId,
-                                            focused: tab.id === activeTabId,
-                                          })}
-                                        </div>
-                                      </div>
-                                    ))}
+                                {deckView}
                                 {sessions
                                   .filter((session) =>
                                     isMonoSession(session.id),
@@ -17141,8 +15772,7 @@ sidebarOpener
                                             : "hidden"
                                         }
                                       >
-                                        {insetLayout &&
-                                        visible &&
+                                        {visible &&
                                         monoViewMono ? (
                                           <MonoViewActions
                                             name={monoLook(monoViewMono).name}
@@ -17195,7 +15825,7 @@ sidebarOpener
                                           openMonoSessionId={shownMonoSessionId}
                                           // The inset footer stays under a
                                           // Mono and shows its usage.
-                                          monoComposerUsage={!insetLayout}
+                                          monoComposerUsage={false}
                                         />
                                       </div>
                                     );
@@ -17217,7 +15847,6 @@ sidebarOpener
                               recents={recents}
                               visible={
                                 !searchViewOpen &&
-                                !settingsPageOpen &&
                                 !inboxViewOpen &&
                                 !notesViewOpen &&
                                 !laterPageOpen &&
@@ -17237,38 +15866,28 @@ sidebarOpener
                     </div>
                   </div>
                   {searchViewOpen ||
-                  (insetLayout && openAppViews.includes("search")) ? (
+                  (openAppViews.includes("search")) ? (
                     <AppViewSurface active={searchViewOpen}>
-                      {chatLayout ? pageBar : null}
+                      {pageBar}
                       <SearchView
-                        tabbed={insetLayout}
                         open={searchViewOpen}
                         cwd={gitCwd}
                         recents={recents}
-                        history={chatLayout ? allChats : projectHistory}
-                        includeArchived={chatLayout}
-                        placeOf={chatLayout ? placeOfChat : undefined}
+                        history={allChats}
+                        placeOf={placeOfChat}
                         // The project in front may be in a worktree of its own.
                         elsewhere={
-                          chatLayout
-                            ? shellProjects
+                          shellProjects
                                 .filter(({ key }) => key !== shellProjectOf(gitCwd)?.key)
                                 .map(({ path }) => path)
-                            : undefined
                         }
                         sessions={sessions.filter((session) => !session.inboxAsk)}
                         focusToken={searchViewFocusToken}
-                        besideRail={
-                          insetLayout || projectRailOpen || compactProjectRail
-                        }
-                        compactRail={!insetLayout && compactRailActive}
                         onClose={onLeaveSearch}
                         onToggleSidebar={onToggleSidebar}
                         onOpenFile={
-                          chatLayout
-                            ? (path, navigation) =>
+                          (path, navigation) =>
                                 openFileOf(path, undefined, false, navigation)
-                            : onOpenFile
                         }
                         onOpenSession={(sessionId, blockId, query) => {
                           if (blockId)
@@ -17305,18 +15924,13 @@ sidebarOpener
                       })}
                   </div>
                   {inboxViewOpen ||
-                  (insetLayout && openAppViews.includes("inbox")) ? (
+                  (openAppViews.includes("inbox")) ? (
                     <AppViewSurface active={inboxViewOpen}>
                       <InboxView
-                        tabbed={insetLayout}
                         active={inboxViewOpen}
                         cwd={sidebarCwd}
                         scopeProject={appViewScope}
                         recents={recents}
-                        besideRail={
-                          insetLayout || projectRailOpen || compactProjectRail
-                        }
-                        compactRail={!insetLayout && compactRailActive}
                         onClose={onLeaveInbox}
                         onToggleSidebar={onToggleSidebar}
                         onStart={onStartInboxItem}
@@ -17332,15 +15946,10 @@ sidebarOpener
                     </AppViewSurface>
                   ) : null}
                   {notesViewOpen ||
-                  (insetLayout && notesEnabled && openAppViews.includes("notes")) ? (
+                  (notesEnabled && openAppViews.includes("notes")) ? (
                     <AppViewSurface active={notesViewOpen}>
                       <NotesView
-                        tabbed={insetLayout}
                         active={notesViewOpen}
-                        besideRail={
-                          insetLayout || projectRailOpen || compactProjectRail
-                        }
-                        compactRail={!insetLayout && compactRailActive}
                         cwd={projectCwd}
                         scopeProject={appViewScope}
                         recents={recents}
@@ -17350,56 +15959,29 @@ sidebarOpener
                     </AppViewSurface>
                   ) : null}
                   {artifactsViewOpen ||
-                  (insetLayout && openAppViews.includes("artifacts")) ? (
+                  (openAppViews.includes("artifacts")) ? (
                     <AppViewSurface active={artifactsViewOpen}>
-                      {chatLayout ? pageBar : null}
-                      {chatLayout ? (
-                        <ArtifactsPage
-                          active={artifactsViewOpen}
-                          chats={allChats}
-                          projectOf={shellProjectOf}
-                          onOpen={(item) => {
-                            onLeaveArtifacts();
-                            if (item.artifactId) void openSavedArtifact(item.artifactId);
-                            else if (item.path) onOpenFile(item.path, undefined, { pin: true });
-                          }}
-                        />
-                      ) : (
-                      <LibraryView
-                        tabbed={insetLayout}
+                      {pageBar}
+                      <ArtifactsPage
                         active={artifactsViewOpen}
-                        besideRail={
-                          insetLayout || projectRailOpen || compactProjectRail
-                        }
-                        compactRail={!insetLayout && compactRailActive}
-                        cwd={sidebarCwd}
-                        onClose={onLeaveArtifacts}
-                        onToggleSidebar={onToggleSidebar}
-                        onOpenFile={(path) => {
+                        chats={allChats}
+                        projectOf={shellProjectOf}
+                        onOpen={(item) => {
                           onLeaveArtifacts();
-                          onOpenFile(path);
-                        }}
-                        onOpenSession={(sessionId) => {
-                          onLeaveArtifacts();
-                          void onSelectHistorySession(sessionId);
+                          if (item.artifactId) void openSavedArtifact(item.artifactId);
+                          else if (item.path) onOpenFile(item.path, undefined, { pin: true });
                         }}
                       />
-                      )}
                     </AppViewSurface>
                   ) : null}
                   {automationsViewOpen ||
-                  (insetLayout && openAppViews.includes("automations")) ? (
+                  (openAppViews.includes("automations")) ? (
                     <AppViewSurface active={automationsViewOpen}>
-                      {chatLayout ? pageBar : null}
+                      {pageBar}
                       <AutomationsView
-                        tabbed={insetLayout}
-                        besideRail={
-                          insetLayout || projectRailOpen || compactProjectRail
-                        }
-                        compactRail={!insetLayout && compactRailActive}
                         cwd={projectCwd}
-                        // The chat layout has one list for all projects.
-                        scopeProject={chatLayout ? undefined : appViewScope}
+                        // The window has one list for all projects.
+                        scopeProject={undefined}
                         recents={recents}
                         onClose={onLeaveAutomations}
                         onToggleSidebar={onToggleSidebar}
@@ -17416,10 +15998,9 @@ sidebarOpener
                       {shellPageView}
                     </AppViewSurface>
                   ) : null}
-                  {settingsPageOpen ? settingsView : null}
-                  {insetLayout ? null : usageFooter}
+
                 </div>
-                {insetLayout ? (
+                {(
                   // Part of the card: the project tools beside the
                   // workspace, behind a hairline.
                   <div
@@ -17431,13 +16012,7 @@ sidebarOpener
                         : "hidden"
                     }
                   >
-                    {chatLayout ? sidePanel : (
-                    <div
-                      ref={setRightPanelHost}
-                      aria-label="Project tools"
-                      className="flex min-h-0 flex-1 flex-col"
-                    />
-                    )}
+                    {sidePanel}
                     <div
                       role="separator"
                       aria-orientation="vertical"
@@ -17454,20 +16029,12 @@ sidebarOpener
                       onDoubleClick={rightPanelResize.onDoubleClick}
                     />
                   </div>
-                ) : null}
+                )}
               </div>
-              {insetLayout && !chatLayout
-                ? (usageFooter ??
-                  // Settings has no footer, so the card runs down to the same
-                  // gutter as its right edge.
-                  <div
-                    className={`${settingsPageOpen ? "h-1.5" : "h-[30px]"} shrink-0`}
-                  />)
-                : null}
             </div>
           </div>
 
-          {chatLayout && settingsOpen ? (
+          {settingsOpen ? (
             <SettingsWindow
               section={settingsSection}
               own={{
@@ -17516,7 +16083,7 @@ sidebarOpener
                 else if (id.startsWith("new-"))
                   startFrom(id.slice(4) as NewTabKind, null);
               }}
-              moreActions={chatLayout ? SHELL_ACTIONS : undefined}
+              moreActions={SHELL_ACTIONS}
               onClose={() => setFilePickerOpen(false)}
             />
           ) : null}
@@ -17532,37 +16099,26 @@ sidebarOpener
             />
           )}
           <HarnessUpdateNotice
-            slot={chatLayout ? sidebarNews : undefined}
+            slot={sidebarNews}
             topOffset={
               noticeTop + (reminderNoticesHeight ? reminderNoticesHeight + 8 : 0)
             }
             onHeightChange={setHarnessUpdateHeight}
-          />
-          <NewLayoutNotice
-            topOffset={
-              noticeTop +
-              (reminderNoticesHeight ? reminderNoticesHeight + 8 : 0) +
-              (harnessUpdateHeight ? harnessUpdateHeight + 8 : 0)
-            }
-            onHeightChange={setNewLayoutNoticeHeight}
           />
           <ResourcePressureNotice
             sessions={sessionsRef}
             onStopAgent={(id) => onStop(id, true)}
             onStopSession={onStop}
             onPressureChange={transcriptPool.setResourcePressure}
-            chipHost={pressureChipHost}
-            insetChip={insetLayout}
+            chipHost={sidebarNews}
           />
           <ApprovalToasts
             notices={hiddenApprovalToasts}
-            chat={chatLayout}
             overDialog={settingsOpen || filePickerOpen}
             topOffset={
               noticeTop +
               (reminderNoticesHeight ? reminderNoticesHeight + 8 : 0) +
-              (harnessUpdateHeight ? harnessUpdateHeight + 8 : 0) +
-              (newLayoutNoticeHeight ? newLayoutNoticeHeight + 8 : 0)
+              (harnessUpdateHeight ? harnessUpdateHeight + 8 : 0)
             }
             onFocusSession={onOpenApprovalSession}
             onApproval={onApproval}
@@ -17599,13 +16155,6 @@ sidebarOpener
           <ActivityBridge_w3b sessions={sessions} />
           {/* [w3-c] mounts */}
           <ComputerUseHost_w3c />
-          {providerSignInRequest ? (
-            <ProviderSignInDialog
-              key={providerSignInRequest.key}
-              harness={providerSignInRequest.harness}
-              onClose={() => setProviderSignInRequest(null)}
-            />
-          ) : null}
         </div>
         <TranscriptPoolOutlet pool={transcriptPool} />
       </OrchestrationWorkers.Provider>
@@ -17646,11 +16195,6 @@ function lastUserBlockId(session: Session): string | undefined {
     if (session.blocks[i]?.role === "user") return session.blocks[i]?.id;
   }
   return undefined;
-}
-
-function providerSignInRequestKey(session: Session): string {
-  const lastBlockId = session.blocks[session.blocks.length - 1]?.id;
-  return `${session.id}:${lastUserBlockId(session) ?? lastBlockId ?? "auth"}`;
 }
 
 function selectedChangePath(

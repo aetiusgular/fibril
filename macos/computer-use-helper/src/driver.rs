@@ -1,5 +1,17 @@
 //! How the helper starts Cua Driver for one runtime.
 //!
+//! On macOS an agent's runtime is Cua's private worker, `cua-driver
+//! __private-worker`, since that is the only process without a socket whose
+//! main thread draws Cua's cursor. `mcp --direct` never does there. Read in
+//! Cua 0.84.1: `run_long_lived` starts the overlay for `serve` and the worker
+//! only (`cua-driver/src/platform_main.rs`, `main.rs:658`, `:799-814`), and
+//! `input/skylight.rs:864` names direct MCP as a case without it. The worker
+//! is what Cua's own SDK starts for a host app
+//! (`cua-driver-sdk/src/worker.rs:234-311`); its answers name a protocol
+//! version, and the driver ships inside the helper, so the two always match.
+//!
+//! Everywhere else, and for Fibril's live picture, it is `mcp --direct`:
+//!
 //! One child per runtime: `cua-driver mcp --direct --embedded`, which runs
 //! Cua's runtime in that process and talks MCP on its stdio. No socket, so no
 //! other process of this user can connect and drive the granted apps (Mac
@@ -92,6 +104,21 @@ pub fn direct_launch(driver: &Path, manifest: &Path, home: &Path) -> Launch {
     Launch {
         program: driver.to_path_buf(),
         args: vec!["mcp".into(), "--direct".into(), "--embedded".into()],
+        env,
+    }
+}
+
+/// Cua's private worker for the same host. Its mode and manifest go in with
+/// the first message, see `McpClient::worker`.
+pub fn worker_launch(driver: &Path, generation: &str, home: &Path) -> Launch {
+    let mut env = base_env(home);
+    env.push(("CUA_DRIVER_EMBEDDED".into(), "1".into()));
+    env.push(("CUA_DRIVER_HOST_BUNDLE_ID".into(), HELPER_BUNDLE_ID.into()));
+    Launch {
+        program: driver.to_path_buf(),
+        args: ["__private-worker", "--generation", generation]
+            .map(String::from)
+            .to_vec(),
         env,
     }
 }

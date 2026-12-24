@@ -1,4 +1,3 @@
-import { loadChatLayout } from "../../chat-shell/model/chatLayout";
 import { capabilityOn } from "../../chat-shell/model/shellSettings";
 import { harnessCan } from "../../../integrations/harness/core/capabilities";
 import type { HarnessLaunchMcpServer } from "../../../integrations/harness/core/types";
@@ -82,7 +81,7 @@ export function computerUseOffer(
   const sw = (context.switchFor ?? chatSwitch)(session.id);
   const block = computerUseBlock(session, context, sw);
   if (block) return { offered: false, switch: sw, block };
-  if (loadChatLayout() && !capabilityOn("computerUse"))
+  if (!capabilityOn("computerUse"))
     return { offered: false, switch: sw };
   if (!sw.on) return { offered: false, switch: sw };
   return { offered: true, switch: sw };

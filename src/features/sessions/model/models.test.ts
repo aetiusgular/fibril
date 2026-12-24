@@ -293,19 +293,12 @@ describe("provider defaults", () => {
       setHarnessModels("pi", pi("gpt-6.2-sol", "gpt-6-luna"));
       expect(preferredModelId("pi")).toBe("pi:gpt-6.2-sol");
     });
-
-    it("changes nothing in the older layouts", () => {
-      localStorage.setItem("fibril.chatLayout", "0");
-      savePickedModel("claude", "claude:haiku-4.5");
-      expect(preferredModelId("claude")).toBe(defaultModelId("claude"));
-    });
   });
 
   it("keeps catalog defaults when nothing is saved", () => {
-    localStorage.setItem("fibril.chatLayout", "0");
     expect(defaultSessionChoice()).toEqual({
-      harness: "cursor",
-      model: defaultModelId("cursor"),
+      harness: "pi",
+      model: preferredModelId("pi"),
     });
   });
 

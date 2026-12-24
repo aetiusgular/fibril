@@ -1,5 +1,4 @@
 import type { HarnessId } from "./session";
-import { HARNESSES } from "./session";
 import type { SessionSummary } from "../data/sessionStore";
 
 export type SessionTimeFilter = "all" | "today" | "7d" | "30d";
@@ -31,50 +30,6 @@ export const DEFAULT_SESSION_SIDEBAR_FILTERS: SessionSidebarFilters = {
   time: "all",
   status: DEFAULT_SESSION_STATUS_FILTER,
 };
-
-const FILTERS_KEY = "fibril.sessionSidebarFilters";
-
-export function harnessesInSessions(rows: SessionSummary[]): HarnessId[] {
-  const seen = new Set<HarnessId>();
-  for (const row of rows) seen.add(row.harness);
-  return HARNESSES.filter((harness) => seen.has(harness));
-}
-
-export function loadSessionSidebarFilters(): SessionSidebarFilters {
-  try {
-    const raw = localStorage.getItem(FILTERS_KEY);
-    if (!raw) {
-      const legacyArchived =
-        localStorage.getItem("fibril.sessionsShowArchived") === "1";
-      return legacyArchived
-        ? { ...DEFAULT_SESSION_SIDEBAR_FILTERS, showArchived: true }
-        : DEFAULT_SESSION_SIDEBAR_FILTERS;
-    }
-    const parsed = JSON.parse(raw) as Partial<SessionSidebarFilters>;
-    return {
-      showArchived: parsed.showArchived === true,
-      hiddenHarnesses: Array.isArray(parsed.hiddenHarnesses)
-        ? parsed.hiddenHarnesses.filter(isHarnessId)
-        : [],
-      time: isTimeFilter(parsed.time) ? parsed.time : "all",
-      status: {
-        working: parsed.status?.working === true,
-        needsApproval: parsed.status?.needsApproval === true,
-        done: parsed.status?.done === true,
-      },
-    };
-  } catch {
-    return DEFAULT_SESSION_SIDEBAR_FILTERS;
-  }
-}
-
-export function saveSessionSidebarFilters(filters: SessionSidebarFilters) {
-  try {
-    localStorage.setItem(FILTERS_KEY, JSON.stringify(filters));
-  } catch {
-    // private mode / quota
-  }
-}
 
 export function hasActiveSessionFilters(
   filters: SessionSidebarFilters,
@@ -138,10 +93,3 @@ export function timeFilterStart(time: SessionTimeFilter, now: number): number {
   return 0;
 }
 
-function isHarnessId(value: unknown): value is HarnessId {
-  return typeof value === "string" && (HARNESSES as string[]).includes(value);
-}
-
-function isTimeFilter(value: unknown): value is SessionTimeFilter {
-  return value === "all" || value === "today" || value === "7d" || value === "30d";
-}

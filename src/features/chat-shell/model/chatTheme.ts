@@ -1,5 +1,5 @@
 /**
- * The chat layout's colors, all from one background color. Text is held at
+ * The window's colors, all from one background color. Text is held at
  * 4.5:1 and status marks at 3:1 on every surface they sit on, by moving them
  * toward black or white; a hue keeps its meaning on any background.
  */

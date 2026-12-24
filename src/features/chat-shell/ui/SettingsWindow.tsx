@@ -1,9 +1,10 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { IS_MAC } from "../../../platform/tauri/platform";
 import { LAYER } from "../../../shared/lib/layers";
 import { fuzzyMatch } from "../../../shared/lib/fuzzy";
 import { InDialog } from "../../../shared/ui/Popover";
-import { SETTINGS_SECTIONS, type SettingsSectionId } from "../../settings/model/settings";
+import { SETTINGS_INDEX, SETTINGS_SECTIONS, type SettingsSectionId } from "../../settings/model/settings";
 import { ShellIcon, type ShellIconName } from "./ShellIcon";
 import { HeadButton } from "./ChatSidebar";
 
@@ -23,19 +24,54 @@ export const SETTINGS_PAGES: Page[] = [
   { id: "notifications", label: "Notifications", icon: "bell", sections: ["inbox"] },
   {
     id: "advanced", label: "Advanced", icon: "more",
-    // Monos live on the older layouts' project rail, so their page stays out.
+    // Nothing in this window leads to a mono, so their page stays out.
     sections: ["keybindings", "environment", "worktrees", "archive", "activity"],
   },
 ];
 export const settingsPageOf = (section: SettingsSectionId) =>
   SETTINGS_PAGES.find((page) => page.sections.includes(section)) ?? SETTINGS_PAGES[SETTINGS_PAGES.length - 1];
 
+/** Rows on the window's own pages, with other words for them. Rows of the full pages are in SETTINGS_INDEX. */
+export const OWN_SETTINGS: [SettingsSectionId, string, string][] = [
+  ["general", "A message sent while the agent works", "follow up queue wait steer"],
+  ["general", "Spelling and autocorrect", "typing composer"],
+  ["general", "Format files on save", "prettier editor"],
+  ["general", "Browser tabs search with", "google engine address"],
+  ["general", "Files window looks like", "finder explorer mac windows ubuntu"],
+  ["general", "Choose files in the system's own window", "dialog open save"],
+  ["general", "Notes", "notebook"],
+  ["appearance", "Theme", "dark light system mode"],
+  ["appearance", "Background", "color hex"],
+  ["appearance", "Opacity", "transparent see-through glass window"],
+  ...(IS_MAC ? [["appearance", "Blur behind the window", "glass transparent"] as [SettingsSectionId, string, string]] : []),
+  ["appearance", "Chat text size", "font bigger smaller"],
+  ["appearance", "Fonts", "typeface code terminal"],
+  ["appearance", "Chat width", "wide narrow"],
+  ["appearance", "Finished work", "folded steps commands"],
+  ["appearance", "Project colors", "line tabs"],
+  ["chat", "Run commands", "permission approval ask never full access"],
+  ["chat", "Artifacts", "pages sheets"],
+  ["chat", "Visuals in replies", "charts diagrams mermaid"],
+  ["chat", "Web search", "exa internet"],
+  ["chat", "Browser", "pages sites agent"],
+  ["chat", "Project memory", "remember"],
+  ["chat", "Search past chats", "history"],
+  ["inbox", "A chat needs me", "alert notification approval"],
+  ["inbox", "A chat finishes", "alert notification done"],
+  ["inbox", "A scheduled task fails", "alert notification"],
+  ["inbox", "A usage limit is close", "alert notification"],
+  ["inbox", "Sound", "mute ding"],
+  ["inbox", "Phone, through ntfy", "mobile push"],
+  ["inbox", "Quiet hours", "do not disturb night"],
+];
+type Hit = { id: SettingsSectionId; label: string; page: Page; score: number; /** On one of the window's own pages. */ row?: string; /** On the full page. */ anchor?: string };
+
 /** Settings as a window over whatever you were doing, which stays as it was. */
 export function SettingsWindow({ section, own, onSelect, onClose, children }: {
   section: SettingsSectionId;
-  /** The chat layout's own page for a section. The full one stays a click away. */
+  /** The window's own page for a section. The full one stays a click away. */
   own?: Partial<Record<SettingsSectionId, ReactNode>>;
-  onSelect: (section: SettingsSectionId) => void; onClose: () => void; children: ReactNode;
+  onSelect: (section: SettingsSectionId, anchor?: string) => void; onClose: () => void; children: ReactNode;
 }) {
   const [full, setFull] = useState<SettingsSectionId | null>(null);
   const page_ = own?.[section];
@@ -50,16 +86,31 @@ export function SettingsWindow({ section, own, onSelect, onClose, children }: {
     panel.current?.focus();
     return () => before?.focus?.();
   }, []);
-  const hits = useMemo(() => {
+  const hits = useMemo((): Hit[] | null => {
     const text = query.trim();
     if (!text) return null;
     return SETTINGS_PAGES.flatMap((entry) =>
       entry.sections.flatMap((id) => {
         const match = fuzzyMatch(text, labelOf(id)) ?? fuzzyMatch(text, entry.label);
-        return match ? [{ id, page: entry, score: match.score }] : [];
+        return match ? [{ id, label: labelOf(id), page: entry, score: match.score }] : [];
       }),
-    ).sort((a, b) => b.score - a.score);
+    ).concat(settingHits(text)).sort((a, b) => b.score - a.score).slice(0, 14);
   }, [query]);
+  // The row a search led to, until the next choice.
+  const [row, setRow] = useState<string | undefined>();
+  const go = (hit: Hit) => {
+    setRow(hit.row);
+    setFull(hit.anchor ? hit.id : null);
+    onSelect(hit.id, hit.anchor);
+  };
+  const body = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const found = row ? [...(body.current?.querySelectorAll<HTMLElement>("[data-setting]") ?? [])].find((entry) => entry.dataset.setting === row) : undefined;
+    if (!found) return;
+    found.setAttribute("data-found", "");
+    found.scrollIntoView?.({ block: "center" });
+    return () => found.removeAttribute("data-found");
+  }, [row, section, showOwn]);
   // A control that had the focus can go away, and then keys land on the page.
   const close = useRef(onClose);
   close.current = onClose;
@@ -101,7 +152,7 @@ export function SettingsWindow({ section, own, onSelect, onClose, children }: {
               <input
                 value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search settings" aria-label="Search settings"
                 onKeyDown={(event) => {
-                  if (event.key === "Enter" && hits?.[0]) onSelect(hits[0].id);
+                  if (event.key === "Enter" && hits?.[0]) go(hits[0]);
                 }}
                 className="min-w-0 flex-1 bg-transparent text-[13px] text-cs-text outline-none placeholder:text-cs-faint"
               />
@@ -109,12 +160,12 @@ export function SettingsWindow({ section, own, onSelect, onClose, children }: {
             <div className="cs-scroll flex min-h-0 flex-1 flex-col gap-px overflow-y-auto">
               {hits
                 ? hits.map((hit) => (
-                    <NavButton key={hit.id} icon={hit.page.icon} label={labelOf(hit.id)} on={hit.id === section} onClick={() => onSelect(hit.id)} />
+                    <NavButton key={`${hit.id}:${hit.row ?? hit.anchor ?? ""}`} icon={hit.page.icon} label={hit.label} note={hit.row || hit.anchor ? hit.page.label : undefined} on={hit.id === section && hit.row === row && !hit.anchor} onClick={() => go(hit)} />
                   ))
                 : SETTINGS_PAGES.map((entry) => (
                     <NavButton
                       key={entry.id} icon={entry.icon} label={entry.label} on={entry === page}
-                      onClick={() => entry !== page && onSelect(entry.sections[0])}
+                      onClick={() => { setRow(undefined); if (entry !== page) onSelect(entry.sections[0]); }}
                     />
                   ))}
               {hits?.length === 0 ? <p className="px-2.5 py-2 text-[13px] text-cs-muted">No setting matches.</p> : null}
@@ -140,7 +191,7 @@ export function SettingsWindow({ section, own, onSelect, onClose, children }: {
               </div>
             ) : null}
             {showOwn ? (
-              <div data-settings-own={section} className="cs-scroll min-h-0 flex-1 overflow-y-auto px-10 pb-6 pt-2">
+              <div ref={body} data-settings-own={section} className="cs-scroll min-h-0 flex-1 overflow-y-auto px-10 pb-6 pt-2">
                 <OpenFull.Provider value={openFull}>{page_}</OpenFull.Provider>
                 {page.bare ? null : <button type="button" onClick={() => setFull(section)} className="mt-2 flex h-9 w-full cursor-default items-center gap-1.5 border-t border-cs-line text-left text-[13px] text-cs-faint outline-none hover:text-cs-text focus-visible:underline">
                   More {labelOf(section).toLowerCase()} settings <ShellIcon name="right" size={11} />
@@ -160,7 +211,24 @@ export function SettingsWindow({ section, own, onSelect, onClose, children }: {
   );
 }
 
-function NavButton({ icon, label, on, onClick }: { icon: ShellIconName; label: string; on: boolean; onClick: () => void }) {
+/** Settings whose name or other words fit. A name counts for more. */
+function settingHits(text: string): Hit[] {
+  const all = [
+    ...OWN_SETTINGS.map(([id, label, words]) => ({ id, label, words, row: label, anchor: undefined })),
+    ...SETTINGS_INDEX.map(({ id, section, label, keywords }) => ({ id: section, label, words: keywords ?? "", row: undefined, anchor: id })),
+  ];
+  const words = text.toLowerCase().split(/\s+/);
+  return all.flatMap(({ words: other, ...entry }) => {
+    const page = SETTINGS_PAGES.find(({ sections }) => sections.includes(entry.id));
+    if (!page) return [];
+    const name = fuzzyMatch(text, entry.label);
+    if (name) return [{ ...entry, page, score: name.score }];
+    const known = other.split(" ");
+    return words.every((word) => word.length > 2 && known.some((term) => term.startsWith(word))) ? [{ ...entry, page, score: 0 }] : [];
+  });
+}
+
+function NavButton({ icon, label, note, on, onClick }: { icon: ShellIconName; label: string; note?: string; on: boolean; onClick: () => void }) {
   return (
     <button
       type="button" aria-current={on ? "page" : undefined} onClick={onClick}
@@ -169,7 +237,8 @@ function NavButton({ icon, label, on, onClick }: { icon: ShellIconName; label: s
       }`}
     >
       <ShellIcon name={icon} className={on ? "" : "text-cs-muted"} />
-      <span className="truncate">{label}</span>
+      <span className="min-w-0 truncate">{label}</span>
+      {note ? <span className="ml-auto shrink-0 text-xs text-cs-faint">{note}</span> : null}
     </button>
   );
 }

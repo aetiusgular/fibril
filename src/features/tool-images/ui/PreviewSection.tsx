@@ -46,7 +46,7 @@ function LatestImage({
 }: {
   image: SessionToolImage;
   count: number;
-  /** What the picture shows, where the chat layout knows it. */
+  /** What the picture shows, where the window knows it. */
   name?: string;
 }) {
   const { url, failed } = useToolImage(image.ref.path);

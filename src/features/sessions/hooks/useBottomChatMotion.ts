@@ -100,7 +100,7 @@ export function useBottomChatMotion(
   firstSend: boolean,
   animateGrowth = true,
   historicalBlockIds?: ReadonlySet<string>,
-  /** Animate new messages in, as the chat layout does. */
+  /** Animate new messages in, as the window does. */
   animateEntrances = true,
   /**
    * Until this time a wheel gesture of unknown direction may be scrolling

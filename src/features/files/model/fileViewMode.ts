@@ -26,8 +26,10 @@ export function saveFileViewMode(mode: MarkdownViewMode): void {
 }
 
 const RICH_KEY = "fibril.markdownView";
-/** How a Markdown file opens in the chat layout: as a page to write on, unless another view was picked last. */
+let unsavedRich: MarkdownViewMode | null = null;
+/** How a Markdown file opens: as a page to write on, unless another view was picked last. */
 export function loadRichMode(): MarkdownViewMode {
+  if (unsavedRich) return unsavedRich;
   try {
     const kept = localStorage.getItem(RICH_KEY);
     return kept === "source" || kept === "preview" ? kept : "rich";
@@ -38,7 +40,8 @@ export function loadRichMode(): MarkdownViewMode {
 export function saveRichMode(mode: MarkdownViewMode): void {
   try {
     localStorage.setItem(RICH_KEY, mode);
+    unsavedRich = null;
   } catch {
-    /* for this file only */
+    unsavedRich = mode;
   }
 }

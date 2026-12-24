@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  formatLiveElapsed,
-  liveAgentsFromSessions,
-} from "./liveAgents";
+import { liveAgentsFromSessions } from "./liveAgents";
 import { newSession, type Block, type Session } from "./session";
 
 function chat(cwd: string, patch: Partial<Session> = {}): Session {
@@ -210,16 +207,5 @@ describe("liveAgentsFromSessions", () => {
         new Set([finished.id]),
       ).map((row) => row.cwd),
     ).toEqual(["/tmp/a", "/tmp/b"]);
-  });
-});
-
-describe("formatLiveElapsed", () => {
-  it("formats seconds, minutes, and hours", () => {
-    expect(formatLiveElapsed(0, 1_000)).toBe("1s");
-    expect(formatLiveElapsed(0, 38_000)).toBe("38s");
-    expect(formatLiveElapsed(0, 72_000)).toBe("1m 12s");
-    expect(formatLiveElapsed(0, 120_000)).toBe("2m");
-    expect(formatLiveElapsed(0, 3_600_000)).toBe("1h");
-    expect(formatLiveElapsed(0, 3_720_000)).toBe("1h 2m");
   });
 });

@@ -17,7 +17,7 @@ The page reloads as you edit. That also restarts the chats in it, so use `npm ru
 
 - `src/app/`: how the app is put together, startup, windows
 - `src/features/`: one folder per feature, with its interface, logic and tests
-- `src/features/chat-shell/`: the chat layout: the list, panes and tabs, pages, settings window
+- `src/features/chat-shell/`: the window: the list, panes and tabs, pages, settings window
 - `src/integrations/harness/`: the shared agent core, and one folder per agent under `providers/`
 - `src/platform/tauri/`: files, terminals, clipboard
 - `src-tauri/src/`: the Rust side: processes, files, git, the chat database, windows, browser tabs, phones

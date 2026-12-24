@@ -93,7 +93,7 @@ export type SessionSummary = {
   automationId?: string;
 };
 
-type SessionRecord = {
+export type SessionRecord = {
   sidebarHidden?: boolean;
   monoTranscript?: Session["monoTranscript"];
   orchestrationLeadId?: string;
@@ -975,19 +975,6 @@ export async function setSessionPinned(
 ): Promise<void> {
   await invoke<void>("session_set_pinned", { sessionId, pinned });
   wrote({ kind: "marked", id: sessionId, mark: { pinned } });
-}
-
-export async function setSessionLinkedWorkItem(
-  sessionId: string,
-  value: LinkedWorkItem | undefined,
-): Promise<void> {
-  const linkedWorkItem = sanitizeLinkedWorkItem(value);
-  await enqueueSessionWrite(sessionId, () =>
-    invoke<void>("session_set_linked_work_item", {
-      sessionId,
-      linkedWorkItem: linkedWorkItem ?? null,
-    }),
-  );
 }
 
 /** Drain pending saves before a worktree removal changes stored session context. */

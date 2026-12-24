@@ -1,4 +1,4 @@
-import type { Tab } from "../../../app/shell/TitleBar";
+import type { Tab } from "../../../app/shell/TabParts";
 import { projectKey, projectName } from "../../../shared/lib/paths";
 import { knownProjectPaths, notifyProjectPathsChanged } from "../../projects/model/recents";
 
@@ -528,82 +528,6 @@ export function reorderTabSegments(
     segment.kind === "group"
       ? segment.tabs.map((tab) => tab.id)
       : [segment.tab.id],
-  );
-}
-
-function permutationOf<T extends GroupedTab>(
-  tabs: T[],
-  orderedIds: string[],
-): T[] | null {
-  if (orderedIds.length !== tabs.length) return null;
-  const byId = new Map(tabs.map((tab) => [tab.id, tab]));
-  if (orderedIds.some((id) => !byId.has(id))) return null;
-  return orderedIds.map((id) => byId.get(id)!);
-}
-
-/** Push a tab that landed inside a group it cannot join back out of the run. */
-function slideOutOfGroup<T extends GroupedTab>(
-  tabs: T[],
-  ordered: T[],
-  movedIndex: number,
-  groupId: string,
-): T[] {
-  let start = movedIndex;
-  while (start > 0 && ordered[start - 1].groupId === groupId) start -= 1;
-  let end = movedIndex;
-  while (end < ordered.length - 1 && ordered[end + 1].groupId === groupId) {
-    end += 1;
-  }
-
-  const moved = ordered[movedIndex];
-  const fromLeft =
-    tabs.findIndex((tab) => tab.id === moved.id) <
-    tabs.findIndex((tab) => tab.id === ordered[start].id);
-
-  const next = ordered.slice();
-  next.splice(movedIndex, 1);
-  next.splice(fromLeft ? end : start, 0, withGroup(moved, undefined));
-  return next;
-}
-
-/** Reorder tabs, joining a drop in the middle of a group and leaving when dragged out. */
-export function applyGroupedReorder<T extends GroupedTab>(
-  tabs: T[],
-  orderedIds: string[],
-  movedId: string,
-  projectOf?: TabProjectLookup,
-): T[] | null {
-  const ordered = permutationOf(tabs, orderedIds);
-  if (!ordered) return null;
-
-  const movedIndex = ordered.findIndex((tab) => tab.id === movedId);
-  if (movedIndex < 0) return ordered;
-
-  const moved = ordered[movedIndex];
-  const prev = ordered[movedIndex - 1];
-  const next = ordered[movedIndex + 1];
-  const prevGroup = prev?.groupId;
-  const nextGroup = next?.groupId;
-
-  let groupId = moved.groupId;
-  if (prevGroup && prevGroup === nextGroup) {
-    // A drop inside a run joins it, unless the group belongs to another
-    // project — then the tab slides past the group instead of splitting it.
-    if (!canJoinTabGroup(tabs, movedId, prevGroup, projectOf)) {
-      return slideOutOfGroup(tabs, ordered, movedIndex, prevGroup);
-    }
-    groupId = prevGroup;
-  } else if (
-    groupId &&
-    (prev?.groupId === groupId || next?.groupId === groupId)
-  ) {
-    // Keep membership when sliding along the edge of the same group.
-  } else {
-    groupId = undefined;
-  }
-
-  return ordered.map((tab) =>
-    tab.id === movedId ? withGroup(tab, groupId) : tab,
   );
 }
 

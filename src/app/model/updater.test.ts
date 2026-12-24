@@ -39,7 +39,7 @@ async function updaterWithPendingUpdate() {
   };
   mocks.check.mockResolvedValue(update);
   const updater = await import("./updater");
-  await updater.probeForUpdate();
+  await updater.runUpdateFlow(false);
   return updater;
 }
 

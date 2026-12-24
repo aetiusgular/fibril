@@ -1,4 +1,3 @@
-import { loadChatLayout } from "../../chat-shell/model/chatLayout";
 import { loadShellSettings } from "../../chat-shell/model/shellSettings";
 import { isBrowserServer } from "../../browser-tools/model/browserTools";
 import { searchServiceFor } from "../../research-mode/model/searchTools";
@@ -90,8 +89,8 @@ export function sessionToolsInput(
     ),
     ...gateway.defaultOff,
   ]);
-  // A capability switched off in the chat layout's settings is not offered.
-  const off = loadChatLayout() ? loadShellSettings().off : [];
+  // A capability switched off's settings is not offered.
+  const off = loadShellSettings().off;
   const gatewayConnectors = gateway.servers.filter(
     (server) =>
       !(off.includes("webSearch") && searchServiceFor(server.name)) &&

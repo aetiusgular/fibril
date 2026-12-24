@@ -1,12 +1,6 @@
 // @vitest-environment happy-dom
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  collapsedProjectTabGroups,
-  resetCollapsedProjectTabGroups,
-  setProjectTabGroupCollapsed,
-  subscribeCollapsedProjectTabGroups,
-  toggleProjectTabGroup,
-} from "./collapsedProjectTabs";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { collapsedProjectTabGroups, resetCollapsedProjectTabGroups, setProjectTabGroupCollapsed } from "./collapsedProjectTabs";
 
 const KEY = "fibril:tab-groups:collapsed";
 
@@ -24,25 +18,6 @@ describe("collapsed project tab groups", () => {
   it("starts from what was saved", () => {
     localStorage.setItem(KEY, JSON.stringify(["/repos/alpha"]));
     expect([...collapsedProjectTabGroups()]).toEqual(["/repos/alpha"]);
-  });
-
-  it("saves every flip and tells subscribers", () => {
-    const listener = vi.fn();
-    const unsubscribe = subscribeCollapsedProjectTabGroups(listener);
-
-    toggleProjectTabGroup("/repos/alpha");
-    expect(collapsedProjectTabGroups().has("/repos/alpha")).toBe(true);
-    expect(JSON.parse(localStorage.getItem(KEY)!)).toEqual(["/repos/alpha"]);
-    expect(listener).toHaveBeenCalledTimes(1);
-
-    toggleProjectTabGroup("/repos/alpha");
-    expect(collapsedProjectTabGroups().has("/repos/alpha")).toBe(false);
-    expect(JSON.parse(localStorage.getItem(KEY)!)).toEqual([]);
-    expect(listener).toHaveBeenCalledTimes(2);
-
-    unsubscribe();
-    toggleProjectTabGroup("/repos/beta");
-    expect(listener).toHaveBeenCalledTimes(2);
   });
 
   it("keeps the same set while nothing changes", () => {

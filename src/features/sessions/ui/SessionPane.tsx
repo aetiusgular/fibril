@@ -506,7 +506,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
     [chatShell, mono, remoteSessionLoading, session],
   );
   const sessionPanel = useSessionPanel(
-    // The chat layout has one Session tab, in the window's side panel.
+    // The window has one Session tab, in the window's side panel.
     !chatShell && !remoteSessionLoading && sessionHasPanel(session, !!mono),
     session,
   );

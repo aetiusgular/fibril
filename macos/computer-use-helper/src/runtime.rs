@@ -19,7 +19,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use serde_json::{json, Value};
 
 use crate::base64;
-use crate::driver::{direct_launch, runtime_id, Launch};
+use crate::driver::{direct_launch, runtime_id, worker_launch, Launch};
 use crate::mcp_client::McpClient;
 use crate::recording::{self, Scanner};
 use crate::stop::{self, Mouse, Processes, StopReport};
@@ -92,6 +92,8 @@ pub struct Runtimes {
     /// Records from runtimes that stopped or ended, for the next poll.
     pending: Arc<Mutex<Vec<(String, Value)>>>,
     starts: AtomicU64,
+    /// Agents work in Cua's private worker, which draws its cursor (macOS).
+    pub cursor: bool,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -196,6 +198,7 @@ impl Runtimes {
             running: Mutex::new(HashMap::new()),
             pending: Arc::new(Mutex::new(Vec::new())),
             starts: AtomicU64::new(0),
+            cursor: false,
         }
     }
 
@@ -250,7 +253,7 @@ impl Runtimes {
         // After the check on Fibril's text: the grant is the helper's own,
         // and its path names the app's data folder.
         let launched = with_recording_grant(manifest, &recording_dir)
-            .and_then(|text| self.launch(&text, recording_dir.clone()));
+            .and_then(|text| self.launch(&text, recording_dir.clone(), self.cursor && !watches));
         let mut runtime = match launched {
             Ok(runtime) => runtime,
             Err(error) => {
@@ -322,12 +325,17 @@ impl Runtimes {
 
     /// Writes the manifest where only the helper looks, starts Cua with it,
     /// and checks that what Cua read is what was written.
-    fn launch(&self, manifest: &str, recording_dir: PathBuf) -> Result<Runtime, String> {
+    fn launch(
+        &self,
+        manifest: &str,
+        recording_dir: PathBuf,
+        cursor: bool,
+    ) -> Result<Runtime, String> {
         private_dir(&self.private)?;
         let folder = self.private.join(format!("m-{}", random_hex()?));
         new_private_dir(&folder)?;
         let path = folder.join("manifest.yaml");
-        let result = self.launch_with(&path, manifest, recording_dir);
+        let result = self.launch_with(&path, manifest, recording_dir, cursor);
         let _ = fs::remove_dir_all(&folder);
         result
     }
@@ -337,10 +345,15 @@ impl Runtimes {
         path: &Path,
         manifest: &str,
         recording_dir: PathBuf,
+        cursor: bool,
     ) -> Result<Runtime, String> {
         write_new_private(path, manifest.as_bytes())?;
-        let mut child = spawn(&direct_launch(&self.driver, path, &self.home))
-            .map_err(|e| format!("Cua Driver did not start: {e}"))?;
+        let generation = cursor.then(random_hex).transpose()?;
+        let launch = match &generation {
+            Some(generation) => worker_launch(&self.driver, generation, &self.home),
+            None => direct_launch(&self.driver, path, &self.home),
+        };
+        let mut child = spawn(&launch).map_err(|e| format!("Cua Driver did not start: {e}"))?;
         let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
             let _ = child.kill();
             let _ = child.wait();
@@ -348,7 +361,10 @@ impl Runtimes {
         };
         let mut runtime = Runtime {
             child,
-            client: McpClient::new(stdout, stdin),
+            client: match &generation {
+                Some(generation) => McpClient::worker(stdout, stdin, generation, path),
+                None => McpClient::new(stdout, stdin),
+            },
             scanner: Scanner::new(recording_dir.clone()),
             recording_dir,
             recording_on: false,

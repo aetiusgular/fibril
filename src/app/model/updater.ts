@@ -77,17 +77,6 @@ export async function readAppVersion(): Promise<string> {
   }
 }
 
-export async function probeForUpdate(): Promise<Update | null> {
-  if (await packageManagedInstall()) {
-    pendingUpdate = null;
-    return null;
-  }
-  const update = await check();
-  pendingUpdate = update;
-  if (update) announceUpdateAvailable(update.version);
-  return update;
-}
-
 export async function runUpdateFlow(
   manual: boolean,
   onProgress?: (snapshot: UpdaterSnapshot) => void,

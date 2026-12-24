@@ -33,8 +33,6 @@ beforeEach(() => {
   platform.isLinux = false;
   platform.isMac = false;
   localStorage.clear();
-    // These cover the classic layout's glass; the chat layout is the default.
-    localStorage.setItem("fibril.chatLayout", "0");
   document.documentElement.className = "";
   document.documentElement.style.cssText = "";
   // The real token, so the tests below exercise the deferred window call rather
@@ -43,7 +41,15 @@ beforeEach(() => {
     "--motion-feedback-duration",
     "120ms",
   );
+  // These cover windows without the shell, such as a floating one. The main
+  // window's own share is under "the opacity slider".
+  slide(0.6);
 });
+
+/** Where the opacity slider stands: a window is glass anywhere below 1. */
+function slide(value: number) {
+  document.documentElement.style.setProperty("--sidebar-opacity", String(value));
+}
 
 describe("macOS native tint", () => {
   beforeEach(() => {
@@ -65,8 +71,9 @@ describe("macOS native tint", () => {
         applyThemePreference,
         loadInsetGlass,
       } = await import("./appearance");
-      localStorage.setItem("fibril.insetLayout", "1");
       localStorage.setItem("fibril.insetGlass", "0");
+      localStorage.setItem("fibril.sidebarOpacity", "1");
+      slide(1);
       document.documentElement.classList.toggle("layout-inset", mounted);
       activateWindowAppearance();
 
@@ -279,9 +286,9 @@ describe("native glass", () => {
     );
   });
 
-  it("keeps the dark theme opaque on Linux when main pane glass is off", async () => {
+  it("keeps the dark theme opaque on Linux with the slider at the top", async () => {
     platform.isLinux = true;
-    localStorage.setItem(BODY_GLASS_KEY, "0");
+    slide(1);
     syncNativeGlass("dark");
     expect(hasGlass()).toBe(false);
     await vi.waitFor(() =>
@@ -292,9 +299,9 @@ describe("native glass", () => {
     );
   });
 
-  it("enables glass on Linux once main pane glass is on", async () => {
+  it("enables glass on Linux below the top of the slider", async () => {
     platform.isLinux = true;
-    localStorage.setItem(BODY_GLASS_KEY, "1");
+    slide(0.6);
     syncNativeGlass("dark");
     await vi.waitFor(() => expect(hasGlass()).toBe(true));
     expect(invoke).toHaveBeenCalledWith(
@@ -319,12 +326,12 @@ describe("native glass", () => {
 
   it("fades the page opaque before the window stops being transparent", async () => {
     platform.isLinux = true;
-    localStorage.setItem(BODY_GLASS_KEY, "1");
+    slide(0.6);
     syncNativeGlass("dark");
     await vi.waitFor(() => expect(hasGlass()).toBe(true));
 
     invoke.mockClear();
-    localStorage.setItem(BODY_GLASS_KEY, "0");
+    slide(1);
     syncNativeGlass("dark");
     expect(hasGlass()).toBe(false);
     expect(invoke).not.toHaveBeenCalled();
@@ -338,14 +345,14 @@ describe("native glass", () => {
 
   it("drops a fade still owed to glass that is back on", async () => {
     platform.isLinux = true;
-    localStorage.setItem(BODY_GLASS_KEY, "1");
+    slide(0.6);
     syncNativeGlass("dark");
     await vi.waitFor(() => expect(hasGlass()).toBe(true));
 
     invoke.mockClear();
-    localStorage.setItem(BODY_GLASS_KEY, "0");
+    slide(1);
     syncNativeGlass("dark");
-    localStorage.setItem(BODY_GLASS_KEY, "1");
+    slide(0.6);
     syncNativeGlass("dark");
     await vi.waitFor(() => expect(hasGlass()).toBe(true));
     await new Promise((resolve) => setTimeout(resolve, 250));
@@ -365,9 +372,9 @@ describe("native glass", () => {
     );
 
     platform.isLinux = true;
-    localStorage.setItem(BODY_GLASS_KEY, "1");
+    slide(0.6);
     syncNativeGlass("dark");
-    localStorage.setItem(BODY_GLASS_KEY, "0");
+    slide(1);
     syncNativeGlass("dark");
     expect(hasGlass()).toBe(false);
 
@@ -390,12 +397,11 @@ describe("native glass", () => {
   });
 });
 
-describe("the chat layout's opacity slider", () => {
+describe("the opacity slider", () => {
   const sent = () => invoke.mock.calls.filter(([name]) => name === "set_window_glass_enabled").map(([, args]) => args);
   const blurs = () => invoke.mock.calls.filter(([name]) => name === "set_window_background_blur").map(([, args]) => args.radius);
   beforeEach(() => {
     vi.resetModules();
-    localStorage.removeItem("fibril.chatLayout");
     document.documentElement.classList.add("layout-chat", "layout-inset");
     invoke.mockResolvedValue(true);
   });

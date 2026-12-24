@@ -1,55 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import {
-  COMPOSER_RUNNER_DEFAULT,
-  AUTOSAVE_DEFAULT,
-  COLLAPSED_PROJECT_RAIL_MODE_DEFAULT,
-  searchSettings,
-  CLASSIC_LAYOUT_HIDDEN_SETTINGS,
-  INSET_LAYOUT_HIDDEN_SETTINGS,
-  SETTINGS_INDEX,
-  settingsSectionsByGroup,
-  MODEL_CONTROLS_DEFAULT,
-  DIFF_VIEWER_DEFAULT,
-  FORMAT_ON_SAVE_DEFAULT,
-  FILE_TAB_MODE_DEFAULT,
-  FOLLOW_UP_BEHAVIOR_DEFAULT,
-  GRID_ARCADE_ENABLED_DEFAULT,
-  KEYBINDINGS,
-  LIVE_AGENTS_ENABLED_DEFAULT,
-  TAB_ANIMATIONS_ENABLED_DEFAULT,
-  loadComposerRunner,
-  loadAutosave,
-  loadCollapsedProjectRailMode,
-  loadModelControls,
-  loadDiffViewer,
-  loadKeybindingOverrides,
-  loadFormatOnSave,
-  loadFileTabMode,
-  loadFollowUpBehavior,
-  loadGridArcadeEnabled,
-  loadLiveAgentsEnabled,
-  loadNotesEnabled,
-  keybindingPressed,
-  matchCustomKeybinding,
-  loadQuickComposerShortcut,
-  loadTabAnimationsEnabled,
-  NOTES_ENABLED_DEFAULT,
-  saveComposerRunner,
-  saveAutosave,
-  saveCollapsedProjectRailMode,
-  saveModelControls,
-  saveDiffViewer,
-  saveFormatOnSave,
-  saveFileTabMode,
-  saveFollowUpBehavior,
-  saveGridArcadeEnabled,
-  saveLiveAgentsEnabled,
-  saveNotesEnabled,
-  saveKeybindingOverride,
-  type KeybindingOverride,
-  saveQuickComposerShortcut,
-  saveTabAnimationsEnabled,
-} from "./settings";
+import { COMPOSER_RUNNER_DEFAULT, AUTOSAVE_DEFAULT, MODEL_CONTROLS_DEFAULT, DIFF_VIEWER_DEFAULT, FORMAT_ON_SAVE_DEFAULT, FILE_TAB_MODE_DEFAULT, FOLLOW_UP_BEHAVIOR_DEFAULT, GRID_ARCADE_ENABLED_DEFAULT, KEYBINDINGS, LIVE_AGENTS_ENABLED_DEFAULT, TAB_ANIMATIONS_ENABLED_DEFAULT, loadComposerRunner, loadAutosave, loadModelControls, loadDiffViewer, loadKeybindingOverrides, loadFormatOnSave, loadFileTabMode, loadFollowUpBehavior, loadGridArcadeEnabled, loadLiveAgentsEnabled, loadNotesEnabled, keybindingPressed, matchCustomKeybinding, loadQuickComposerShortcut, loadTabAnimationsEnabled, NOTES_ENABLED_DEFAULT, saveAutosave, saveDiffViewer, saveFormatOnSave, saveFollowUpBehavior, saveNotesEnabled, saveKeybindingOverride, type KeybindingOverride, saveQuickComposerShortcut } from "./settings";
 import { IS_MAC, MOD, SHIFT } from "../../../platform/tauri/platform";
 
 const KEY = "fibril.composerRunner";
@@ -66,7 +16,6 @@ const AUTOSAVE_KEY = "fibril.autosave";
 const FILE_TAB_MODE_KEY = "fibril.fileTabMode";
 const FOLLOW_UP_BEHAVIOR_KEY = "fibril.followUpBehavior";
 const TAB_ANIMATIONS_KEY = "fibril.tabAnimationsEnabled";
-const COLLAPSED_PROJECT_RAIL_MODE_KEY = "fibril.collapsedProjectRailMode";
 
 describe("follow-up behavior setting", () => {
   beforeEach(mockLocalStorage);
@@ -124,14 +73,6 @@ describe("composer runner setting", () => {
     expect(COMPOSER_RUNNER_DEFAULT).toBe(true);
     expect(loadComposerRunner()).toBe(true);
   });
-
-  it("persists an off switch", () => {
-    saveComposerRunner(false);
-    expect(localStorage.getItem(KEY)).toBe("0");
-    expect(loadComposerRunner()).toBe(false);
-    saveComposerRunner(true);
-    expect(loadComposerRunner()).toBe(true);
-  });
 });
 
 describe("model controls setting", () => {
@@ -143,14 +84,6 @@ describe("model controls setting", () => {
 
   it("keeps options in the model menu by default", () => {
     expect(MODEL_CONTROLS_DEFAULT).toBe("menu");
-    expect(loadModelControls()).toBe("menu");
-  });
-
-  it("persists the beside-picker preference", () => {
-    saveModelControls("beside");
-    expect(localStorage.getItem(MODEL_CONTROLS_KEY)).toBe("beside");
-    expect(loadModelControls()).toBe("beside");
-    saveModelControls("menu");
     expect(loadModelControls()).toBe("menu");
   });
 
@@ -361,14 +294,6 @@ describe("live agents enabled setting", () => {
     expect(LIVE_AGENTS_ENABLED_DEFAULT).toBe(true);
     expect(loadLiveAgentsEnabled()).toBe(true);
   });
-
-  it("persists an off switch", () => {
-    saveLiveAgentsEnabled(false);
-    expect(localStorage.getItem(LIVE_AGENTS_KEY)).toBe("0");
-    expect(loadLiveAgentsEnabled()).toBe(false);
-    saveLiveAgentsEnabled(true);
-    expect(loadLiveAgentsEnabled()).toBe(true);
-  });
 });
 
 describe("grid arcade enabled setting", () => {
@@ -379,14 +304,6 @@ describe("grid arcade enabled setting", () => {
 
   it("defaults to on", () => {
     expect(GRID_ARCADE_ENABLED_DEFAULT).toBe(true);
-    expect(loadGridArcadeEnabled()).toBe(true);
-  });
-
-  it("persists an off switch", () => {
-    saveGridArcadeEnabled(false);
-    expect(localStorage.getItem(GRID_ARCADE_KEY)).toBe("0");
-    expect(loadGridArcadeEnabled()).toBe(false);
-    saveGridArcadeEnabled(true);
     expect(loadGridArcadeEnabled()).toBe(true);
   });
 });
@@ -556,12 +473,6 @@ describe("file tab mode setting", () => {
     expect(loadFileTabMode()).toBe("pane");
   });
 
-  it("persists top-level file tabs", () => {
-    saveFileTabMode("workspace");
-    expect(localStorage.getItem(FILE_TAB_MODE_KEY)).toBe("workspace");
-    expect(loadFileTabMode()).toBe("workspace");
-  });
-
   it("ignores unknown stored values", () => {
     localStorage.setItem(FILE_TAB_MODE_KEY, "window");
     expect(loadFileTabMode()).toBe("pane");
@@ -578,165 +489,5 @@ describe("tab animations setting", () => {
     expect(TAB_ANIMATIONS_ENABLED_DEFAULT).toBe(false);
     expect(loadTabAnimationsEnabled()).toBe(false);
   });
-
-  it("persists an off switch", () => {
-    saveTabAnimationsEnabled(false);
-    expect(localStorage.getItem(TAB_ANIMATIONS_KEY)).toBe("0");
-    expect(loadTabAnimationsEnabled()).toBe(false);
-    saveTabAnimationsEnabled(true);
-    expect(loadTabAnimationsEnabled()).toBe(true);
-  });
 });
 
-describe("collapsed project rail setting", () => {
-  beforeEach(mockLocalStorage);
-  afterEach(() => {
-    localStorage.removeItem(COLLAPSED_PROJECT_RAIL_MODE_KEY);
-  });
-
-  it("defaults to the icon rail", () => {
-    expect(COLLAPSED_PROJECT_RAIL_MODE_DEFAULT).toBe("compact");
-    expect(loadCollapsedProjectRailMode()).toBe("compact");
-  });
-
-  it("persists the hidden mode and ignores unknown values", () => {
-    saveCollapsedProjectRailMode("hidden");
-    expect(localStorage.getItem(COLLAPSED_PROJECT_RAIL_MODE_KEY)).toBe(
-      "hidden",
-    );
-    expect(loadCollapsedProjectRailMode()).toBe("hidden");
-
-    localStorage.setItem(COLLAPSED_PROJECT_RAIL_MODE_KEY, "floating");
-    expect(loadCollapsedProjectRailMode()).toBe("compact");
-  });
-});
-
-describe("settings navigation", () => {
-  it("lists every section under exactly one rail group", () => {
-    // Off macOS, so the list reads the same on every machine; the Mac-only
-    // Voice section has its own test below.
-    const groups = settingsSectionsByGroup(false);
-    expect(groups.map((group) => group.label)).toEqual([
-      "App",
-      "Agents",
-      "Workspace",
-    ]);
-    expect(groups.flatMap((group) => group.sections.map((s) => s.id))).toEqual([
-      "general",
-      "connections",
-      "appearance",
-      "keybindings",
-      "chat",
-      "providers",
-      "models",
-      "mcp",
-      "connectors",
-      "skills",
-      "plugins",
-      "monos",
-      "instructions",
-      "memory",
-      "inbox",
-      "archive",
-      "worktrees",
-      "environment",
-      // [w3-a] rail-workspace
-      "telemetry",
-      // [w3-b] rail-workspace
-      "activity",
-      // [w3-c] rail-workspace
-    ]);
-  });
-
-  it("lists Voice under App on macOS only", () => {
-    const ids = (isMac: boolean) =>
-      settingsSectionsByGroup(isMac).flatMap((group) =>
-        group.sections.map((section) => section.id),
-      );
-    expect(ids(true)).toContain("voice");
-    expect(ids(false)).not.toContain("voice");
-    expect(
-      settingsSectionsByGroup(true)
-        .find((group) => group.id === "app")
-        ?.sections.map((section) => section.id),
-    ).toEqual([
-      "general",
-      "connections",
-      "appearance",
-      "keybindings",
-      "voice",
-    ]);
-  });
-
-  it("points every indexed setting at a real section", () => {
-    const sections = new Set(
-      settingsSectionsByGroup().flatMap((group) =>
-        group.sections.map((section) => section.id),
-      ),
-    );
-    for (const entry of SETTINGS_INDEX) {
-      expect(sections.has(entry.section), entry.id).toBe(true);
-    }
-  });
-});
-
-describe("settings search", () => {
-  it("returns nothing for an empty query", () => {
-    expect(searchSettings("   ")).toEqual([]);
-  });
-
-  it("ranks label matches over keyword matches, and pages last", () => {
-    expect(searchSettings("glass").map((result) => result.label)).toEqual([
-      "Main pane glass",
-      "Blur radius",
-      "Sidebar opacity",
-      "Transparent window",
-      "Appearance",
-    ]);
-  });
-
-  it("leaves out the rows the current layout does not show", () => {
-    const labels = (hidden: ReadonlySet<string>) =>
-      searchSettings("glass", undefined, hidden).map((result) => result.label);
-    expect(labels(INSET_LAYOUT_HIDDEN_SETTINGS)).toEqual([
-      "Transparent window",
-      "Appearance",
-    ]);
-    expect(labels(CLASSIC_LAYOUT_HIDDEN_SETTINGS)).toEqual([
-      "Main pane glass",
-      "Blur radius",
-      "Sidebar opacity",
-      "Appearance",
-    ]);
-  });
-
-  it("finds a setting by a word that is not in its label", () => {
-    expect(searchSettings("steer")[0]).toMatchObject({
-      section: "chat",
-      sectionLabel: "Chat",
-      settingId: "follow-up",
-      label: "Follow-up behavior",
-    });
-
-    expect(searchSettings("prettier")[0]).toMatchObject({
-      section: "chat",
-      settingId: "format-on-save",
-      label: "Format on save",
-    });
-  });
-
-  it("returns a whole page with no setting id", () => {
-    expect(searchSettings("skills")).toEqual([
-      {
-        section: "skills",
-        sectionLabel: "Skills",
-        settingId: null,
-        label: "Skills",
-      },
-    ]);
-  });
-
-  it("caps the result list", () => {
-    expect(searchSettings("e", 4)).toHaveLength(4);
-  });
-});

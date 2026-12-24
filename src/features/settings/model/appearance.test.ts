@@ -5,49 +5,7 @@ vi.mock("@tauri-apps/api/core", () => ({
   convertFileSrc: (path: string) => path,
   invoke: vi.fn().mockResolvedValue(undefined),
 }));
-import {
-  ACCENT_COLOR_DEFAULT,
-  CHAT_BACKGROUND_OPACITY_DEFAULT,
-  CHAT_BACKGROUND_SCOPE_DEFAULT,
-  loadChatBackgroundOpacity,
-  loadAccentColor,
-  loadChatBackgroundPath,
-  loadChatBackgroundScope,
-  loadNewThreadBackgroundEffect,
-  loadTranscriptLayout,
-  saveChatBackgroundOpacity,
-  saveAccentColor,
-  saveChatBackgroundPath,
-  saveChatBackgroundScope,
-  saveNewThreadBackgroundEffect,
-  saveTranscriptLayout,
-  TRANSCRIPT_LAYOUT_DEFAULT,
-  loadTranscriptAnchor,
-  saveTranscriptAnchor,
-  TRANSCRIPT_ANCHOR_DEFAULT,
-  loadShowExcludedFiles,
-  saveShowExcludedFiles,
-  SHOW_EXCLUDED_FILES_DEFAULT,
-  loadThemePreference,
-  loadThemeDarkLightness,
-  saveThemeDarkLightness,
-  saveThemePreference,
-  resolveColorScheme,
-  THEME_PREFERENCE_DEFAULT,
-  THEME_DARK_LIGHTNESS_DEFAULT,
-  NEW_THREAD_BACKGROUND_EFFECT_DEFAULT,
-  DIFF_PALETTE_DEFAULT,
-  applyDiffPalette,
-  loadDiffPalette,
-  saveDiffPalette,
-  initAppearance,
-  isLightScheme,
-  loadRightPanelTab,
-  saveRightPanelTab,
-  loadRightPanelTabOrder,
-  saveRightPanelTabOrder,
-  loadSidebarTabOrder,
-} from "./appearance";
+import { ACCENT_COLOR_DEFAULT, CHAT_BACKGROUND_OPACITY_DEFAULT, CHAT_BACKGROUND_SCOPE_DEFAULT, loadChatBackgroundOpacity, loadAccentColor, loadChatBackgroundPath, loadChatBackgroundScope, loadNewThreadBackgroundEffect, loadTranscriptLayout, saveChatBackgroundOpacity, saveAccentColor, saveChatBackgroundPath, saveChatBackgroundScope, saveNewThreadBackgroundEffect, saveTranscriptLayout, TRANSCRIPT_LAYOUT_DEFAULT, loadTranscriptAnchor, saveTranscriptAnchor, TRANSCRIPT_ANCHOR_DEFAULT, loadShowExcludedFiles, saveShowExcludedFiles, SHOW_EXCLUDED_FILES_DEFAULT, loadThemePreference, loadThemeDarkLightness, saveThemeDarkLightness, saveThemePreference, resolveColorScheme, THEME_PREFERENCE_DEFAULT, THEME_DARK_LIGHTNESS_DEFAULT, NEW_THREAD_BACKGROUND_EFFECT_DEFAULT, DIFF_PALETTE_DEFAULT, applyDiffPalette, loadDiffPalette, saveDiffPalette, initAppearance, isLightScheme, loadRightPanelTab, saveRightPanelTab } from "./appearance";
 
 const KEY = "fibril.transcriptLayout";
 const ACCENT_COLOR_KEY = "fibril.accentColor";
@@ -94,31 +52,6 @@ describe("right panel tabs", () => {
     expect(loadRightPanelTab()).toBe("graph");
     localStorage.setItem("fibril.rightPanelTab", "unknown");
     expect(loadRightPanelTab()).toBe("files");
-  });
-
-  it("adds Graph after the existing Explorer/Changes order", () => {
-    localStorage.setItem(
-      "fibril.sidebarTabOrder",
-      JSON.stringify(["sessions", "changes", "inbox", "files"]),
-    );
-    expect(loadRightPanelTabOrder()).toEqual(["changes", "files", "graph"]);
-  });
-
-  it("persists an independent order without changing the classic sidebar", () => {
-    const classic = loadSidebarTabOrder();
-    saveRightPanelTabOrder(["graph", "files", "changes"]);
-    expect(loadRightPanelTabOrder()).toEqual(["graph", "files", "changes"]);
-    expect(loadSidebarTabOrder()).toEqual(classic);
-  });
-
-  it("repairs partial, duplicate and invalid saved orders", () => {
-    localStorage.setItem(
-      "fibril.rightPanelTabOrder",
-      JSON.stringify(["graph", "unknown", "graph"]),
-    );
-    expect(loadRightPanelTabOrder()).toEqual(["graph", "files", "changes"]);
-    localStorage.setItem("fibril.rightPanelTabOrder", "invalid JSON");
-    expect(loadRightPanelTabOrder()).toEqual(["files", "changes", "graph"]);
   });
 });
 

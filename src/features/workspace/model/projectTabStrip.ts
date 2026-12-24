@@ -9,7 +9,7 @@ import {
 } from "./workspaceTabGroups";
 
 /**
- * The title bar's strip when it lists every project's tabs: tabs grouped by
+ * The tab strip's strip when it lists every project's tabs: tabs grouped by
  * project, in the order each project first appears in the flat tab list, with
  * a projectless tab standing on its own where it sits.
  */
@@ -132,13 +132,13 @@ export function stripSlotTab<T extends { id: string }>(
 }
 
 /**
- * Items the title bar draws, which already carry the project App grouped them
+ * Items the tab strip draws, which already carry the project App grouped them
  * by. A missing path marks a projectless tab.
  */
 export type StripItem = { id: string; projectPath?: string };
 
 /** A contiguous run of one project's tabs; a projectless tab is a run of one. */
-export type ProjectTabRun = {
+type ProjectTabRun = {
   key: string | null;
   path: string | null;
   /** First index in the item list. */
@@ -152,30 +152,8 @@ function runKey(item: StripItem): string | null {
   return item.projectPath ? projectKey(item.projectPath) : null;
 }
 
-export function projectTabRuns(items: readonly StripItem[]): ProjectTabRun[] {
-  const runs: ProjectTabRun[] = [];
-  for (let index = 0; index < items.length; index += 1) {
-    const item = items[index];
-    const key = runKey(item);
-    const last = runs[runs.length - 1];
-    if (key && last && last.key === key && last.end === index) {
-      last.end = index + 1;
-      last.ids.push(item.id);
-      continue;
-    }
-    runs.push({
-      key,
-      path: item.projectPath ?? null,
-      start: index,
-      end: index + 1,
-      ids: [item.id],
-    });
-  }
-  return runs;
-}
-
 /** How many projects the items span, however their tabs are interleaved. */
-export function stripProjectCount(items: readonly StripItem[]): number {
+function stripProjectCount(items: readonly StripItem[]): number {
   return new Set(items.map(runKey).filter((key) => key != null)).size;
 }
 
@@ -208,84 +186,6 @@ export function gatherProjectRuns<T extends StripItem>(
 /** Runs that stand for a project, in strip order. */
 export function projectRunCount(runs: readonly ProjectTabRun[]): number {
   return runs.filter((run) => run.key != null).length;
-}
-
-/** Index range (inclusive) a drag of `id` may land in: its own run. */
-export function reorderSpan(
-  items: readonly StripItem[],
-  id: string,
-): { start: number; end: number } | undefined {
-  const run = projectTabRuns(items).find((entry) => entry.ids.includes(id));
-  return run ? { start: run.start, end: run.end - 1 } : undefined;
-}
-
-/**
- * Keep a reorder inside the moved tab's run. A drop past the run's span lands
- * at the run's edge; any other tab keeps its place.
- */
-export function clampReorderToGroup(
-  items: readonly StripItem[],
-  orderedIds: readonly string[],
-  movedId: string,
-): string[] {
-  const run = projectTabRuns(items).find((entry) =>
-    entry.ids.includes(movedId),
-  );
-  if (!run) return [...orderedIds];
-  const rest = orderedIds.filter((id) => id !== movedId);
-  if (rest.length !== orderedIds.length - 1) return [...orderedIds];
-  const members = new Set(run.ids.filter((id) => id !== movedId));
-  if (members.size === 0) return items.map((item) => item.id);
-  let first = -1;
-  let last = -1;
-  rest.forEach((id, index) => {
-    if (!members.has(id)) return;
-    if (first < 0) first = index;
-    last = index;
-  });
-  const at = Math.max(first, Math.min(orderedIds.indexOf(movedId), last + 1));
-  const next = rest.slice();
-  next.splice(at, 0, movedId);
-  return next;
-}
-
-/** Ids a collapsed run hides: every tab but the active one. */
-export function hiddenStripTabIds(
-  runs: readonly ProjectTabRun[],
-  collapsed: ReadonlySet<string>,
-  activeId: string,
-): Set<string> {
-  const hidden = new Set<string>();
-  for (const run of runs) {
-    if (!run.key || !collapsed.has(run.key)) continue;
-    for (const id of run.ids) if (id !== activeId) hidden.add(id);
-  }
-  return hidden;
-}
-
-/**
- * The tab to land on when a whole run closes: the active tab when it is
- * elsewhere, else the nearest tab outside the run. Undefined when nothing
- * else is open.
- */
-export function closeRunFallback(
-  orderIds: readonly string[],
-  runIds: readonly string[],
-  activeId: string,
-): string | undefined {
-  const closing = new Set(runIds);
-  if (activeId && orderIds.includes(activeId) && !closing.has(activeId)) {
-    return activeId;
-  }
-  const first = orderIds.findIndex((id) => closing.has(id));
-  if (first < 0) return orderIds.find((id) => !closing.has(id));
-  for (let index = first - 1; index >= 0; index -= 1) {
-    if (!closing.has(orderIds[index])) return orderIds[index];
-  }
-  for (let index = first + 1; index < orderIds.length; index += 1) {
-    if (!closing.has(orderIds[index])) return orderIds[index];
-  }
-  return undefined;
 }
 
 /**

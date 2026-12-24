@@ -1,8 +1,6 @@
 import { isHexColor } from "../../../shared/lib/colorUtils";
-import { compareSessionSummaries } from "../data/sessionHistory";
 import type { SessionSummary } from "../data/sessionStore";
 import { normalizeProjectPath } from "../../projects/model/recents";
-import { orderByIds } from "../../../shared/lib/reorder";
 import { TAB_GROUP_COLORS } from "../../workspace/model/tabGroups";
 
 const KEY = "fibril.sessionFolders";
@@ -73,110 +71,6 @@ export function uniqueFolderName(
   }
 }
 
-export function ungroupedSessions(
-  sessions: SessionSummary[],
-  folders: SessionFolder[],
-): SessionSummary[] {
-  const grouped = new Set<string>();
-  for (const folder of folders) {
-    for (const id of folder.sessionIds) grouped.add(id);
-  }
-  return sessions.filter((session) => !grouped.has(session.id));
-}
-
-/** Open tabs that belong to a folder but are not in history yet (blank chats). */
-export function mergeFolderSessionSummaries(
-  visible: SessionSummary[],
-  extras: readonly SessionSummary[],
-  folders: SessionFolder[],
-): SessionSummary[] {
-  if (extras.length === 0 || folders.length === 0) return visible;
-  const grouped = new Set<string>();
-  for (const folder of folders) {
-    for (const id of folder.sessionIds) grouped.add(id);
-  }
-  const have = new Set(visible.map((session) => session.id));
-  const extra = extras.filter(
-    (session) => grouped.has(session.id) && !have.has(session.id),
-  );
-  if (extra.length === 0) return visible;
-  return [...visible, ...extra];
-}
-
-/**
- * Reminders always lead, followed by folders, pins, and loose sessions.
- * Reminder membership only changes this view, preserving saved folders/pins.
- */
-export function buildSessionList(
-  visible: SessionSummary[],
-  folders: SessionFolder[],
-  ungrouped: SessionSummary[],
-  pinnedCollapsed = false,
-  reminderGroup?: { sessionIds: readonly string[]; collapsed: boolean },
-): SessionListEntry[] {
-  const byId = new Map(visible.map((session) => [session.id, session]));
-  const reminderIds = new Set(reminderGroup?.sessionIds);
-  const entries: SessionListEntry[] = [];
-  const reminderSessions = [...reminderIds].flatMap((id) => {
-    const session = byId.get(id);
-    return session ? [session] : [];
-  });
-  if (reminderSessions.length) {
-    entries.push({
-      kind: "reminders",
-      collapsed: reminderGroup?.collapsed ?? false,
-      sessions: reminderSessions,
-    });
-  }
-  for (const folder of folders) {
-    const members: SessionSummary[] = [];
-    for (const id of folder.sessionIds) {
-      const session = byId.get(id);
-      if (session && !reminderIds.has(id)) members.push(session);
-    }
-    if (members.length === 0) continue;
-    members.sort(compareSessionSummaries);
-    entries.push({ kind: "folder", folder, sessions: members });
-  }
-
-  const remaining = ungrouped.filter((session) => !reminderIds.has(session.id));
-  const pinned = remaining.filter((session) => session.pinned);
-  if (pinned.length > 0) {
-    entries.push({
-      kind: "pinned",
-      collapsed: pinnedCollapsed,
-      sessions: pinned,
-    });
-  }
-  for (const session of remaining) {
-    if (!session.pinned) entries.push({ kind: "session", session });
-  }
-  return entries;
-}
-
-export function sessionListNavigationIds(
-  entries: readonly SessionListEntry[],
-  expandCollapsed: boolean,
-): string[] {
-  const ids: string[] = [];
-  for (const entry of entries) {
-    if (entry.kind === "session") {
-      ids.push(entry.session.id);
-      continue;
-    }
-    if (entry.kind === "pinned" || entry.kind === "reminders") {
-      if (!entry.collapsed || expandCollapsed) {
-        ids.push(...entry.sessions.map((session) => session.id));
-      }
-      continue;
-    }
-    if (entry.kind !== "folder") continue;
-    if (entry.folder.collapsed && !expandCollapsed) continue;
-    ids.push(...entry.sessions.map((session) => session.id));
-  }
-  return ids;
-}
-
 export function createFolderWithSessions(
   folders: SessionFolder[],
   sessionIds: string[],
@@ -236,45 +130,6 @@ export function placeSessionInFolder(
   return createFolderWithSessions(folders, [sessionId], name).folders;
 }
 
-export function removeSessionFromFolder(
-  folders: SessionFolder[],
-  sessionId: string,
-): SessionFolder[] {
-  if (!folderContaining(folders, sessionId)) return folders;
-  return removeEmpty(
-    folders.map((folder) =>
-      folder.sessionIds.includes(sessionId)
-        ? {
-            ...folder,
-            sessionIds: folder.sessionIds.filter((id) => id !== sessionId),
-          }
-        : folder,
-    ),
-  );
-}
-
-export function dissolveFolder(
-  folders: SessionFolder[],
-  folderId: string,
-): SessionFolder[] {
-  if (!folders.some((folder) => folder.id === folderId)) return folders;
-  return folders.filter((folder) => folder.id !== folderId);
-}
-
-export function renameFolder(
-  folders: SessionFolder[],
-  folderId: string,
-  name: string,
-): SessionFolder[] {
-  const trimmed = name.trim();
-  if (!trimmed) return folders;
-  const folder = folders.find((entry) => entry.id === folderId);
-  if (!folder || folder.name === trimmed) return folders;
-  return folders.map((entry) =>
-    entry.id === folderId ? { ...entry, name: trimmed } : entry,
-  );
-}
-
 export function setFolderCollapsed(
   folders: SessionFolder[],
   folderId: string,
@@ -285,26 +140,6 @@ export function setFolderCollapsed(
   return folders.map((entry) =>
     entry.id === folderId ? { ...entry, collapsed } : entry,
   );
-}
-
-export function setFolderColor(
-  folders: SessionFolder[],
-  folderId: string,
-  colorIndex: number | null,
-): SessionFolder[] {
-  const folder = folders.find((entry) => entry.id === folderId);
-  const nextIndex = sanitizeColorIndex(colorIndex);
-  if (
-    !folder ||
-    (folder.colorIndex === nextIndex && folder.customColor == null)
-  ) {
-    return folders;
-  }
-  return folders.map((entry) => {
-    if (entry.id !== folderId) return entry;
-    const next = withoutColors(entry);
-    return nextIndex == null ? next : { ...next, colorIndex: nextIndex };
-  });
 }
 
 export function setFolderCustomColor(
@@ -330,47 +165,6 @@ export function setFolderCustomColor(
   );
 }
 
-/** Reorder only the named folders; anything else keeps its slot. */
-export function reorderSessionFolders(
-  folders: SessionFolder[],
-  ids: string[],
-): SessionFolder[] {
-  const idSet = new Set(ids);
-  const moving = folders.filter((folder) => idSet.has(folder.id));
-  const ordered = orderByIds(moving, ids);
-  if (
-    ordered.length !== moving.length ||
-    ordered.every((folder, index) => folder.id === moving[index]?.id)
-  ) {
-    return folders;
-  }
-  let next = 0;
-  return folders.map((folder) =>
-    idSet.has(folder.id) ? ordered[next++]! : folder,
-  );
-}
-
-/** Saturated project palette or custom hex, or undefined for the default wash. */
-export function folderAccent(
-  colorIndex: number | undefined,
-  customColor?: string,
-): string | undefined {
-  const hex = parseCustomHex(customColor);
-  if (hex) return hex;
-  const index = sanitizeColorIndex(colorIndex ?? null);
-  return index == null ? undefined : TAB_GROUP_COLORS[index];
-}
-
-/** Quiet fill so a folder tint never reads as a solid chip. */
-export function folderShellFill(
-  colorIndex: number | undefined,
-  customColor?: string,
-): string | undefined {
-  const accent = folderAccent(colorIndex, customColor);
-  if (!accent) return undefined;
-  return `color-mix(in srgb, ${accent} 18%, transparent)`;
-}
-
 function sanitizeColorIndex(colorIndex: number | null): number | undefined {
   if (
     colorIndex == null ||
@@ -381,60 +175,6 @@ function sanitizeColorIndex(colorIndex: number | null): number | undefined {
     return undefined;
   }
   return colorIndex;
-}
-
-/**
- * Dropping on a folder (or a session already in one) joins that folder.
- * Dropping on an ungrouped session opens a new folder around both.
- */
-export function applySessionListDrop(
-  folders: SessionFolder[],
-  draggedId: string,
-  target: SessionListDropTarget,
-): { folders: SessionFolder[]; createdId?: string } {
-  if (!draggedId) return { folders };
-  if (target.kind === "session" && target.id === draggedId) {
-    return { folders };
-  }
-  if (target.kind === "folder") {
-    const next = addSessionToFolder(folders, target.id, draggedId);
-    return { folders: setFolderCollapsed(next, target.id, false) };
-  }
-  const dest = folderContaining(folders, target.id);
-  if (dest) {
-    if (folderContaining(folders, draggedId)?.id === dest.id) {
-      return { folders };
-    }
-    const next = addSessionToFolder(folders, dest.id, draggedId);
-    return { folders: setFolderCollapsed(next, dest.id, false) };
-  }
-  const { folders: next, id } = createFolderWithSessions(folders, [
-    draggedId,
-    target.id,
-  ]);
-  return id ? { folders: next, createdId: id } : { folders };
-}
-
-export function pruneSessionFolders(
-  folders: SessionFolder[],
-  knownIds: ReadonlySet<string>,
-): SessionFolder[] {
-  let changed = false;
-  const next: SessionFolder[] = [];
-  for (const folder of folders) {
-    const sessionIds = folder.sessionIds.filter((id) => knownIds.has(id));
-    if (sessionIds.length === 0) {
-      changed = true;
-      continue;
-    }
-    if (sessionIds.length !== folder.sessionIds.length) {
-      changed = true;
-      next.push({ ...folder, sessionIds });
-    } else {
-      next.push(folder);
-    }
-  }
-  return changed ? next : folders;
 }
 
 export function loadSessionFolders(cwd: string): SessionFolder[] {
@@ -486,68 +226,6 @@ export function rebaseSessionFolderSettings(from: string, to: string): void {
       delete state[oldKey];
       localStorage.setItem(storeKey, JSON.stringify(state));
     }
-  } catch {
-    // private mode / quota
-  }
-}
-
-export function loadPinnedSessionsCollapsed(cwd: string): boolean {
-  return loadGroupCollapsed(cwd, PINNED_COLLAPSED_KEY);
-}
-
-export function loadReminderSessionsCollapsed(cwd: string): boolean {
-  return loadGroupCollapsed(cwd, REMINDERS_COLLAPSED_KEY);
-}
-
-function loadGroupCollapsed(cwd: string, storeKey: string): boolean {
-  const key = storageKey(cwd);
-  if (!key) return false;
-  try {
-    const raw = localStorage.getItem(storeKey);
-    if (!raw) return false;
-    const parsed: unknown = JSON.parse(raw);
-    return Boolean(
-      parsed &&
-      typeof parsed === "object" &&
-      !Array.isArray(parsed) &&
-      (parsed as Record<string, unknown>)[key] === true,
-    );
-  } catch {
-    return false;
-  }
-}
-
-export function savePinnedSessionsCollapsed(
-  cwd: string,
-  collapsed: boolean,
-): void {
-  saveGroupCollapsed(cwd, collapsed, PINNED_COLLAPSED_KEY);
-}
-
-export function saveReminderSessionsCollapsed(
-  cwd: string,
-  collapsed: boolean,
-): void {
-  saveGroupCollapsed(cwd, collapsed, REMINDERS_COLLAPSED_KEY);
-}
-
-function saveGroupCollapsed(
-  cwd: string,
-  collapsed: boolean,
-  storeKey: string,
-): void {
-  const key = storageKey(cwd);
-  if (!key) return;
-  try {
-    const raw = localStorage.getItem(storeKey);
-    const parsed: unknown = raw ? JSON.parse(raw) : {};
-    const store =
-      parsed && typeof parsed === "object" && !Array.isArray(parsed)
-        ? { ...(parsed as Record<string, unknown>) }
-        : {};
-    if (collapsed) store[key] = true;
-    else delete store[key];
-    localStorage.setItem(storeKey, JSON.stringify(store));
   } catch {
     // private mode / quota
   }

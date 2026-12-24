@@ -1,9 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
-import { createPortal } from "react-dom";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { MachinesSettings } from "../../connections/ui/MachinesSettings";
-import { MobileSettings } from "../../mobile/ui/MobileSettings";
-import { loadChatLayout, useChatLayout } from "../../chat-shell/model/chatLayout";
 import { ask } from "@tauri-apps/plugin-dialog";
 import {
   ArrowDownCircle,
@@ -20,12 +17,9 @@ import {
   RotateCcw,
   Search,
   Trash2,
-  X,
 } from "../../../shared/ui/icons";
 import {
-  Children,
   createContext,
-  isValidElement,
   useCallback,
   useContext,
   useEffect,
@@ -53,15 +47,8 @@ import { VoiceSettings } from "../../voice-input/ui/VoiceSettings";
 import { PluginsPage } from "../../claude-plugins/ui/PluginsPage";
 import { ModelsPage } from "../../model-traits/ui/ModelsPage";
 import { InboxProviderMark } from "../../inbox/ui/InboxProviderMark";
-import { RemoveProjectDialog } from "../../projects/ui/RemoveProjectDialog";
-import { WindowControls } from "../../../app/shell/WindowControls";
 import { useLockOverscroll } from "../../../shared/hooks/useLockOverscroll";
-import { useColorScheme } from "../../../shared/hooks/useColorScheme";
 import {
-  WORKSPACE_THEMES,
-  WORKSPACE_THEME_DEFAULT,
-  isWorkspaceThemeId,
-  type WorkspacePalette,
   type WorkspaceThemeId,
 } from "../model/workspaceThemes";
 import {
@@ -71,26 +58,11 @@ import {
   applyChatBackgroundScope,
   applyDiffPalette,
   applyAccentColor,
-  applyBodyGlass,
-  applySidebarBlur,
-  applySidebarOpacity,
-  applyThemeDarkLightness,
-  applyThemePreference,
-  applyThemeTint,
-  applyWorkspaceTheme,
-  BODY_GLASS_DEFAULT,
-  INSET_LAYOUT_DEFAULT,
-  INSET_GLASS_DEFAULT,
   ACCENT_COLOR_DEFAULT,
-  CHAT_BACKGROUND_EMPTY_OPACITY_DEFAULT,
   CHAT_BACKGROUND_OPACITY_MAX,
   CHAT_BACKGROUND_OPACITY_MIN,
-  CHAT_BACKGROUND_SESSION_OPACITY_DEFAULT,
-  CHAT_BACKGROUND_SCOPE_DEFAULT,
-  THEME_PREFERENCE_DEFAULT,
   chatBackgroundSrc,
   loadBodyGlass,
-  loadInsetLayout,
   loadInsetGlass,
   loadAccentColor,
   loadChatBackgroundEmptyOpacity,
@@ -108,10 +80,6 @@ import {
   loadWorkspaceTheme,
   loadTranscriptLayout,
   loadTranscriptAnchor,
-  saveBodyGlass,
-  saveInsetLayout,
-  saveInsetGlass,
-  subscribeInsetLayout,
   saveAccentColor,
   saveChatBackgroundEmptyOpacity,
   saveChatBackgroundPath,
@@ -119,57 +87,21 @@ import {
   saveChatBackgroundScope,
   saveDiffPalette,
   setNewThreadBackgroundEffect,
-  saveThemeDarkLightness,
-  saveThemePreference,
-  saveSidebarBlur,
-  saveSidebarOpacity,
-  saveThemeHue,
-  saveThemeSaturation,
-  saveWorkspaceTheme,
-  isLightScheme,
   saveTranscriptLayout,
   saveTranscriptAnchor,
-  syncNativeGlass,
   TRANSCRIPT_ANCHOR_CHANGE_EVENT,
   loadShowExcludedFiles,
   saveShowExcludedFiles,
-  SHOW_EXCLUDED_FILES_DEFAULT,
-  SIDEBAR_BLUR_DEFAULT,
-  SIDEBAR_BLUR_MAX,
-  SIDEBAR_BLUR_MIN,
-  SIDEBAR_OPACITY_DEFAULT,
-  SIDEBAR_OPACITY_MAX,
-  SIDEBAR_OPACITY_MIN,
-  THEME_DARK_LIGHTNESS_DEFAULT,
-  THEME_DARK_LIGHTNESS_MAX,
-  THEME_DARK_LIGHTNESS_MIN,
-  THEME_HUE_DEFAULT,
-  THEME_HUE_MAX,
-  THEME_HUE_MIN,
-  THEME_SATURATION_DEFAULT,
-  THEME_SATURATION_MAX,
-  THEME_SATURATION_MIN,
   type ThemePreference,
   type ChatBackgroundScope,
-  DIFF_PALETTE_DEFAULT,
   type DiffPalette,
   NEW_THREAD_BACKGROUND_EFFECTS,
   NEW_THREAD_BACKGROUND_EFFECT_LABELS,
   NEW_THREAD_BACKGROUND_EFFECT_DESCRIPTIONS,
-  NEW_THREAD_BACKGROUND_EFFECT_DEFAULT,
   type NewThreadBackgroundEffect,
   type TranscriptLayout,
-  applyChatFont,
-  CHAT_FONT_DEFAULT,
-  CHAT_FONT_LABELS,
-  CHAT_FONTS,
   loadChatFont,
   loadTranscriptDetail,
-  saveChatFont,
-  saveTranscriptDetail,
-  TRANSCRIPT_DETAIL_DEFAULT,
-  TRANSCRIPT_DETAIL_LABELS,
-  TRANSCRIPT_DETAILS,
   type ChatFont,
   type TranscriptDetail,
 } from "../model/appearance";
@@ -182,7 +114,6 @@ import {
   loadUiScale,
   saveUiScale,
   subscribeUiScale,
-  UI_SCALE_DEFAULT,
   UI_SCALE_PERCENTS,
 } from "../model/uiScale";
 import { providerDefaultButton } from "../model/providerDefault";
@@ -231,17 +162,13 @@ import {
 } from "../../sessions/model/models";
 import {
   pathKey,
-  prettyCwd,
   projectKey,
   projectName,
 } from "../../../shared/lib/paths";
 import { revealPath } from "../../../platform/tauri/fs";
-import { IS_LINUX, IS_MAC, IS_WIN } from "../../../platform/tauri/platform";
+import { IS_MAC } from "../../../platform/tauri/platform";
 import {
-  loadArchivedProjects,
   looksLikeProject,
-  subscribeArchivedProjects,
-  type ArchivedProject,
   type RecentProject,
 } from "../../projects/model/recents";
 import {
@@ -278,19 +205,14 @@ import {
 } from "../../providers/model/providerAccountIdentity";
 import { ProviderAccountSubtitle } from "../../providers/ui/ProviderAccountSubtitle";
 import {
-  saveComposerAutocorrect,
   savePacedReveal,
   usePacedReveal,
   saveMaskEmails,
-  saveNewLayoutPromptDismissed,
   saveRailMonosPinned,
   saveShowRemainingUsage,
-  saveTabsAcrossProjects,
-  useComposerAutocorrect,
   useMaskEmails,
   useRailMonosPinned,
   useShowRemainingUsage,
-  useTabsAcrossProjects,
 } from "../model/displayPrefs";
 import {
   accountStatus,
@@ -303,10 +225,6 @@ import {
   AccountUsageMeters,
   AccountUsageRefresh,
 } from "../../providers/ui/ProviderAccountUsage";
-import {
-  loadSessionSidebarFilters,
-  saveSessionSidebarFilters,
-} from "../../sessions/model/sessionFilters";
 import type { SessionSummary } from "../../sessions/data/sessionStore";
 import {
   clearInboxCache,
@@ -365,17 +283,7 @@ import {
   currentKeybindings,
   loadClaudeHooks,
   loadIdleAgentLimit,
-  loadCloseToTray,
-  loadCollapsedProjectRailMode,
-  loadComposerRunner,
   loadDiffViewer,
-  loadFileTabMode,
-  loadFollowUpBehavior,
-  loadFormatOnSave,
-  loadGridArcadeEnabled,
-  loadLiveAgentsEnabled,
-  loadModelControls,
-  loadNotesEnabled,
   loadMonosEnabled,
   loadMonoMenuBarIcon,
   loadKeybindingOverrides,
@@ -383,22 +291,11 @@ import {
   subscribeMonoMenuBarIcon,
   loadQuickComposerEnabled,
   loadQuickComposerShortcut,
-  loadTabAnimationsEnabled,
   saveClaudeHooks,
   saveIdleAgentLimit,
   IDLE_AGENT_LIMITS,
   type IdleAgentLimit,
-  saveCloseToTray,
-  saveCollapsedProjectRailMode,
-  saveComposerRunner,
   saveDiffViewer,
-  saveFileTabMode,
-  saveFollowUpBehavior,
-  saveFormatOnSave,
-  saveGridArcadeEnabled,
-  saveLiveAgentsEnabled,
-  saveModelControls,
-  saveNotesEnabled,
   saveMonosEnabled,
   subscribeMonosEnabled,
   saveKeybindingOverride,
@@ -407,24 +304,13 @@ import {
   saveQuickComposerShortcut,
   subscribeKeybindings,
   type KeybindingOverride,
-  saveTabAnimationsEnabled,
-  searchSettings,
-  CLASSIC_LAYOUT_HIDDEN_SETTINGS,
-  CHAT_LAYOUT_HIDDEN_SETTINGS,
-  INSET_LAYOUT_HIDDEN_SETTINGS,
   settingsSectionDescription,
   settingsSectionLabel,
-  COLLAPSED_PROJECT_RAIL_MODE_DEFAULT,
-  type CollapsedProjectRailMode,
   type DiffViewer,
-  type FileTabMode,
-  type FollowUpBehavior,
-  type ModelControls,
-  type SettingsSearchResult,
   type SettingsSectionId,
 } from "../model/settings";
 import { settingsEscapeAction } from "../model/settingsEscape";
-import { loadSoundsEnabled, playCue, saveSoundsEnabled } from "../model/sounds";
+import { playCue } from "../model/sounds";
 import { setQuickComposerShortcut } from "../../quick-composer/model/quickComposer";
 import {
   isGlobalShortcut,
@@ -433,15 +319,6 @@ import {
   quickComposerShortcutPreview,
   shortcutFromKeyEvent,
 } from "../../quick-composer/model/quickComposerShortcut";
-import {
-  cachedNotificationPermission,
-  loadNotificationsEnabled,
-  openNotificationSettings,
-  probeNotificationPermission,
-  requestNotificationPermission,
-  saveNotificationsEnabled,
-  type NotificationPermission,
-} from "../../notifications/model/notifications";
 import {
   installPendingUpdate,
   NO_UPDATE_FEED,
@@ -498,13 +375,6 @@ type Props = {
   onDeleteWorktreeSessions?: (
     sessionIds: readonly string[],
   ) => Promise<boolean>;
-  besideRail?: boolean;
-  /**
-   * The inset layout's title bar slot. When given, the breadcrumb and actions
-   * render there in place of the tabs and the page drops its own header row;
-   * `null` means the slot hasn't mounted yet, so neither shows for a frame.
-   */
-  headerHost?: HTMLElement | null;
   onClose: () => void;
   /** Lets search jump to a setting that lives on another page. */
   onSelectSection?: (section: SettingsSectionId) => void;
@@ -516,8 +386,6 @@ type Props = {
   onRestoreProject?: (path: string) => void;
   onDeleteProject?: (path: string) => void | Promise<void>;
   onOpenWhatsNew: (version: string) => void;
-  collapsedProjectRailMode?: CollapsedProjectRailMode;
-  onCollapsedProjectRailModeChange?: (mode: CollapsedProjectRailMode) => void;
   /** Opens a file such as a project's AGENTS.md in the editor (#27). */
   onOpenContextFile?: (path: string) => void;
 };
@@ -534,29 +402,19 @@ export function SettingsView({
   onRemoveWorktree = removeWorktree,
   onCheckWorktreeRemoval,
   onDeleteWorktreeSessions,
-  besideRail = false,
-  headerHost,
   onClose,
-  onSelectSection,
   onOpenSession,
   onArchiveSession,
   onDeleteSession,
   placeOf,
-  onRestoreProject,
-  onDeleteProject,
   onOpenWhatsNew,
-  collapsedProjectRailMode,
-  onCollapsedProjectRailModeChange,
   onOpenContextFile,
 }: Props) {
   const lockOverscroll = useLockOverscroll<HTMLDivElement>();
-  const chat = useChatLayout();
   const [revealed, setRevealed] = useState<string | null>(anchor);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   const appearance = useAppearanceSettings(
-    collapsedProjectRailMode,
-    onCollapsedProjectRailModeChange,
   );
 
   useEffect(() => setRevealed(anchor), [anchor, notificationSettingsRequest]);
@@ -575,14 +433,6 @@ export function SettingsView({
     return () => window.clearTimeout(timer);
   }, [revealed, section, notificationProjectPath, notificationSettingsRequest]);
 
-  const onReveal = useCallback(
-    (next: SettingsSectionId, settingId: string | null) => {
-      if (next !== section) onSelectSection?.(next);
-      setRevealed(settingId);
-    },
-    [onSelectSection, section],
-  );
-
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
@@ -600,47 +450,6 @@ export function SettingsView({
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  // The breadcrumb and page actions, in the page's own header row or the
-  // inset title bar. There the bar already sits 6px past the rail, and the
-  // card ends 6px short of the window, so the padding keeps both ends 10px
-  // inside the card's edges.
-  const inTitleBar = headerHost !== undefined;
-  const settingsHeader = (
-    <>
-      <div
-        className={`flex min-w-0 flex-1 items-center gap-2 text-[13px] ${
-          inTitleBar ? "pr-3 pl-1" : "px-3"
-        }`}
-      >
-        <span className="shrink-0 text-content/45">Settings</span>
-        <span aria-hidden className="shrink-0 text-content/25">
-          /
-        </span>
-        <span className="min-w-0 truncate text-content">
-          {settingsSectionLabel(section)}
-        </span>
-      </div>
-      <div
-        className={`flex shrink-0 items-center gap-1.5 ${
-          inTitleBar ? "pr-4" : "pr-2"
-        }`}
-        data-tauri-drag-region="false"
-      >
-        {section === "appearance" ? (
-          <button
-            type="button"
-            onClick={appearance.restoreDefaults}
-            className="flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-[12px] text-content/50 hover:bg-content/10 hover:text-content"
-          >
-            <RotateCcw className="size-3.5" strokeWidth={1.75} />
-            Restore defaults
-          </button>
-        ) : null}
-        <SettingsSearch onReveal={onReveal} />
-      </div>
-    </>
-  );
-
   return (
     <div
       role="region"
@@ -648,25 +457,6 @@ export function SettingsView({
       data-app-settings
       className="flex min-h-0 min-w-0 flex-1 flex-col text-content"
     >
-      {headerHost !== undefined ? (
-        headerHost &&
-        createPortal(
-          <div className="flex h-full min-w-0 flex-1 items-center">
-            {settingsHeader}
-          </div>,
-          headerHost,
-        )
-      ) : (
-        <div
-          className="flex h-10 shrink-0 select-none items-center border-b border-stroke"
-          data-tauri-drag-region="deep"
-        >
-          {IS_MAC && !besideRail ? <div className="w-[78px] shrink-0" /> : null}
-          {settingsHeader}
-          {IS_MAC ? null : <WindowControls />}
-        </div>
-      )}
-
       {section === "skills" ? (
         <SkillsPage
           key={cwd}
@@ -696,7 +486,7 @@ export function SettingsView({
                 <div className="flex flex-col gap-10">
                   <MachinesSettings />
                   {/* There is no phone app that could answer it yet. */}
-                  {chat ? null : <MobileSettings />}
+
                 </div>
               ) : null}
               {section === "appearance" ? (
@@ -746,7 +536,7 @@ export function SettingsView({
                   notificationSettingsRequest={notificationSettingsRequest}
                 />
               ) : null}
-              {section === "archive" && chat ? (
+              {section === "archive" ? (
                 <ArchivedChats
                   chats={sessions}
                   placeOf={placeOf}
@@ -755,17 +545,7 @@ export function SettingsView({
                   onDelete={onDeleteSession}
                 />
               ) : null}
-              {section === "archive" && !chat ? (
-                <ArchivePage
-                  cwd={cwd}
-                  sessions={sessions}
-                  onOpenSession={onOpenSession}
-                  onArchiveSession={onArchiveSession}
-                  onDeleteSession={onDeleteSession}
-                  onRestoreProject={onRestoreProject}
-                  onDeleteProject={onDeleteProject}
-                />
-              ) : null}
+
               {/* [w3-a] section-switch */}
               {section === "telemetry" ? (
                 <TelemetrySettings_w3a Group={Group} Row={Row} Toggle={Toggle} />
@@ -781,351 +561,14 @@ export function SettingsView({
   );
 }
 
-/** Jumps to any setting by name, including ones on another page. */
-function SettingsSearch({
-  onReveal,
-}: {
-  onReveal: (section: SettingsSectionId, settingId: string | null) => void;
-}) {
-  const [query, setQuery] = useState("");
-  const [active, setActive] = useState(0);
-  const root = useRef<HTMLDivElement>(null);
-  const input = useRef<HTMLInputElement>(null);
-  const listId = useId();
-  const insetLayout = useSyncExternalStore(
-    subscribeInsetLayout,
-    loadInsetLayout,
-    () => INSET_LAYOUT_DEFAULT,
-  );
-  const results = useMemo(
-    () =>
-      searchSettings(
-        query,
-        undefined,
-        insetLayout
-          ? INSET_LAYOUT_HIDDEN_SETTINGS
-          : CLASSIC_LAYOUT_HIDDEN_SETTINGS,
-      ),
-    [query, insetLayout],
-  );
-  const open = query.trim().length > 0;
-
-  useEffect(() => setActive(0), [query]);
-
-  const go = (result: SettingsSearchResult | undefined) => {
-    if (!result) return;
-    onReveal(result.section, result.settingId);
-    setQuery("");
-    input.current?.blur();
-  };
-
-  const onKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
-    if (event.key === "ArrowDown") {
-      event.preventDefault();
-      setActive((index) => Math.min(results.length - 1, index + 1));
-      return;
-    }
-    if (event.key === "ArrowUp") {
-      event.preventDefault();
-      setActive((index) => Math.max(0, index - 1));
-      return;
-    }
-    if (event.key === "Enter") {
-      event.preventDefault();
-      go(results[active]);
-    }
-  };
-
-  return (
-    <div ref={root} className="relative shrink-0">
-      <label className="flex h-7 w-48 items-center gap-2 rounded-md border border-content/10 px-2 text-content/45 focus-within:border-content/20">
-        <Search className="size-3.5 shrink-0" strokeWidth={1.75} />
-        <input
-          ref={input}
-          role="combobox"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          onKeyDown={onKeyDown}
-          placeholder="Search settings"
-          aria-label="Search settings"
-          aria-expanded={open}
-          aria-controls={listId}
-          spellCheck={false}
-          autoComplete="off"
-          className="min-w-0 flex-1 bg-transparent text-[12px] text-content outline-none placeholder:text-content/35"
-        />
-        {query ? (
-          <button
-            type="button"
-            aria-label="Clear settings search"
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={() => {
-              setQuery("");
-              input.current?.focus();
-            }}
-            className="grid size-4 shrink-0 place-items-center rounded text-content/45 hover:text-content"
-          >
-            <X className="size-3" strokeWidth={2} />
-          </button>
-        ) : null}
-      </label>
-      {open ? (
-        <Popover
-          anchor={root}
-          side="bottom"
-          align="end"
-          width={300}
-          maxHeight={320}
-          onDismiss={(reason) => {
-            setQuery("");
-            if (reason === "escape") input.current?.focus();
-          }}
-          id={listId}
-          role="listbox"
-          aria-label="Settings search results"
-          className="overflow-y-auto overscroll-contain p-1"
-        >
-          {results.length === 0 ? (
-            <p className="px-2 py-1.5 text-[12px] text-content/45">
-              No matching settings
-            </p>
-          ) : (
-            results.map((result, index) => (
-              <button
-                key={`${result.section}:${result.settingId ?? "*"}`}
-                type="button"
-                role="option"
-                aria-selected={index === active}
-                onMouseDown={(event) => event.preventDefault()}
-                onMouseEnter={() => setActive(index)}
-                onClick={() => go(result)}
-                className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[12px] ${
-                  index === active
-                    ? "bg-selection text-content"
-                    : "text-content hover:bg-content/5"
-                }`}
-              >
-                <span className="min-w-0 flex-1 truncate">{result.label}</span>
-                <span className="shrink-0 text-[11px] text-content/40">
-                  {result.settingId ? result.sectionLabel : "Page"}
-                </span>
-              </button>
-            ))
-          )}
-        </Popover>
-      ) : null}
-    </div>
-  );
-}
-
 function GeneralPage({
   onOpenWhatsNew,
 }: {
   onOpenWhatsNew: (version: string) => void;
 }) {
-  const [soundsEnabled, setSoundsEnabled] = useState(loadSoundsEnabled);
-  const [notificationsEnabled, setNotificationsEnabled] = useState(
-    loadNotificationsEnabled,
-  );
-  const [notificationPermission, setNotificationPermission] =
-    useState<NotificationPermission>(cachedNotificationPermission);
-  const [notesEnabled, setNotesEnabled] = useState(loadNotesEnabled);
-  const [liveAgentsEnabled, setLiveAgentsEnabled] = useState(
-    loadLiveAgentsEnabled,
-  );
-  const [fileTabMode, setFileTabMode] = useState<FileTabMode>(loadFileTabMode);
-  const [tabAnimationsEnabled, setTabAnimationsEnabled] = useState(
-    loadTabAnimationsEnabled,
-  );
-  const [closeToTray, setCloseToTray] = useState(loadCloseToTray);
-  const [quickComposerEnabled, setQuickComposerEnabled] = useState(
-    loadQuickComposerEnabled,
-  );
-  const [quickComposerError, setQuickComposerError] = useState<string | null>(
-    null,
-  );
-
-  // The user may flip the switch in System Settings and come back: re-read
-  // the OS state whenever the window regains focus while the toggle is on.
-  useEffect(() => {
-    if (!notificationsEnabled) return;
-    const refresh = () => {
-      void probeNotificationPermission().then(setNotificationPermission);
-    };
-    refresh();
-    window.addEventListener("focus", refresh);
-    return () => window.removeEventListener("focus", refresh);
-  }, [notificationsEnabled]);
-
-  const onSoundsEnabled = (next: boolean) => {
-    saveSoundsEnabled(next);
-    setSoundsEnabled(next);
-  };
-
-  const onNotificationsEnabled = (next: boolean) => {
-    saveNotificationsEnabled(next);
-    setNotificationsEnabled(next);
-    if (!next) return;
-    void requestNotificationPermission().then(setNotificationPermission);
-  };
-
-  const onNotesEnabled = (next: boolean) => {
-    saveNotesEnabled(next);
-    setNotesEnabled(next);
-  };
-
-  const onQuickComposerEnabled = (next: boolean) => {
-    saveQuickComposerEnabled(next);
-    setQuickComposerEnabled(next);
-    setQuickComposerError(null);
-    void setQuickComposerShortcut(next).catch((error: unknown) => {
-      // Another app already owns the combination. Leave the switch where the
-      // user put it so the next launch tries again, but say why it is dead.
-      setQuickComposerError(String(error));
-    });
-  };
-
-  const onLiveAgentsEnabled = (next: boolean) => {
-    saveLiveAgentsEnabled(next);
-    setLiveAgentsEnabled(next);
-  };
-
-  const onFileTabMode = (next: FileTabMode) => {
-    saveFileTabMode(next);
-    setFileTabMode(next);
-  };
-
-  const onTabAnimationsEnabled = (next: boolean) => {
-    saveTabAnimationsEnabled(next);
-    setTabAnimationsEnabled(next);
-  };
-
-  const onCloseToTray = (next: boolean) => {
-    saveCloseToTray(next);
-    setCloseToTray(next);
-  };
-
   return (
     <>
-      <Group
-        title="Alerts"
-        description="How Fibril reaches you while you are looking somewhere else."
-      >
-        <Row
-          id="sounds"
-          label="Sounds"
-          description="Short cues for project activity, finished turns, and available updates. Choose project notification categories in Inbox settings. Switches and Copy on a finished turn also play."
-        >
-          <Toggle
-            label="Sounds"
-            on={soundsEnabled}
-            onChange={onSoundsEnabled}
-          />
-        </Row>
-        <Row
-          id="notifications"
-          label="Notifications"
-          description="Notify when a reminder is due, or when an agent finishes or needs input in another session or while Fibril is in the background. Click the notification to open that session."
-        >
-          {notificationsEnabled && notificationPermission === "denied" ? (
-            <NotificationsBlocked />
-          ) : null}
-          {notificationsEnabled && notificationPermission === "unsupported" ? (
-            <span className="text-[12px] text-content/45">
-              Not available on this platform
-            </span>
-          ) : null}
-          <Toggle
-            label="Notifications"
-            on={notificationsEnabled}
-            onChange={onNotificationsEnabled}
-          />
-        </Row>
-      </Group>
-
-      <Group
-        title="Workspace"
-        description="How project navigation and workspace tabs behave."
-      >
-        <Row
-          id="file-tabs"
-          label="File tabs"
-          description="Open files beside the active chat, or give each file a normal tab in the top bar. Top-bar files can still be combined into split panes."
-        >
-          <Segmented
-            label="File tabs"
-            value={fileTabMode}
-            options={[
-              { value: "pane", label: "Beside chat" },
-              { value: "workspace", label: "Top bar" },
-            ]}
-            onChange={onFileTabMode}
-          />
-        </Row>
-        <Row
-          id="tab-animations"
-          label="Tab animations"
-          description="Animate tabs as they open and close. Turn this off for instant tab changes."
-        >
-          <Toggle
-            label="Tab animations"
-            on={tabAnimationsEnabled}
-            onChange={onTabAnimationsEnabled}
-          />
-        </Row>
-        <Row
-          id="notes"
-          label="Notes"
-          description="A global markdown notebook on the project rail. Save a finished turn from the transcript, then mention it later with @note or add it to chat."
-        >
-          <Toggle label="Notes" on={notesEnabled} onChange={onNotesEnabled} />
-        </Row>
-        {IS_MAC && (
-          <Row
-            id="quick-composer"
-            label="Quick composer"
-            description={`Press ${quickComposerShortcutLabel(loadQuickComposerShortcut())} in any app to float a prompt over it and start a session without switching to Fibril. Change the shortcut in Keybindings. Return starts it in the background; ⌘Return starts it and brings the session forward.`}
-          >
-            {quickComposerError ? (
-              <span className="text-[12px] text-content/45">
-                {quickComposerError}
-              </span>
-            ) : null}
-            <Toggle
-              label="Quick composer"
-              on={quickComposerEnabled}
-              onChange={onQuickComposerEnabled}
-            />
-          </Row>
-        )}
-        <Row
-          id="working-agents"
-          label="Working agents"
-          description="When two or more chats are in flight, a card on the project rail lists them so you can jump across projects. Finished turns stay until you open that session."
-        >
-          <Toggle
-            label="Working agents"
-            on={liveAgentsEnabled}
-            onChange={onLiveAgentsEnabled}
-          />
-        </Row>
-        {IS_WIN && (
-          <Row
-            id="close-to-tray"
-            label="Close to tray"
-            description="Closing a window hides it to the system tray instead of quitting, so running agents keep going. Reopen from the tray icon, and quit for real from its menu. Turn this off to have close end the window."
-          >
-            <Toggle
-              label="Close to tray"
-              on={closeToTray}
-              onChange={onCloseToTray}
-            />
-          </Row>
-        )}
-      </Group>
-
       <OutboundCallsSettings Group={Group} Row={Row} Toggle={Toggle} />
-
       <Group title="About">
         <UpdateRow onOpenWhatsNew={onOpenWhatsNew} />
       </Group>
@@ -1139,17 +582,7 @@ function ChatPage() {
     useState<TranscriptLayout>(loadTranscriptLayout);
   const [transcriptAnchor, setTranscriptAnchor] =
     useState(loadTranscriptAnchor);
-  const [followUpBehavior, setFollowUpBehavior] =
-    useState<FollowUpBehavior>(loadFollowUpBehavior);
-  const [modelControls, setModelControls] =
-    useState<ModelControls>(loadModelControls);
   const [diffViewer, setDiffViewer] = useState<DiffViewer>(loadDiffViewer);
-  const [formatOnSave, setFormatOnSave] = useState(loadFormatOnSave);
-  const [composerRunner, setComposerRunner] = useState(loadComposerRunner);
-  const composerAutocorrect = useComposerAutocorrect();
-  const [gridArcadeEnabled, setGridArcadeEnabled] = useState(
-    loadGridArcadeEnabled,
-  );
 
   useEffect(() => {
     const onAnchor = (event: Event) => {
@@ -1171,34 +604,9 @@ function ChatPage() {
     setTranscriptAnchor(next);
   };
 
-  const onFollowUpBehavior = (next: FollowUpBehavior) => {
-    saveFollowUpBehavior(next);
-    setFollowUpBehavior(next);
-  };
-
-  const onModelControls = (next: ModelControls) => {
-    saveModelControls(next);
-    setModelControls(next);
-  };
-
   const onDiffViewer = (next: DiffViewer) => {
     saveDiffViewer(next);
     setDiffViewer(next);
-  };
-
-  const onFormatOnSave = (next: boolean) => {
-    saveFormatOnSave(next);
-    setFormatOnSave(next);
-  };
-
-  const onComposerRunner = (next: boolean) => {
-    saveComposerRunner(next);
-    setComposerRunner(next);
-  };
-
-  const onGridArcadeEnabled = (next: boolean) => {
-    saveGridArcadeEnabled(next);
-    setGridArcadeEnabled(next);
   };
 
   return (
@@ -1225,7 +633,7 @@ function ChatPage() {
         <Row
           id="anchor-prompts"
           label="Anchor prompts to top"
-          description="When you send, the new prompt sits at the top of the transcript and the reply grows into the space below. Turn this off to keep the classic layout, with the latest message resting on the composer."
+          description="When you send, the new prompt sits at the top of the transcript and the reply grows into the space below. Turn this off to keep the latest message resting on the composer."
         >
           <Toggle
             label="Anchor prompts to top"
@@ -1245,71 +653,6 @@ function ChatPage() {
           />
         </Row>
       </Group>
-
-      <Group
-        title="Composer"
-        description="What the composer does with what you type."
-      >
-        <Row
-          id="follow-up"
-          label="Follow-up behavior"
-          description="Queue follow-ups until the active turn finishes, or steer the active turn immediately."
-        >
-          <Segmented
-            label="Follow-up behavior"
-            value={followUpBehavior}
-            options={[
-              { value: "queue", label: "Queue" },
-              { value: "steer", label: "Steer" },
-            ]}
-            onChange={onFollowUpBehavior}
-          />
-        </Row>
-        <Row
-          id="model-controls"
-          label="Model controls"
-          description="Show model options beside the picker instead of inside the model menu."
-        >
-          <Segmented
-            label="Model controls"
-            value={modelControls}
-            options={[
-              { value: "menu", label: "Menu" },
-              { value: "beside", label: "Beside" },
-            ]}
-            onChange={onModelControls}
-          />
-        </Row>
-        <Row
-          id="composer-autocorrect"
-          label="Autocorrect"
-          description="Spell check and autocorrect prompts in session and mono composers. Turn this off to keep the text exactly as typed."
-        >
-          <Toggle
-            label="Autocorrect"
-            on={composerAutocorrect}
-            onChange={saveComposerAutocorrect}
-          />
-        </Row>
-      </Group>
-
-      <Group
-        title="Editor"
-        description="What happens when you save a file in the workspace editor."
-      >
-        <Row
-          id="format-on-save"
-          label="Format on save"
-          description="Run Prettier on supported files before writing. Off keeps the text you typed, including quote style."
-        >
-          <Toggle
-            label="Format on save"
-            on={formatOnSave}
-            onChange={onFormatOnSave}
-          />
-        </Row>
-      </Group>
-
       <Group
         title="Code review"
         description="Where a turn's changes open when you go to read them."
@@ -1327,34 +670,6 @@ function ChatPage() {
               { value: "unified", label: "Unified" },
             ]}
             onChange={onDiffViewer}
-          />
-        </Row>
-      </Group>
-
-      <Group
-        title="Extras"
-        description="Idle animation, and nothing else. Turn both off for a still workspace."
-      >
-        <Row
-          id="composer-mascot"
-          label="Composer mascot"
-          description="When a turn is running, the project mascot runs along the composer, bonks the scroll-to-latest button the first time, then jumps it, and sometimes grabs a coin."
-        >
-          <Toggle
-            label="Composer mascot"
-            on={composerRunner}
-            onChange={onComposerRunner}
-          />
-        </Row>
-        <Row
-          id="empty-session-games"
-          label="Empty session games"
-          description="Pac-man and snake idle on the empty-session grid. Hover the band to take control of whichever is on screen. Turn this off to keep the pane still."
-        >
-          <Toggle
-            label="Empty session games"
-            on={gridArcadeEnabled}
-            onChange={onGridArcadeEnabled}
           />
         </Row>
       </Group>
@@ -1400,7 +715,6 @@ function InboxPage({
       >
         <GithubSettings />
       </Group>
-
       <Group
         id="gitlab"
         title={
@@ -1413,7 +727,6 @@ function InboxPage({
       >
         <GitlabSettings />
       </Group>
-
       <Group
         id="azuredevops"
         title={
@@ -1429,7 +742,6 @@ function InboxPage({
       >
         <AzureDevOpsSettings />
       </Group>
-
       <Group
         id="jira"
         title={
@@ -1442,7 +754,6 @@ function InboxPage({
       >
         <JiraSettings />
       </Group>
-
       <Group
         id="linear"
         title={
@@ -2028,30 +1339,21 @@ function UpdateRow({
 type AppearanceSettings = ReturnType<typeof useAppearanceSettings>;
 
 function useAppearanceSettings(
-  controlledCollapsedProjectRailMode?: CollapsedProjectRailMode,
-  onControlledCollapsedProjectRailModeChange?: (
-    mode: CollapsedProjectRailMode,
-  ) => void,
 ) {
-  const [themePreference, setThemePreference] =
+  const [] =
     useState<ThemePreference>(loadThemePreference);
   const [accentColor, setAccentColor] = useState(loadAccentColor);
-  const [workspaceTheme, setWorkspaceTheme] =
+  const [] =
     useState<WorkspaceThemeId>(loadWorkspaceTheme);
-  const [opacity, setOpacity] = useState(loadSidebarOpacity);
-  const [blur, setBlur] = useState(loadSidebarBlur);
-  const [themeHue, setThemeHue] = useState(loadThemeHue);
-  const [themeSaturation, setThemeSaturation] = useState(loadThemeSaturation);
-  const [themeDarkLightness, setThemeDarkLightness] = useState(
+  const [] = useState(loadSidebarOpacity);
+  const [] = useState(loadSidebarBlur);
+  const [] = useState(loadThemeHue);
+  const [] = useState(loadThemeSaturation);
+  const [] = useState(
     loadThemeDarkLightness,
   );
-  const [bodyGlass, setBodyGlass] = useState(loadBodyGlass);
-  const [insetGlass, setInsetGlass] = useState(loadInsetGlass);
-  const insetLayout = useSyncExternalStore(
-    subscribeInsetLayout,
-    loadInsetLayout,
-    () => INSET_LAYOUT_DEFAULT,
-  );
+  const [] = useState(loadBodyGlass);
+  const [] = useState(loadInsetGlass);
   const [showExcludedFiles, setShowExcludedFiles] = useState(
     loadShowExcludedFiles,
   );
@@ -2066,8 +1368,8 @@ function useAppearanceSettings(
   const [chatBackgroundScope, setChatBackgroundScope] =
     useState<ChatBackgroundScope>(loadChatBackgroundScope);
   const [diffPalette, setDiffPalette] = useState<DiffPalette>(loadDiffPalette);
-  const [chatFont, setChatFont] = useState<ChatFont>(loadChatFont);
-  const [transcriptDetail, setTranscriptDetail] = useState<TranscriptDetail>(
+  const [] = useState<ChatFont>(loadChatFont);
+  const [] = useState<TranscriptDetail>(
     loadTranscriptDetail,
   );
   const [newThreadBackgroundEffect, setBackgroundEffect] =
@@ -2077,18 +1379,9 @@ function useAppearanceSettings(
     null,
   );
   const [uiScale, setUiScale] = useState(loadUiScale);
-  const [storedCollapsedProjectRailMode, setStoredCollapsedProjectRailMode] =
-    useState<CollapsedProjectRailMode>(loadCollapsedProjectRailMode);
-  const collapsedProjectRailMode =
-    controlledCollapsedProjectRailMode ?? storedCollapsedProjectRailMode;
 
   useEffect(() => subscribeUiScale(() => setUiScale(loadUiScale())), []);
 
-  const onThemePreference = useCallback((next: ThemePreference) => {
-    applyThemePreference(next);
-    saveThemePreference(next);
-    setThemePreference(next);
-  }, []);
 
   const onAccentColor = useCallback((value: string | null) => {
     const next = applyAccentColor(value);
@@ -2096,55 +1389,12 @@ function useAppearanceSettings(
     setAccentColor(next);
   }, []);
 
-  const onWorkspaceTheme = useCallback((value: WorkspaceThemeId) => {
-    const next = applyWorkspaceTheme(value);
-    saveWorkspaceTheme(next);
-    setWorkspaceTheme(next);
-  }, []);
 
-  const onOpacity = useCallback((percent: number) => {
-    const next = applySidebarOpacity(percent / 100);
-    saveSidebarOpacity(next);
-    setOpacity(next);
-  }, []);
 
-  const onBlur = useCallback((radius: number) => {
-    const next = applySidebarBlur(radius);
-    saveSidebarBlur(next);
-    setBlur(next);
-  }, []);
 
-  const onTint = useCallback((hue: number, saturation: number) => {
-    const next = applyThemeTint(hue, saturation);
-    saveThemeHue(next.hue);
-    saveThemeSaturation(next.saturation);
-    setThemeHue(next.hue);
-    setThemeSaturation(next.saturation);
-  }, []);
 
-  const onDarkLightness = useCallback((value: number) => {
-    const next = applyThemeDarkLightness(value);
-    saveThemeDarkLightness(next);
-    setThemeDarkLightness(next);
-  }, []);
 
-  const onBodyGlass = useCallback((next: boolean) => {
-    applyBodyGlass(next);
-    saveBodyGlass(next);
-    setBodyGlass(next);
-    if (IS_LINUX) syncNativeGlass(isLightScheme() ? "light" : "dark");
-  }, []);
 
-  const onInsetLayout = useCallback((next: boolean) => {
-    saveNewLayoutPromptDismissed(true);
-    saveInsetLayout(next);
-  }, []);
-
-  const onInsetGlass = useCallback((next: boolean) => {
-    saveInsetGlass(next);
-    setInsetGlass(next);
-    syncNativeGlass(isLightScheme() ? "light" : "dark");
-  }, []);
 
   const onShowExcludedFiles = useCallback((next: boolean) => {
     saveShowExcludedFiles(next);
@@ -2204,16 +1454,7 @@ function useAppearanceSettings(
     setChatBackgroundScope(next);
   }, []);
 
-  const onChatFont = useCallback((next: ChatFont) => {
-    applyChatFont(next);
-    saveChatFont(next);
-    setChatFont(next);
-  }, []);
 
-  const onTranscriptDetail = useCallback((next: TranscriptDetail) => {
-    saveTranscriptDetail(next);
-    setTranscriptDetail(next);
-  }, []);
 
   const onDiffPalette = useCallback((next: DiffPalette) => {
     applyDiffPalette(next);
@@ -2235,101 +1476,20 @@ function useAppearanceSettings(
     void applyUiScale(next);
   }, []);
 
-  const onCollapsedProjectRailMode = useCallback(
-    (next: CollapsedProjectRailMode) => {
-      saveCollapsedProjectRailMode(next);
-      setStoredCollapsedProjectRailMode(next);
-      onControlledCollapsedProjectRailModeChange?.(next);
-    },
-    [onControlledCollapsedProjectRailModeChange],
-  );
-
-  const restoreDefaults = useCallback(() => {
-    onThemePreference(THEME_PREFERENCE_DEFAULT);
-    onAccentColor(ACCENT_COLOR_DEFAULT);
-    onWorkspaceTheme(WORKSPACE_THEME_DEFAULT);
-    onOpacity(Math.round(SIDEBAR_OPACITY_DEFAULT * 100));
-    onBlur(SIDEBAR_BLUR_DEFAULT);
-    onTint(THEME_HUE_DEFAULT, THEME_SATURATION_DEFAULT);
-    onDarkLightness(THEME_DARK_LIGHTNESS_DEFAULT);
-    onBodyGlass(BODY_GLASS_DEFAULT);
-    onInsetLayout(INSET_LAYOUT_DEFAULT);
-    onInsetGlass(INSET_GLASS_DEFAULT);
-    onShowExcludedFiles(SHOW_EXCLUDED_FILES_DEFAULT);
-    onChatBackgroundEmptyOpacity(
-      Math.round(CHAT_BACKGROUND_EMPTY_OPACITY_DEFAULT * 100),
-    );
-    onChatBackgroundSessionOpacity(
-      Math.round(CHAT_BACKGROUND_SESSION_OPACITY_DEFAULT * 100),
-    );
-    onChatBackgroundScope(CHAT_BACKGROUND_SCOPE_DEFAULT);
-    onDiffPalette(DIFF_PALETTE_DEFAULT);
-    onChatFont(CHAT_FONT_DEFAULT);
-    onTranscriptDetail(TRANSCRIPT_DETAIL_DEFAULT);
-    onNewThreadBackgroundEffect(NEW_THREAD_BACKGROUND_EFFECT_DEFAULT);
-    if (chatBackgroundPath) void onClearChatBackground();
-    onUiScale(Math.round(UI_SCALE_DEFAULT * 100));
-    onCollapsedProjectRailMode(COLLAPSED_PROJECT_RAIL_MODE_DEFAULT);
-  }, [
-    chatBackgroundPath,
-    onBlur,
-    onBodyGlass,
-    onInsetLayout,
-    onInsetGlass,
-    onChatBackgroundEmptyOpacity,
-    onChatBackgroundSessionOpacity,
-    onChatBackgroundScope,
-    onDiffPalette,
-    onChatFont,
-    onTranscriptDetail,
-    onNewThreadBackgroundEffect,
-    onClearChatBackground,
-    onAccentColor,
-    onWorkspaceTheme,
-    onShowExcludedFiles,
-    onThemePreference,
-    onOpacity,
-    onTint,
-    onDarkLightness,
-    onUiScale,
-    onCollapsedProjectRailMode,
-  ]);
 
   return {
-    themePreference,
     accentColor,
-    workspaceTheme,
-    opacity,
-    blur,
-    themeHue,
-    themeSaturation,
-    themeDarkLightness,
-    bodyGlass,
-    insetGlass,
-    insetLayout,
     showExcludedFiles,
     chatBackgroundPath,
     chatBackgroundEmptyOpacity,
     chatBackgroundSessionOpacity,
     chatBackgroundScope,
     diffPalette,
-    chatFont,
-    transcriptDetail,
     newThreadBackgroundEffect,
     chatBackgroundBusy,
     chatBackgroundError,
     uiScale,
-    collapsedProjectRailMode,
-    onThemePreference,
     onAccentColor,
-    onWorkspaceTheme,
-    onOpacity,
-    onBlur,
-    onTint,
-    onDarkLightness,
-    onBodyGlass,
-    onInsetLayout,
-    onInsetGlass,
     onShowExcludedFiles,
     onChooseChatBackground,
     onClearChatBackground,
@@ -2337,100 +1497,17 @@ function useAppearanceSettings(
     onChatBackgroundSessionOpacity,
     onChatBackgroundScope,
     onDiffPalette,
-    onChatFont,
-    onTranscriptDetail,
     onNewThreadBackgroundEffect,
     onUiScale,
-    onCollapsedProjectRailMode,
-    restoreDefaults,
   };
 }
 
 function AppearancePage({ appearance }: { appearance: AppearanceSettings }) {
-  const percent = Math.round(appearance.opacity * 100);
-  const glassDisabled = useColorScheme() === "light";
-  const tabsAcrossProjects = useTabsAcrossProjects();
-  // The inset workspace takes its colours from the workspace theme and has a
-  // fixed tint and blur, so the tint and translucency groups only belong to
-  // the classic layout. Its one glass switch lives with the theme instead.
-  const inset = appearance.insetLayout;
-  const chat = useChatLayout();
-
   return (
     <>
       <Group
-        title={chat ? "Colors" : "Theme"}
-        description={
-          chat
-            ? undefined
-            : inset
-            ? "Each workspace theme has its own dark and light palette."
-            : "Dark and light share the same tint, so the color settings below apply to both."
-        }
+        title="Colors"
       >
-        <Row
-          id="theme"
-          label="Theme"
-          description="System follows the OS appearance."
-        >
-          <Segmented
-            label="Theme"
-            value={appearance.themePreference}
-            options={[
-              { value: "system", label: "System" },
-              { value: "dark", label: "Dark" },
-              { value: "light", label: "Light" },
-            ]}
-            onChange={appearance.onThemePreference}
-          />
-        </Row>
-        {inset ? (
-          <Row
-            id="workspace-theme"
-            label="Workspace theme"
-            description="Colors for the inset workspace's shell, card, text and accent. Each theme has a dark and a light palette."
-          >
-            <div className="w-48">
-              <Select
-                label="Workspace theme"
-                value={appearance.workspaceTheme}
-                options={WORKSPACE_THEMES.map((theme) => ({
-                  value: theme.id,
-                  label: theme.label,
-                  icon: (
-                    <WorkspaceThemeSwatch
-                      palette={glassDisabled ? theme.light : theme.dark}
-                    />
-                  ),
-                }))}
-                onChange={(value) => {
-                  if (isWorkspaceThemeId(value))
-                    appearance.onWorkspaceTheme(value);
-                }}
-              />
-            </div>
-          </Row>
-        ) : null}
-        {inset ? (
-          <Row
-            id="inset-glass"
-            label="Transparent window"
-            description={
-              IS_LINUX
-                ? "The window stays opaque on Linux."
-                : glassDisabled
-                  ? "Light mode keeps the window opaque. Your dark-mode choice is remembered."
-                  : "Show the desktop through the window. Turn off to keep the window opaque."
-            }
-          >
-            <Toggle
-              label="Transparent window"
-              on={appearance.insetGlass}
-              onChange={appearance.onInsetGlass}
-              disabled={glassDisabled || IS_LINUX}
-            />
-          </Row>
-        ) : null}
         <Row
           id="accent-color"
           label="Accent color"
@@ -2457,195 +1534,9 @@ function AppearancePage({ appearance }: { appearance: AppearanceSettings }) {
             onChange={appearance.onDiffPalette}
           />
         </Row>
-        <Row
-          id="chat-font"
-          label="Chat font"
-          description="The font of replies and your messages in a chat. Code and file previews keep theirs. Serif is bundled with the app."
-        >
-          <Segmented
-            label="Chat font"
-            value={appearance.chatFont}
-            options={CHAT_FONTS.map((value) => ({
-              value,
-              label: CHAT_FONT_LABELS[value],
-            }))}
-            onChange={appearance.onChatFont}
-          />
-        </Row>
-        <Row
-          id="transcript-detail"
-          label="Transcript detail"
-          description="How much of each turn's work starts open. Summary folds it under the status line. Steps opens the list of steps. Everything also expands each thinking and tool step. A fold you open or close yourself stays as you left it."
-        >
-          <Segmented
-            label="Transcript detail"
-            value={appearance.transcriptDetail}
-            options={TRANSCRIPT_DETAILS.map((value) => ({
-              value,
-              label: TRANSCRIPT_DETAIL_LABELS[value],
-            }))}
-            onChange={appearance.onTranscriptDetail}
-          />
-        </Row>
       </Group>
-
-      {inset ? null : (
-        <>
-          <Group
-            title="Color"
-            description="Hue and saturation tint every surface. Lightness only moves the dark theme."
-          >
-            <Row
-              id="hue"
-              label="Hue"
-              description="Base hue for accents and tinted surfaces."
-            >
-              <Slider
-                label="Hue"
-                value={appearance.themeHue}
-                display={`${appearance.themeHue}°`}
-                min={THEME_HUE_MIN}
-                max={THEME_HUE_MAX}
-                onChange={(value) =>
-                  appearance.onTint(value, appearance.themeSaturation)
-                }
-              />
-            </Row>
-            <Row
-              id="saturation"
-              label="Saturation"
-              description="How strongly the hue tints the interface. Zero keeps it neutral."
-            >
-              <Slider
-                label="Saturation"
-                value={appearance.themeSaturation}
-                display={`${appearance.themeSaturation}%`}
-                min={THEME_SATURATION_MIN}
-                max={THEME_SATURATION_MAX}
-                onChange={(value) =>
-                  appearance.onTint(appearance.themeHue, value)
-                }
-              />
-            </Row>
-            <Row
-              id="dark-lightness"
-              label="Dark-mode lightness"
-              description={
-                glassDisabled
-                  ? "This only affects dark mode. Your dark-mode value is preserved."
-                  : "Base brightness of the dark theme. Lower values are darker; zero is true black."
-              }
-            >
-              <Slider
-                label="Dark-mode lightness"
-                value={appearance.themeDarkLightness}
-                display={`${appearance.themeDarkLightness}%`}
-                min={THEME_DARK_LIGHTNESS_MIN}
-                max={THEME_DARK_LIGHTNESS_MAX}
-                onChange={appearance.onDarkLightness}
-                disabled={glassDisabled}
-              />
-            </Row>
-          </Group>
-
-          <Group
-            title="Translucency"
-            description={
-              glassDisabled
-                ? "Light mode always uses an opaque window, so these are off. Your dark-mode values are preserved."
-                : "How much of the desktop shows through Fibril. Blur costs more to composite the higher it goes."
-            }
-          >
-            <Row
-              id="sidebar-opacity"
-              label="Sidebar opacity"
-              description="Applies to the project rail and the other glass panes."
-            >
-              <Slider
-                label="Sidebar opacity"
-                value={percent}
-                display={`${percent}%`}
-                min={Math.round(SIDEBAR_OPACITY_MIN * 100)}
-                max={Math.round(SIDEBAR_OPACITY_MAX * 100)}
-                onChange={appearance.onOpacity}
-                disabled={glassDisabled}
-              />
-            </Row>
-            <Row
-              id="blur"
-              label="Blur radius"
-              description="Background blur behind the window."
-            >
-              <Slider
-                label="Blur radius"
-                value={appearance.blur}
-                display={String(appearance.blur)}
-                min={SIDEBAR_BLUR_MIN}
-                max={SIDEBAR_BLUR_MAX}
-                onChange={appearance.onBlur}
-                disabled={glassDisabled}
-              />
-            </Row>
-            <Row
-              id="main-pane-glass"
-              label="Main pane glass"
-              description="Extend the translucent treatment to the main pane behind sessions and editors."
-            >
-              <Toggle
-                label="Main pane glass"
-                on={appearance.bodyGlass}
-                onChange={appearance.onBodyGlass}
-                disabled={glassDisabled}
-              />
-            </Row>
-          </Group>
-        </>
-      )}
-
       <ChatBackgroundCard appearance={appearance} />
-
       <Group title="Layout">
-        <Row
-          id="inset-layout"
-          label="Layout"
-          description="Classic keeps everything in one sidebar. Focused adds a project switcher, workspace tabs and a right panel."
-        >
-          <Segmented
-            label="Layout"
-            value={appearance.insetLayout ? "focused" : "classic"}
-            options={[
-              { value: "classic", label: "Classic" },
-              { value: "focused", label: "Focused" },
-            ]}
-            onChange={(value) => appearance.onInsetLayout(value === "focused")}
-          />
-        </Row>
-        <Row
-          id="collapsed-project-rail"
-          label="Collapsed project rail"
-          description="Keep project navigation available as a compact icon rail, or hide the rail completely."
-        >
-          <Segmented
-            label="Collapsed project rail"
-            value={appearance.collapsedProjectRailMode}
-            options={[
-              { value: "compact", label: "Icon rail" },
-              { value: "hidden", label: "Hidden" },
-            ]}
-            onChange={appearance.onCollapsedProjectRailMode}
-          />
-        </Row>
-        <Row
-          id="tabs-across-projects"
-          label="Tabs from every project"
-          description="Show every project's tabs in the title bar, each project in its colour. Right-click or ⌥-click a tab to fold its project."
-        >
-          <Toggle
-            label="Tabs from every project"
-            on={tabsAcrossProjects}
-            onChange={saveTabsAcrossProjects}
-          />
-        </Row>
         <Row
           id="interface-scale"
           label="Interface scale"
@@ -3092,8 +1983,8 @@ function KeybindingsPage() {
     [],
   );
   const rows = useMemo(
-    // The chat layout has no Monos.
-    () => filterKeybindings(currentKeybindings().filter((row) => !loadChatLayout() || row.command !== "App: Toggle Mono"), query),
+    // The window has no Monos.
+    () => filterKeybindings(currentKeybindings().filter((row) => row.command !== "App: Toggle Mono"), query),
     [query, overrides],
   );
 
@@ -3646,9 +2537,7 @@ function ProvidersPage({
   return (
     <>
       <ProviderAccountsSettings />
-
       <UsageDisplaySettings />
-
       <Group
         id="agent-clis"
         title="Agent CLIs"
@@ -3700,7 +2589,6 @@ function ProvidersPage({
           );
         })}
       </Group>
-
       <Group title="Advanced">
         <Row
           id="idle-agents"
@@ -4089,7 +2977,7 @@ function ProviderAccountEditor({
   );
 }
 
-/** The icon the project rail shows: custom logo, else the project mascot. */
+/** The icon the sidebar shows: custom logo, else the project mascot. */
 function ProjectScopeIcon({ path }: { path: string }) {
   const logos = useTabGroupLogos();
   const [colors] = useState(loadTabGroupColors);
@@ -4221,15 +3109,6 @@ function ProviderRow({
   );
 }
 
-function useArchivedProjects(): ArchivedProject[] {
-  const [items, setItems] = useState(loadArchivedProjects);
-  useEffect(
-    () => subscribeArchivedProjects(() => setItems(loadArchivedProjects())),
-    [],
-  );
-  return items;
-}
-
 function archivedProjectLabel(path: string): string {
   return resolveTabGroupLabel(
     projectKey(path),
@@ -4238,7 +3117,7 @@ function archivedProjectLabel(path: string): string {
   );
 }
 
-/** The chat layout's: the archived chats of all projects, here and on machines. */
+/** The window's: the archived chats of all projects, here and on machines. */
 function ArchivedChats({
   chats,
   placeOf = archivedProjectLabel,
@@ -4304,156 +3183,6 @@ function ArchivedChats({
         ))
       )}
     </Group>
-  );
-}
-
-function ArchivePage({
-  cwd,
-  sessions,
-  onOpenSession,
-  onArchiveSession,
-  onDeleteSession,
-  onRestoreProject,
-  onDeleteProject,
-}: {
-  cwd: string;
-  sessions: SessionSummary[];
-  onOpenSession: (sessionId: string) => void;
-  onArchiveSession: (sessionId: string, archived: boolean) => void;
-  onDeleteSession: (sessionId: string) => void;
-  onRestoreProject?: (path: string) => void;
-  onDeleteProject?: (path: string) => void | Promise<void>;
-}) {
-  const [filters, setFilters] = useState(loadSessionSidebarFilters);
-  const [deleting, setDeleting] = useState<ArchivedProject | null>(null);
-  const archivedProjects = useArchivedProjects();
-  const archived = useMemo(
-    () =>
-      sessions
-        .filter((session) => session.archived)
-        .sort((a, b) => b.updatedAt - a.updatedAt),
-    [sessions],
-  );
-
-  const onShowArchived = (showArchived: boolean) => {
-    const next = { ...filters, showArchived };
-    saveSessionSidebarFilters(next);
-    setFilters(next);
-  };
-
-  return (
-    <>
-      <Group
-        title="Archived projects"
-        description="Archive a project from the rail to keep its chats without listing it in the sidebar."
-      >
-        {archivedProjects.length === 0 ? (
-          <p className="px-4 py-3.5 text-[12px] text-content/45">
-            No archived projects.
-          </p>
-        ) : (
-          archivedProjects.map((project) => (
-            <div
-              key={project.path}
-              className="flex items-center gap-3 border-b border-content/5 px-4 py-2.5 last:border-b-0"
-            >
-              <div className="min-w-0 flex-1">
-                <div className="truncate text-[13px]">
-                  {archivedProjectLabel(project.path)}
-                </div>
-                <div className="truncate text-[11px] text-content/40">
-                  {prettyCwd(project.path)}
-                </div>
-              </div>
-              {onRestoreProject ? (
-                <SecondaryButton onClick={() => onRestoreProject(project.path)}>
-                  Restore
-                </SecondaryButton>
-              ) : null}
-              {onDeleteProject ? (
-                <SecondaryButton danger onClick={() => setDeleting(project)}>
-                  Delete
-                </SecondaryButton>
-              ) : null}
-            </div>
-          ))
-        )}
-      </Group>
-
-      <Group
-        title={
-          looksLikeProject(cwd)
-            ? `Archived in ${projectName(cwd)}`
-            : "Archived conversations"
-        }
-      >
-        <Row
-          id="show-archived"
-          label="Show archived in the sidebar"
-          description="Keep archived conversations listed alongside the active ones."
-        >
-          <Toggle
-            label="Show archived in the sidebar"
-            on={filters.showArchived}
-            onChange={onShowArchived}
-          />
-        </Row>
-        {!looksLikeProject(cwd) ? (
-          <p className="px-4 py-3.5 text-[12px] text-content/45">
-            Open a project to see its archived conversations.
-          </p>
-        ) : archived.length === 0 ? (
-          <p className="px-4 py-3.5 text-[12px] text-content/45">
-            No archived conversations in this project.
-          </p>
-        ) : (
-          archived.map((session) => (
-            <div
-              key={session.id}
-              className="flex items-center gap-3 border-b border-content/5 px-4 py-2.5 last:border-b-0"
-            >
-              <HarnessIcon
-                harness={session.harness}
-                className="size-3.5 shrink-0"
-              />
-              <button
-                type="button"
-                onClick={() => onOpenSession(session.id)}
-                className="min-w-0 flex-1 truncate text-left text-[13px] hover:text-content"
-              >
-                {sessionDisplayTitle(session.title, session.harness)}
-              </button>
-              <span className="shrink-0 text-[11px] text-content/35 tabular-nums">
-                {formatDate(session.updatedAt)}
-              </span>
-              <SecondaryButton
-                onClick={() => onArchiveSession(session.id, false)}
-              >
-                Unarchive
-              </SecondaryButton>
-              <SecondaryButton
-                danger
-                onClick={() => onDeleteSession(session.id)}
-              >
-                Delete
-              </SecondaryButton>
-            </div>
-          ))
-        )}
-      </Group>
-
-      {deleting ? (
-        <RemoveProjectDialog
-          name={archivedProjectLabel(deleting.path)}
-          path={deleting.path}
-          onCancel={() => setDeleting(null)}
-          onConfirm={async () => {
-            await onDeleteProject?.(deleting.path);
-            setDeleting(null);
-          }}
-        />
-      ) : null}
-    </>
   );
 }
 
@@ -4622,20 +3351,6 @@ function PageHeader({
  * A titled card of related settings. Everything on a page lives in one, so a
  * page reads as a handful of topics instead of one long list of switches.
  */
-/** A card whose rows the chat layout leaves out, so its heading goes too. */
-function onlyHiddenRows(children: ReactNode): boolean {
-  const rows = Children.toArray(children);
-  return (
-    rows.length > 0 &&
-    rows.every(
-      (row) =>
-        isValidElement<{ id?: string }>(row) &&
-        row.type === Row &&
-        CHAT_LAYOUT_HIDDEN_SETTINGS.has(row.props.id ?? ""),
-    )
-  );
-}
-
 function Group({
   id,
   title,
@@ -4652,8 +3367,6 @@ function Group({
 }) {
   const revealed = useContext(RevealedSetting);
   const flash = id != null && revealed === id;
-  const chat = useChatLayout();
-  if (chat && onlyHiddenRows(children)) return null;
 
   return (
     <section
@@ -4697,8 +3410,6 @@ function Row({
 }) {
   const revealed = useContext(RevealedSetting);
   const flash = id != null && revealed === id;
-  const chat = useChatLayout();
-  if (chat && id && CHAT_LAYOUT_HIDDEN_SETTINGS.has(id)) return null;
 
   return (
     <div
@@ -4814,26 +3525,6 @@ function Slider({
   );
 }
 
-/** The shell, the card inside it and the accent, at the size of a menu icon. */
-function WorkspaceThemeSwatch({ palette }: { palette: WorkspacePalette }) {
-  return (
-    <span
-      aria-hidden
-      className="relative block size-4 overflow-hidden rounded-[4px] border border-content/15"
-      style={{ background: palette.surface }}
-    >
-      <span
-        className="absolute inset-y-[3px] right-0 left-[5px] rounded-l-[2px]"
-        style={{ background: palette.panelSolid }}
-      />
-      <span
-        className="absolute top-[6px] left-[8px] size-[5px] rounded-full"
-        style={{ background: palette.accent }}
-      />
-    </span>
-  );
-}
-
 const ACCENT_COLOR_PRESETS = [
   "#4da3f5",
   "#8b5cf6",
@@ -4893,26 +3584,6 @@ function AccentColorPicker({
         </Popover>
       ) : null}
     </div>
-  );
-}
-
-/** macOS keeps the decision after the first prompt; only System Settings can flip it. Windows toasts are governed by Settings > Notifications. */
-function NotificationsBlocked() {
-  return (
-    <span className="flex items-center gap-2 text-[12px] text-content/45">
-      Permission needed
-      {IS_MAC || IS_WIN ? (
-        <button
-          type="button"
-          onClick={() => {
-            void openNotificationSettings().catch(() => {});
-          }}
-          className="rounded-md border border-content/10 px-2 py-1 text-content/70 hover:bg-content/10 hover:text-content"
-        >
-          Open System Settings
-        </button>
-      ) : null}
-    </span>
   );
 }
 

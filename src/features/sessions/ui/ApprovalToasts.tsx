@@ -33,8 +33,6 @@ type Props = {
   topOffset?: number;
   /** A dialog is open: the question lies over it. Otherwise it lies under menus. */
   overDialog?: boolean;
-  /** The chat layout's look: the whole request, worded as in the chat. */
-  chat?: boolean;
   onFocusSession: (sessionId: string) => void;
   onApproval: (
     sessionId: string,
@@ -50,7 +48,6 @@ export function ApprovalToasts({
   onApproval,
   topOffset = 12,
   overDialog = false,
-  chat = false,
 }: Props) {
   useProjectNotificationPreferences();
   if (notices.length === 0) return null;
@@ -70,7 +67,6 @@ export function ApprovalToasts({
         <ProjectApprovalToast
           key={`${notice.sessionId}:${notice.kind}:${notice.requestId}`}
           notice={notice}
-          chat={chat}
           onFocusSession={onFocusSession}
           onApproval={onApproval}
         />
@@ -80,12 +76,8 @@ export function ApprovalToasts({
   );
 }
 
-function ProjectApprovalToast({
-  chat,
-  ...props
-}: {
+function ProjectApprovalToast(props: {
   notice: Notice;
-  chat: boolean;
   onFocusSession: Props["onFocusSession"];
   onApproval: Props["onApproval"];
 }) {
@@ -95,10 +87,9 @@ function ProjectApprovalToast({
   const [occurredAt] = useState(Date.now);
   const project = knownNotificationProject(path);
 
-  // A chat with no project still counts in the chat layout.
-  const projectId = project?.id ?? (chat ? "chats" : undefined);
+  // A chat with no project counts too.
+  const projectId = project?.id ?? "chats";
   if (
-    !projectId ||
     !allowsProjectNotification({
       projectId,
       category: "agentInput",
@@ -106,10 +97,10 @@ function ProjectApprovalToast({
     })
   )
     return null;
-  return chat ? <ChatToast {...props} /> : <ApprovalToastCard {...props} />;
+  return <ChatToast {...props} />;
 }
 
-/** The chat layout's card, in the colors of a waiting question everywhere else. */
+/** The window's card, in the colors of a waiting question everywhere else. */
 function ChatToast({
   notice,
   onFocusSession,

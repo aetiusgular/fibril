@@ -93,7 +93,7 @@ export function useSessionPanel(
     focusNext.current = false;
     return wanted;
   }, []);
-  // The button is not in the pane: it sits in the title bar or a pane header.
+  // The button is not in the pane: it sits in the tab strip or a pane header.
   const openerRef = useRef<HTMLButtonElement | null>(null);
   const focusOpener = useCallback(() => {
     requestAnimationFrame(() =>

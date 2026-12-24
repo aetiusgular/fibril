@@ -25,7 +25,7 @@ const blocks: Block[] = lines ? [
     approval: { requestId: 1, tool: { key: query.get("key") ?? "bash", label: "Bash" } },
   },
 ];
-// The chat layout's own fonts, so the card is as wide here as in the app.
+// The window's own fonts, so the card is as wide here as in the app.
 document.documentElement.classList.add("layout-chat");
 document.documentElement.style.letterSpacing = `${Number(query.get("space") ?? 0)}px`;
 createRoot(document.getElementById("root")!).render(

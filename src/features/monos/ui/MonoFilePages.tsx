@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { isImeComposition } from "../../../shared/lib/keyboard";
-import { IconButton } from "../../../app/shell/TitleBar";
+import { IconButton } from "../../../app/shell/TabParts";
 import { Pencil, Plus, StickyNote, Trash2 } from "../../../shared/ui/icons";
 import type { MonoLook, MonoState } from "../model/mono";
 import {

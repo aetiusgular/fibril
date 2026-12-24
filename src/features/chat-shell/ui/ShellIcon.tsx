@@ -1,4 +1,4 @@
-/** The chat layout's icons, drawn with the design. One 24px stroke path each. */
+/** The window's icons, drawn with the design. One 24px stroke path each. */
 const PATHS = {
   chat: "M4 5h16v11H9l-5 4z",
   new: "M12 5H5v14h14v-7M18 3l3 3-9 9H9v-3z",

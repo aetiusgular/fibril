@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { IconButton } from "../../../app/shell/TitleBar";
+import { IconButton } from "../../../app/shell/TabParts";
 import {
   Clock,
   File,
@@ -317,14 +317,12 @@ export function MonoOverview({
           className="min-h-0 flex-1 overflow-y-auto overscroll-none px-2 py-2"
           data-mono-overview={tab === "changes" ? undefined : tab}
         >
-          {tab === "activity" ? (
-            (activity ?? (
+          {tab === "activity" ? (activity ?? (
               <EmptyState icon={ListBullet}>
                 Select the activity on one of {agent.name}&apos;s messages to
                 see each step it took.
               </EmptyState>
-            ))
-          ) : tab === "sessions" ? (
+            )) : tab === "sessions" ? (
             launches.length ? (
               // Cards carry their own inset; this lines their icons up with
               // the tabs above, as the habit and document rows do.
