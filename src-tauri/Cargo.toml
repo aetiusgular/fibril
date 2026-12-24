@@ -68,7 +68,7 @@ tauri-winrt-notification = "0.8"
 windows = { version = "0.62", features = ["UI_Notifications"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-# Voice input is offered on macOS, so only that build carries the engine.
+# Voice input is offered on macOS and Linux, so those builds carry the engine.
 fibril-voice = { path = "../crates/voice", features = ["engine"] }
 keyring = { version = "3.6", default-features = false, features = ["apple-native"] }
 tauri = { version = "2", features = ["tray-icon"] }
@@ -83,6 +83,7 @@ raw-window-handle = "0.6"
 tauri-plugin-global-shortcut = "2"
 
 [target.'cfg(target_os = "linux")'.dependencies]
+fibril-voice = { path = "../crates/voice", features = ["engine"] }
 keyring = { version = "3.6", default-features = false, features = ["linux-native-sync-persistent", "crypto-rust"] }
 notify-rust = "4.18"
 # A picture of a page in a browser tab. The versions are the ones wry uses.

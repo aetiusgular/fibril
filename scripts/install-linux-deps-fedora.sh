@@ -84,6 +84,7 @@ fi
 "${SUDO[@]+"${SUDO[@]}"}" dnf install -y \
   gcc \
   gcc-c++ \
+  cmake \
   make \
   curl \
   wget \

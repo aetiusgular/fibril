@@ -25,7 +25,8 @@ function browserEnv(): WebAudioEnv {
  *
  * In Fibril, WKWebView's own permission question is answered by wry, which
  * grants every media capture request. macOS then asks the user once, using
- * NSMicrophoneUsageDescription from the app's Info.plist.
+ * NSMicrophoneUsageDescription from the app's Info.plist. On Linux the app
+ * answers WebKitGTK's question itself (`linux_microphone.rs`).
  */
 export function webAudioCapture(env: WebAudioEnv = browserEnv()): OpenCapture {
   return async (maxSeconds) => {

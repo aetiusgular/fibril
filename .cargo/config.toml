@@ -1,0 +1,5 @@
+# The speech engine (crates/voice) is built for any computer, not tuned to the
+# one that builds it: a package made on a newer processor would crash on an older
+# one. On x86-64 that means AVX2, which crates/voice checks for before it starts.
+[env]
+TRANSCRIBE_CMAKE_ARGS = "-DGGML_NATIVE=OFF"

@@ -39,6 +39,8 @@ mod jira;
 mod jsonc;
 mod linear;
 mod link_preview;
+#[cfg(target_os = "linux")]
+mod linux_microphone;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "macos")]
@@ -357,6 +359,8 @@ pub fn run() {
     let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
         let _ = window::show_hidden_or_open_new(app);
     }));
+    #[cfg(target_os = "linux")]
+    let builder = builder.plugin(linux_microphone::init());
     let app = builder
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())

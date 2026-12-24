@@ -374,3 +374,22 @@ test("a menu in the pane beside opens with one press", async ({ page }) => {
   expect(await page.locator("[data-popover-side]").count()).toBeGreaterThan(0);
   expect(await active()).not.toBe(right);
 });
+
+test("in a very narrow chat box nothing runs out of the model button", async ({ page }) => {
+  await page.goto("/tests/browser/workspace-performance.html");
+  const button = page.locator("[data-harness-menu]").first();
+  await expect(button).toBeVisible({ timeout: 30_000 });
+  // As in three panes side by side, with the mic beside the button.
+  const over = await button.evaluate((node) => {
+    const box = node.closest<HTMLElement>(".cs-composer")!;
+    box.style.width = "216px";
+    const mic = document.createElement("span");
+    mic.className = "size-6.5";
+    node.after(mic);
+    const right = node.getBoundingClientRect().right;
+    const shown = [...node.children].map((child) => child.getBoundingClientRect()).filter((rect) => rect.width > 0);
+    return { count: shown.length, by: Math.max(...shown.map((rect) => rect.right)) - right };
+  });
+  expect(over.count).toBeGreaterThan(0);
+  expect(over.by).toBeLessThanOrEqual(0);
+});

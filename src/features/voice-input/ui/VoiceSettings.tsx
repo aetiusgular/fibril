@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { HERE, IS_MAC, SHIFT, MOD } from "../../../platform/tauri/platform";
 import { Check, Loader } from "../../../shared/ui/icons";
 import { SecondaryButton } from "../../../shared/ui/SecondaryButton";
 import { keybindingShortcutLabel } from "../../settings/model/settings";
@@ -81,7 +82,7 @@ export function VoiceSettings({
   if (!deps.supported) {
     return (
       <p className="text-[13px] text-content/55">
-        Voice input works on macOS only.
+        Voice input works on macOS and Linux.
       </p>
     );
   }
@@ -110,7 +111,10 @@ export function VoiceSettings({
   };
 
   const ready = voiceReady(status);
-  const shortcut = keybindingShortcutLabel(VOICE_INPUT_COMMAND, "⌘⇧M");
+  const shortcut = keybindingShortcutLabel(
+    VOICE_INPUT_COMMAND,
+    `${MOD}${SHIFT}M`,
+  );
   const problem = failure ?? error;
 
   return (
@@ -145,7 +149,7 @@ export function VoiceSettings({
       {status ? (
         <Card
           title="Model"
-          description="Turns speech into text on this Mac. Audio is never sent anywhere. Each file is checked against its published SHA-256 before use."
+          description={`Turns speech into text on ${HERE}. Audio is never sent anywhere. Each file is checked against its published SHA-256 before use.`}
         >
           <div role="radiogroup" aria-label="Voice model">
             {status.models.map((model) => (
@@ -178,7 +182,7 @@ export function VoiceSettings({
       <Card title="Microphone">
         <SettingRow
           label="Test microphone"
-          description={`Listens for ${deps.micTestSeconds} seconds and says whether it heard anything. The audio is not kept. The first time, macOS asks for microphone access.`}
+          description={`Listens for ${deps.micTestSeconds} seconds and says whether it heard anything. The audio is not kept.${IS_MAC ? " The first time, macOS asks for microphone access." : ""}`}
           detail={<MicTestText state={mic} />}
         >
           <SecondaryButton
@@ -373,7 +377,7 @@ function MicTestText({ state }: { state: MicTest }) {
     >
       {state.result.heard
         ? `Heard you. Peak level ${level}%.`
-        : "Heard nothing. Check the input device in System Settings, Sound."}
+        : `Heard nothing. Check the input device in ${IS_MAC ? "System Settings, Sound" : "your sound settings"}.`}
     </span>
   );
 }

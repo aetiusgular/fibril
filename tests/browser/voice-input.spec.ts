@@ -78,7 +78,7 @@ test("Escape cancels a recording and the shortcut toggles it", async ({
   await page.goto(FIXTURE);
   const field = page.getByRole("textbox", { name: "Message" });
   await field.click();
-  await page.keyboard.press("Meta+Shift+M");
+  await page.keyboard.press("ControlOrMeta+Shift+M");
   await expect(
     page.getByRole("button", { name: "Stop and transcribe" }),
   ).toBeVisible();
@@ -89,9 +89,9 @@ test("Escape cancels a recording and the shortcut toggles it", async ({
   expect(after.transcribed).toHaveLength(0);
   await expect(field).toHaveValue("Fix ");
 
-  await page.keyboard.press("Meta+Shift+M");
+  await page.keyboard.press("ControlOrMeta+Shift+M");
   await expect(page.getByRole("timer")).toHaveText("0:01", { timeout: 3000 });
-  await page.keyboard.press("Meta+Shift+M");
+  await page.keyboard.press("ControlOrMeta+Shift+M");
   await expect(
     page.getByRole("button", { name: "Transcribing" }),
   ).toBeVisible();

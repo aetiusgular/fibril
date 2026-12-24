@@ -241,8 +241,8 @@ describe("VoiceSettings", () => {
     vi.useRealTimers();
   });
 
-  it("says so off macOS", async () => {
+  it("says so where it is not offered", async () => {
     await render({ supported: false });
-    expect(text()).toBe("Voice input works on macOS only.");
+    expect(text()).toBe("Voice input works on macOS and Linux.");
   });
 });

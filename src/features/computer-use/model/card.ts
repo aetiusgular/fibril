@@ -3,10 +3,10 @@ import {
   modelRoutePart,
   type LocalitySession,
 } from "../../server-locality/model/locality";
-import { IS_MAC } from "../../../platform/tauri/platform";
+import { HERE } from "../../../platform/tauri/platform";
 import type { AppInfo, AppWarning } from "./client";
 
-export const HERE = IS_MAC ? "this Mac" : "this computer";
+export { HERE };
 
 /**
  * What the approval card for one app says (C2, C5). Plain strings: the card

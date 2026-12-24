@@ -125,15 +125,15 @@ export function HarnessMenu({ harness, model, values, project, allowed, disabled
         title={[HARNESS_TITLE[harness], name, effort, placeText(place)].filter(Boolean).join(", ")}
         onMouseDown={(event) => event.preventDefault()}
         onClick={() => setOpen(!open)}
-        className="flex h-7 min-w-0 cursor-default items-center gap-1.5 rounded-[7px] bg-cs-selected px-2.5 text-[13px] text-cs-muted outline-none hover:brightness-110 focus-visible:ring-1 focus-visible:ring-cs-local"
+        className="flex h-7 min-w-0 cursor-default items-center gap-1.5 rounded-[7px] bg-cs-selected px-2.5 text-[13px] text-cs-muted outline-none hover:brightness-110 @max-3xs:justify-center @max-3xs:px-1.5 focus-visible:ring-1 focus-visible:ring-cs-local"
       >
-        <ShellIcon name={isYours(place) ? "chip" : "cloud"} size={14} className={isYours(place) ? "text-cs-local" : ""} />
+        <ShellIcon name={isYours(place) ? "chip" : "cloud"} size={14} className={`@max-3xs:hidden ${isYours(place) ? "text-cs-local" : ""}`} />
         {/* The same model can run in two harnesses, so a narrow box keeps the mark. */}
         <HarnessIcon harness={harness} className="size-3.5 shrink-0 @lg:hidden" />
         <span className="shrink-0 @max-lg:hidden">{HARNESS_TITLE[harness]}</span>
-        <span data-model-name className="min-w-0 truncate font-medium text-cs-text">{name}</span>
+        <span data-model-name className="@max-3xs:hidden min-w-0 truncate font-medium text-cs-text">{name}</span>
         {effort ? <span className="shrink-0 @max-sm:hidden">{effort}</span> : null}
-        <ShellIcon name="down" size={12} className="text-cs-faint" />
+        <ShellIcon name="down" size={12} className="text-cs-faint @max-3xs:hidden" />
       </button>
       {open ? (
         <Popover anchor={button} side="top" align="end" gap={8} width={540} rounded="rounded-xl" role="dialog" aria-label="Harness and model" onDismiss={close} onKeyDown={move} data-harness-popover>

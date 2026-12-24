@@ -8,6 +8,9 @@ export const IS_WIN =
 export const IS_LINUX =
   typeof navigator !== "undefined" && /Linux/i.test(navigator.platform);
 
+/** How the app names the computer it runs on. */
+export const HERE = IS_MAC ? "this Mac" : "this computer";
+
 export const MOD = IS_MAC ? "⌘" : "Ctrl+";
 export const ALT = IS_MAC ? "⌥" : "Alt+";
 export const SHIFT = IS_MAC ? "⇧" : "Shift+";

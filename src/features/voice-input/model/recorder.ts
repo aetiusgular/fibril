@@ -1,3 +1,4 @@
+import { IS_MAC } from "../../../platform/tauri/platform";
 import { recordingToWav } from "./wav";
 
 /** A recording stops itself and transcribes after five minutes. */
@@ -194,7 +195,9 @@ export function microphoneError(error: unknown): string {
       ? String((error as { name: unknown }).name)
       : "";
   if (name === "NotAllowedError" || name === "SecurityError") {
-    return "Microphone access is off. Allow Fibril in System Settings, Privacy & Security, Microphone.";
+    return IS_MAC
+      ? "Microphone access is off. Allow Fibril in System Settings, Privacy & Security, Microphone."
+      : "The system refused the microphone.";
   }
   if (name === "NotFoundError" || name === "OverconstrainedError") {
     return "No microphone found.";

@@ -6,6 +6,7 @@ import {
   useSyncExternalStore,
   type RefObject,
 } from "react";
+import { HERE, MOD, SHIFT } from "../../../platform/tauri/platform";
 import { Loader, Mic, Square } from "../../../shared/ui/icons";
 import { keybindingShortcutLabel } from "../../settings/model/settings";
 import {
@@ -43,10 +44,10 @@ export function formatElapsed(ms: number): string {
 }
 
 /**
- * The composer's mic button. Hidden off macOS. Until a model is
+ * The composer's mic button. Hidden where voice input is not offered. Until a model is
  * downloaded it opens the setup (Settings, Voice), or is hidden where there is
- * no way there. Click or ⌘⇧M starts
- * recording; click or ⌘⇧M again stops and transcribes on this Mac; Escape
+ * no way there. Click or ⌘⇧M (Ctrl+Shift+M) starts
+ * recording; click or ⌘⇧M again stops and transcribes on this computer; Escape
  * cancels. The text lands at the caret and is not sent.
  */
 export function VoiceInputButton({
@@ -204,12 +205,15 @@ function VoiceInputControl({
     return () => window.removeEventListener("keydown", onKey, true);
   }, [recorder, textareaRef, disabled]);
 
-  const shortcut = keybindingShortcutLabel(VOICE_INPUT_COMMAND, "⌘⇧M");
+  const shortcut = keybindingShortcutLabel(
+    VOICE_INPUT_COMMAND,
+    `${MOD}${SHIFT}M`,
+  );
   const hint = shortcut ? ` (${shortcut})` : "";
   const limit = formatElapsed(MAX_RECORDING_MS);
 
   let label = "Voice input";
-  let title = `Voice input${hint}. Transcribed on this Mac.`;
+  let title = `Voice input${hint}. Transcribed on ${HERE}.`;
   let icon = <Mic className="size-3.5" strokeWidth={1.75} />;
   let tone = "text-content/55 hover:bg-content/10 hover:text-content";
   if (phase.kind === "starting") {
@@ -223,7 +227,7 @@ function VoiceInputControl({
     tone = "bg-red-500/15 text-red-400 hover:bg-red-500/25";
   } else if (phase.kind === "transcribing") {
     label = "Transcribing";
-    title = "Transcribing on this Mac. Esc discards.";
+    title = `Transcribing on ${HERE}. Esc discards.`;
     icon = <Loader className="size-3.5 animate-spin" />;
   }
   const busy = phase.kind === "starting" || phase.kind === "transcribing";
@@ -244,7 +248,7 @@ function VoiceInputControl({
       ) : null}
       {phase.kind === "recording" ? (
         <span
-          className="flex shrink-0 items-center gap-1.5 text-[11px] tabular-nums text-red-400"
+          className="flex shrink-0 items-center gap-1.5 text-[11px] tabular-nums text-red-400 @max-3xs:hidden"
           aria-label={`Recording, ${formatElapsed(now - phase.startedAt)}`}
           role="timer"
         >

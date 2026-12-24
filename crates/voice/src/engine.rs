@@ -54,6 +54,7 @@ mod transcribe_cpp_engine {
 
     impl Engine {
         pub fn open(path: &Path, stop: Arc<AtomicBool>) -> Result<Self, String> {
+            check_processor()?;
             // Otherwise the library writes its details to stderr.
             static QUIET: Once = Once::new();
             QUIET.call_once(transcribe_cpp::disable_logging);
@@ -69,6 +70,20 @@ mod transcribe_cpp_engine {
                 stop,
             })
         }
+    }
+
+    /// The engine is built for x86-64 with AVX2 (`.cargo/config.toml`), and would
+    /// end the whole app on a processor without it.
+    fn check_processor() -> Result<(), String> {
+        #[cfg(all(target_arch = "x86_64", not(target_os = "macos")))]
+        if !(std::arch::is_x86_feature_detected!("avx2")
+            && std::arch::is_x86_feature_detected!("fma")
+            && std::arch::is_x86_feature_detected!("f16c")
+            && std::arch::is_x86_feature_detected!("bmi2"))
+        {
+            return Err("Voice input needs a processor with AVX2.".into());
+        }
+        Ok(())
     }
 
     impl SpeechEngine for Engine {

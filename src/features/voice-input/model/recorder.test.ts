@@ -1,4 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
+
+vi.mock("../../../platform/tauri/platform", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("../../../platform/tauri/platform")
+  >()),
+  IS_MAC: true,
+}));
+
 import {
   MAX_RECORDING_MS,
   microphoneError,

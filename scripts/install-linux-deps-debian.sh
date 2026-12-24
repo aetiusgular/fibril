@@ -33,6 +33,7 @@ APT_NETWORK=(-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::http
 ${SUDO[@]+"${SUDO[@]}"} apt-get "${APT_NETWORK[@]}" ${APT_SOURCES[@]+"${APT_SOURCES[@]}"} update
 ${SUDO[@]+"${SUDO[@]}"} env DEBIAN_FRONTEND=noninteractive apt-get "${APT_NETWORK[@]}" ${APT_SOURCES[@]+"${APT_SOURCES[@]}"} install -y \
   build-essential \
+  cmake \
   curl \
   file \
   libayatana-appindicator3-dev \

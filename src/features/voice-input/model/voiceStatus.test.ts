@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn() }));
-// The shortcut, and its row in Keybindings, exist on macOS only.
+// The shortcut's keys differ by system. `shortcut.linux.test.ts` has Linux.
 vi.mock("../../../platform/tauri/platform", async (importOriginal) => ({
   ...(await importOriginal<
     typeof import("../../../platform/tauri/platform")
@@ -57,9 +57,10 @@ describe("voice status", () => {
     expect(modelState(voiceModel({ bytesOnDisk: 12 }))).toBe("wrong-size");
   });
 
-  it("is a macOS feature", () => {
-    expect(voiceSupported(true)).toBe(true);
-    expect(voiceSupported(false)).toBe(false);
+  it("is offered on macOS and Linux", () => {
+    expect(voiceSupported(true, false)).toBe(true);
+    expect(voiceSupported(false, true)).toBe(true);
+    expect(voiceSupported(false, false)).toBe(false);
   });
 
   it("parses the app's answer and rejects anything else", () => {

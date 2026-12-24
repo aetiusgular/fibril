@@ -165,11 +165,11 @@ describe("keybinding overrides", () => {
   });
 
   it("matches real keyboard events whose modifiers are prototype accessors", () => {
-    saveKeybindingOverride("App: Search", { shortcut: "Control+Shift+KeyM" });
+    saveKeybindingOverride("App: Search", { shortcut: "Control+Shift+KeyU" });
     // Browsers define metaKey/ctrlKey/altKey/shiftKey on KeyboardEvent.prototype,
     // so they are not own properties and must be read, never spread.
     const prototyped = Object.create({
-      code: "KeyM",
+      code: "KeyU",
       metaKey: false,
       ctrlKey: true,
       altKey: false,

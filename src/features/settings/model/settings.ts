@@ -1,5 +1,6 @@
 import {
   ALT,
+  IS_LINUX,
   IS_MAC,
   IS_WIN,
   MOD,
@@ -60,6 +61,8 @@ export type SettingsSection = {
   /** Extra words search matches the section on, beyond its label. */
   keywords?: string;
   /** Listed on macOS only. */
+  /** Not offered on Windows. */
+  macOrLinux?: boolean;
   macOnly?: boolean;
 };
 
@@ -102,9 +105,9 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     group: "app",
     label: "Voice",
     description:
-      "Dictate into the composer. A model on this Mac turns speech into text and the audio never leaves it.",
+      "Dictate into the composer. A model on this computer turns speech into text and the audio never leaves it.",
     keywords: "microphone mic dictation speech whisper parakeet transcribe words audio",
-    macOnly: true,
+    macOrLinux: true,
   },
   {
     id: "chat",
@@ -243,7 +246,9 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
 export function settingsSectionListed(
   section: SettingsSection,
   isMac: boolean = IS_MAC,
+  isLinux: boolean = IS_LINUX,
 ): boolean {
+  if (section.macOrLinux) return isMac || isLinux;
   return !section.macOnly || isMac;
 }
 
@@ -944,7 +949,7 @@ export const KEYBINDINGS: KeybindingRow[] = [
     when: "Always",
   },
   { command: "App: Switch Model", keys: `${MOD}.`, when: "Always" },
-  ...(IS_MAC
+  ...(IS_MAC || IS_LINUX
     ? [
         {
           command: "Composer: Voice Input",

@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore } from "react";
-import { IS_MAC } from "../../../platform/tauri/platform";
+import { IS_LINUX, IS_MAC } from "../../../platform/tauri/platform";
 import {
   readVoiceStatus,
   type VoiceModel,
@@ -13,9 +13,12 @@ export type VoiceStatusSnapshot = {
   error: string | null;
 };
 
-/** Voice input is built for macOS: the engine is only in that build. */
-export function voiceSupported(isMac: boolean = IS_MAC): boolean {
-  return isMac;
+/** The builds that carry the speech engine. */
+export function voiceSupported(
+  isMac: boolean = IS_MAC,
+  isLinux: boolean = IS_LINUX,
+): boolean {
+  return isMac || isLinux;
 }
 
 export type ModelState = "missing" | "ready" | "wrong-size";
@@ -42,7 +45,7 @@ export function manualDownloadCommands(model: VoiceModel): string[] {
   return [
     `mkdir -p ${dir}`,
     `curl -L --fail -o ${path} ${model.url}`,
-    `shasum -a 256 ${path}`,
+    `${IS_MAC ? "shasum -a 256" : "sha256sum"} ${path}`,
   ];
 }
 
@@ -109,8 +112,8 @@ export function subscribeVoiceStatus(listener: () => void): () => void {
 
 /**
  * The shared status. The first component to mount asks the app; later ones
- * reuse the answer until something calls `refreshVoiceStatus`. Off macOS the
- * app is never asked.
+ * reuse the answer until something calls `refreshVoiceStatus`. Where voice
+ * input is not offered the app is never asked.
  */
 export function useVoiceStatus(supported: boolean): VoiceStatusSnapshot {
   const current = useSyncExternalStore(

@@ -745,8 +745,8 @@ describe("shortcuts and anchors", () => {
     await act(async () =>
       document.body.dispatchEvent(
         new KeyboardEvent("keydown", {
-          code: "KeyM",
-          key: "m",
+          code: "KeyU",
+          key: "u",
           ctrlKey: true,
           shiftKey: true,
           bubbles: true,
@@ -756,9 +756,9 @@ describe("shortcuts and anchors", () => {
     );
 
     expect(localStorage.getItem("fibril.keybindingOverrides")).toBe(
-      '{"App: Search":{"shortcut":"Control+Shift+KeyM"}}',
+      '{"App: Search":{"shortcut":"Control+Shift+KeyU"}}',
     );
-    expect(input.value).toBe("Ctrl+Shift+M");
+    expect(input.value).toBe("Ctrl+Shift+U");
   });
 
   it("lets Tab leave the recorder and keeps Cmd+Delete recordable", async () => {
