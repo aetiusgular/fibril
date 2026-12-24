@@ -594,7 +594,7 @@ async function handlePermission(
     await respondPermission(
       live,
       id,
-      permissionOptionId(readOnly ? "allow" : "deny", request.optionIds),
+      permissionOptionId(readOnly ? "allow" : "deny", request.optionIds, request.optionKinds),
     );
     return;
   }
@@ -603,6 +603,7 @@ async function handlePermission(
     live.runtimeMode,
     request.kind,
     request.optionIds,
+    request.optionKinds,
   );
   if (automatic) {
     await respondPermission(live, id, automatic);
@@ -626,7 +627,7 @@ async function handlePermission(
   await respondPermission(
     live,
     id,
-    permissionOptionId(decision, request.optionIds),
+    permissionOptionId(decision, request.optionIds, request.optionKinds),
   );
 }
 

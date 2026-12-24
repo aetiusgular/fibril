@@ -8,6 +8,8 @@ import type {
   TurnMetrics,
 } from "../../../../features/sessions/model/session";
 import { taskListFromToolInput } from "../../../../features/sessions/model/taskList";
+import { isPageTool, usesPages } from "../../../../features/page-agent/model/pageTools";
+import { keepToolResultImages } from "../../../../features/tool-images/data/toolImageStore";
 import {
   closeHarnessSse,
   execChild,
@@ -41,11 +43,13 @@ import {
   parseOpenCodeVersion,
   parseServerUrlFromOutput,
   permissionTitle,
+  picturesFromToolPart,
   previewFromToolPart,
   sameDirectory,
   sessionErrorMessage,
   stringField,
   textDeltaEvent,
+  titleFromToolPart,
   toOpenCodePromptParts,
   toOpenCodePermissionReply,
   toolKindFromName,
@@ -68,6 +72,7 @@ import type {
   ApprovalDecision,
   CompactContextInput,
   HarnessEvent,
+  HarnessLaunchMcpServer,
   HarnessSessionInput,
   HarnessToolAccess,
   RewindLastTurnInput,
@@ -97,12 +102,16 @@ type PendingQuestion = {
 };
 
 type Live = {
+  /** The chat this belongs to. */
+  threadId: string;
   client: OpenCodeClient;
   openCodeSessionId: string;
   cwd: string;
   runtimeMode: RuntimeMode;
   /** The rules the session at OpenCode has, as text. */
   serverRules: string;
+  /** The app's own servers it was given. */
+  servers: readonly HarnessLaunchMcpServer[];
   /** The rules this chat keeps for single tools. */
   toolAccess?: HarnessToolAccess;
   planning: boolean;
@@ -119,6 +128,8 @@ type Live = {
   pendingSubagent: Map<string, OpenCodePart[]>;
   partById: Map<string, OpenCodePart>;
   emittedTextByPartId: Map<string, string>;
+  /** Calls whose pictures are kept; OpenCode sends a finished call again. */
+  picturedCalls: Set<string>;
   messageRoleById: Map<string, "user" | "assistant" | "hidden">;
   turnMetricsByMessageId: Map<string, TurnMetrics>;
   cancelled: boolean;
@@ -410,12 +421,48 @@ export function bindOpenCodeSession(
 }
 
 const permissionRules = (input: HarnessSessionInput) =>
-  buildOpenCodePermissionRules(input.runtimeMode, input.toolAccess?.never);
+  buildOpenCodePermissionRules(
+    input.runtimeMode,
+    input.toolAccess?.never,
+    usesPages(input.gatewayConnectors),
+  );
+
+/**
+ * The app's own servers for this chat, told to a running OpenCode. One that
+ * does not start costs the chat its tools, not its message.
+ */
+async function matchServers(
+  client: OpenCodeClient,
+  now: readonly HarnessLaunchMcpServer[],
+  before: readonly HarnessLaunchMcpServer[] = [],
+): Promise<readonly HarnessLaunchMcpServer[]> {
+  if (client.generation !== "v1") return [];
+  const same = (one: HarnessLaunchMcpServer, other: HarnessLaunchMcpServer) =>
+    JSON.stringify(one) === JSON.stringify(other);
+  const missed = (error: unknown) =>
+    console.warn("[fibril] opencode could not take a server", error);
+  for (const server of before) {
+    if (!now.some((one) => one.name === server.name))
+      await client.dropServer(server.name).catch(missed);
+  }
+  for (const server of now) {
+    if (!before.some((one) => same(one, server)))
+      await client
+        .addServer(server.name, [server.command, ...server.args])
+        .catch(missed);
+  }
+  return now;
+}
 
 async function ensureLive(input: HarnessSessionInput): Promise<Live> {
   const existing = liveByThread.get(input.sessionId);
   if (existing && existing.cwd === input.cwd) {
     existing.onEvent = input.onEvent;
+    existing.servers = await matchServers(
+      existing.client,
+      input.gatewayConnectors ?? [],
+      existing.servers,
+    );
     const permission = permissionRules(input);
     const rules = JSON.stringify(permission);
     if (existing.serverRules !== rules) {
@@ -504,6 +551,7 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
       service?.password,
     );
     const permission = permissionRules(input);
+    const servers = await matchServers(client, input.gatewayConnectors ?? []);
     const { session: openCodeSession, begunAnew } = await resolveSession(client, {
       resume: canResume ? resume : undefined,
       permission,
@@ -517,11 +565,13 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
     }
 
     const live: Live = {
+      threadId: input.sessionId,
       client,
       openCodeSessionId: openCodeSession.id,
       cwd: input.cwd,
       runtimeMode: input.runtimeMode,
       serverRules: JSON.stringify(permission),
+      servers,
       toolAccess: input.toolAccess,
       planning: input.intent === "plan",
       onEvent: input.onEvent,
@@ -535,6 +585,7 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
       pendingSubagent: new Map(),
       partById: new Map(),
       emittedTextByPartId: new Map(),
+      picturedCalls: new Set(),
       messageRoleById: new Map(),
       turnMetricsByMessageId: new Map(),
       cancelled: false,
@@ -1009,13 +1060,16 @@ async function handleEvent(
       // "Never" wins over the mode. A yes does not count while only planning.
       const answer = ruled("never")
         ? "deny"
-        : live.planning
-          ? kind === "read" || kind === "search"
-            ? "allow"
-            : "deny"
-          : live.runtimeMode === "full-access" || ruled("always")
-            ? "allow"
-            : null;
+        : isPageTool(permission)
+          ? // The app asks for each site itself, and holds a plan back there.
+            "allow"
+          : live.planning
+            ? kind === "read" || kind === "search"
+              ? "allow"
+              : "deny"
+            : live.runtimeMode === "full-access" || ruled("always")
+              ? "allow"
+              : null;
       if (answer) {
         await live.client.replyPermission(
           id,
@@ -1201,18 +1255,7 @@ function emitTool(live: Live, part: OpenCodePart): void {
   const status = typeof state.status === "string" ? state.status : "pending";
   const kind = toolKindFromName(tool);
   const preview = previewFromToolPart(part);
-  const title =
-    composeToolTitle({
-      kind,
-      title: (typeof state.title === "string" && state.title) || tool,
-      command: extractShellCommand(state.input),
-      skill: extractSkillName(state.input),
-      path: preview?.path,
-      query: preview?.query,
-      previewKind: preview?.kind,
-    }) ||
-    (typeof state.title === "string" && state.title) ||
-    tool;
+  const title = titleFromToolPart(part);
   const detail = detailFromToolPart(part);
   const command = tool === "bash" ? extractShellCommand(state.input) : undefined;
   const tasks = taskListFromToolInput(tool, state.input);
@@ -1251,6 +1294,19 @@ function emitTool(live: Live, part: OpenCodePart): void {
         : undefined),
     preview,
   });
+  if (status === "completed" && !live.picturedCalls.has(callId)) {
+    const images = picturesFromToolPart(part);
+    if (images.length > 0) {
+      live.picturedCalls.add(callId);
+      void keepToolResultImages({
+        sessionId: live.threadId,
+        callId,
+        images,
+        emit: (event) => live.onEvent(event),
+        wanted: () => liveByThread.get(live.threadId) === live,
+      });
+    }
+  }
   // Bind after creating the parent block: replayed steps need an owner.
   if (kind === "agent") trackSubagentRow(live, callId, part);
 }
@@ -1421,18 +1477,7 @@ function emitSubagentStep(
   const status = typeof state.status === "string" ? state.status : "pending";
   const kind = toolKindFromName(tool);
   const preview = previewFromToolPart(part);
-  const title =
-    composeToolTitle({
-      kind,
-      title: (typeof state.title === "string" && state.title) || tool,
-      command: extractShellCommand(state.input),
-      skill: extractSkillName(state.input),
-      path: preview?.path,
-      query: preview?.query,
-      previewKind: preview?.kind,
-    }) ||
-    (typeof state.title === "string" && state.title) ||
-    tool;
+  const title = titleFromToolPart(part);
   const failed = status === "error";
   live.onEvent({
     type: "agent.step",

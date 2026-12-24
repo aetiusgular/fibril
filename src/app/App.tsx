@@ -542,7 +542,9 @@ import { titleTabClosable } from "./shell/TitleBar";
 import { useDeck, useLastSeen, useShellProjects } from "../features/chat-shell/hooks";
 import { ShellContext, type ShellContextValue } from "../features/chat-shell/ui/ShellContext";
 import { ChatSidebar, HeadButton, type ShellPage } from "../features/chat-shell/ui/ChatSidebar";
-import { bringDeckTab, deckPanes, focusedPane, tabAfterClose, dropDeckTab, paneOfTab, showDeckTabBeside, visibleDeckTabs, type DeckEdge } from "../features/chat-shell/model/deck";
+import { bringDeckTab, deckPanes, focusedPane, tabAfterClose, dropDeckTab, paneOfTab, showAgentPage, showDeckTabBeside, visibleDeckTabs, type DeckEdge } from "../features/chat-shell/model/deck";
+import { answerPageQuestion, handlePageCall } from "../features/page-agent/model/pageAgent";
+import { usePageAgents } from "../features/page-agent/usePageAgents";
 import { DeckView } from "../features/chat-shell/ui/DeckView";
 import { NewTabMenu, type NewTabKind } from "../features/chat-shell/ui/NewTabMenu";
 import type { StripTab } from "../features/chat-shell/ui/PaneStrip";
@@ -890,6 +892,7 @@ import {
   showMachineChats,
   useMachineChats,
 } from "../features/connections/model/machineChats";
+import { deleteMachineProject } from "../features/connections/model/machineProjects";
 import {
   loadRunsOn,
   machineName,
@@ -7321,9 +7324,15 @@ function Workspace({
     [],
   );
 
-  const onRemoveProject = useCallback(
+  const dropProject = useCallback(
     (path: string, options: { purgeData: boolean }) => {
       const normalized = normalizeProjectPath(path);
+      // Its page would show a project that is not in the list any more.
+      setShellPage((page) =>
+        page?.kind === "project" && sameProjectPath(page.path, normalized)
+          ? null
+          : page,
+      );
       const wasCurrent = sameProjectPath(projectCwdRef.current, normalized);
       const remaining = options.purgeData
         ? forgetProject(normalized)
@@ -7442,6 +7451,14 @@ function Workspace({
       }
     },
     [activeTabId, invalidateLoadedSession, onSelectProject, persistSession],
+  );
+  /** Fails, and changes nothing, when what a machine keeps of it cannot be deleted. */
+  const onRemoveProject = useCallback(
+    async (path: string, options: { purgeData: boolean }) => {
+      if (options.purgeData) await deleteMachineProject(path);
+      dropProject(path, options);
+    },
+    [dropProject],
   );
 
   const onRestoreProject = useCallback(
@@ -11734,6 +11751,7 @@ function Workspace({
       // adapter reads it; a Mono relay or a remote project answers plainly.
       options?: ApprovalOptions,
     ) => {
+      if (answerPageQuestion(sessionId, requestId, decision)) return;
       const session = sessionsRef.current.find((s) => s.id === sessionId);
       if (!session && machineChat(sessionId)) {
         void onItsMachine(answerMachineChat(sessionId, requestId, decision));
@@ -12247,6 +12265,12 @@ function Workspace({
             payload.input,
           );
         }
+        if (payload.namespace === "page")
+          return handlePageCall(
+            payload.sessionId,
+            payload.action,
+            payload.input,
+          );
         if (payload.namespace !== "app")
           throw new Error("Unknown CLI namespace");
         const source = sessionsRef.current.find(
@@ -15819,6 +15843,7 @@ function Workspace({
                   : /\.(md|mdx|markdown)$/i.test(file?.path ?? "")
                     ? ("file" as const)
                     : ("code" as const),
+                ...(file?.page ? { agent: pageOf(file.id).agent?.phase } : {}),
               }),
           projectKey: project?.key,
           projectPath: project?.path,
@@ -15989,6 +16014,37 @@ function Workspace({
     },
     [leavePages, openToolTab],
   );
+  /** The browser tab of a chat's agent. What you are doing stays in front. */
+  const openAgentPage = useCallback(
+    (sessionId: string, url: string) => {
+      const session = sessionsRef.current.find((entry) => entry.id === sessionId);
+      const file = newPageTab(url, session ? sessionWorkCwd(session) : "~");
+      const tab = newEditorWorkspaceTab(file);
+      const chatTab = tabsRef.current.find((entry) =>
+        leafIds(entry.layout).includes(sessionId),
+      );
+      setTabs((prev) =>
+        insertBeside(
+          prev,
+          tab,
+          chatTab?.id ?? activeTabIdRef.current,
+          file.cwd,
+        ),
+      );
+      if (chatTab) changeDeck((now) => showAgentPage(now, tab.id, chatTab.id));
+      return file.id;
+    },
+    [changeDeck, insertBeside],
+  );
+  usePageAgents({
+    sessionsRef,
+    openTab: openAgentPage,
+    hasTab: (id) =>
+      tabsRef.current.some((tab) =>
+        tab.editorPanes.some((pane) => pane.files.some((file) => file.id === id)),
+      ),
+    tell: enqueueHarnessEvent,
+  });
   /** Moves the tab that just opened out of the chat's pane, into the next one or a new one. */
   const placeBeside = useCallback(
     async (chatTabId?: string) => {
@@ -16351,7 +16407,7 @@ function Workspace({
         }}
         onNewChatIn={(path) => void startChat(path)}
         onAddProject={() => setNewProjectOpen({})}
-        onRemoveProject={(path) => onRemoveProject(path, { purgeData: false })}
+        onRemoveProject={(path) => void onRemoveProject(path, { purgeData: false })}
         onOpenChat={(id) => void onSelectHistorySession(id)}
         onPrefetchChat={onPrefetchHistorySession}
         onRenameChat={onRenameHistorySession}

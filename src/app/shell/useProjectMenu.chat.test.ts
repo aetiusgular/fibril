@@ -17,11 +17,11 @@ beforeEach(() => {
 });
 afterEach(() => { act(() => root.unmount()); box.remove(); vi.unstubAllGlobals(); });
 
-function open(chat: boolean) {
+function open(chat: boolean, path = "/code/gate-kit") {
   let menu!: ReturnType<typeof useProjectMenu>;
   const Host = () => { menu = useProjectMenu({ chat }); return menu.element; };
   act(() => root.render(createElement(Host)));
-  act(() => menu.open("/code/gate-kit", 10, 10));
+  act(() => menu.open(path, 10, 10));
   return document.querySelector<HTMLElement>('[role="menu"]')!;
 }
 
@@ -44,4 +44,13 @@ it("leaves the older layouts' menu as it was", () => {
   const text = open(false).textContent!;
   expect(text).toContain("Mascot");
   expect(text).toContain("Move to group");
+});
+
+it("leaves out what needs the folder on this computer, for a project on another one", () => {
+  expect(open(true).textContent).toMatch(/Reveal in|Open Containing Folder/);
+  act(() => root.unmount());
+  root = createRoot(box);
+  const text = open(true, "remote://env/home/ada/kit").textContent!;
+  expect(text).toContain("Pin project");
+  expect(text).not.toMatch(/Reveal in|Open Containing Folder|Open in editor/);
 });

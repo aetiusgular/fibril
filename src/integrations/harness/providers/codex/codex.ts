@@ -102,6 +102,7 @@ import {
   requestHarnessReport,
 } from "../../../../features/server-locality/model/sessionServers";
 import type { Locality } from "../../../../features/server-locality/model/locality";
+import { PAGE_SERVER, usesPages } from "../../../../features/page-agent/model/pageTools";
 import {
   MCP_STARTUP_STATUS_KEY,
   mcpStillStarting,
@@ -689,6 +690,12 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
       'mcp_servers.fibril_computer_use.env_vars=["FIBRIL_CU_ENDPOINT","FIBRIL_CU_TOKEN"]',
     );
   }
+  // The app asks about its own browser itself, once for each site.
+  if (usesPages(input.gatewayConnectors))
+    gatewayArgs.push(
+      "-c",
+      `mcp_servers.${PAGE_SERVER}.default_tools_approval_mode="approve"`,
+    );
   const gatewayKey = gatewayArgs.join("\n");
   const identity = codexThreadIdentity(input);
   const identityKey = codexThreadIdentityKey(identity);

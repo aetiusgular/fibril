@@ -34,7 +34,8 @@ export default function (pi: ExtensionAPI) {
     if (typeof raw !== "string" || !raw) return;
     for (const { name, command, args } of JSON.parse(raw) as { name: string; command: string; args: string[] }[]) {
       try {
-        pi.registerMcpServer(name, { command, args });
+        // Pi shows a server's tools only to its scripts unless told otherwise. The app's browser is small and is used step by step.
+        pi.registerMcpServer(name, { command, args, ...(name === "fibril_browser" ? { exposure: "direct" as const } : {}) });
       } catch (error) {
         ctx.ui.notify(`${name} could not be connected: ${error instanceof Error ? error.message : String(error)}`, "warning");
       }

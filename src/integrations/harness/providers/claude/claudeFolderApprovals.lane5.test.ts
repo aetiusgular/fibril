@@ -285,3 +285,30 @@ describe("browser tools: site approval on Claude Code", () => {
     await finish(blocked.turn);
   });
 });
+
+describe("the app's own browser on Claude Code", () => {
+  const TOOL = "mcp__fibril_browser__browser_navigate";
+  beforeEach(() => localStorage.clear());
+
+  it("runs without a card, since the app asks once for each site", async () => {
+    const { events, turn } = await startTurn();
+    ask("r1", TOOL, { url: "https://news.example/today" });
+    expect((await answer("r1")).behavior).toBe("allow");
+    expect(cards(events)).toHaveLength(0);
+    await finish(turn);
+  });
+
+  it("may look while planning, which the app holds to looking", async () => {
+    const { turn } = await startTurn({ intent: "plan" });
+    ask("r1", "mcp__fibril_browser__browser_snapshot", {});
+    expect((await answer("r1")).behavior).toBe("allow");
+    await finish(turn);
+  });
+
+  it("can be taken away from a chat", async () => {
+    const { turn } = await startTurn({ toolAccess: { never: [TOOL] } });
+    ask("r1", TOOL, { url: "http://localhost:4321" });
+    expect((await answer("r1")).behavior).toBe("deny");
+    await finish(turn);
+  });
+});

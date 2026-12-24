@@ -81,6 +81,13 @@ describe("what an agent asks for", () => {
     expect(askFor(two, "codex", "/repo")).toEqual({ title: "Codex wants to change 2 files", detail: "a" });
   });
 
+  it("says once which site it wants, and more only where there is more", () => {
+    const site = { server: "Pi", host: "news.example" };
+    const ask = (text: string) => askFor({ ...tool("browser", text), approval: { requestId: 1, status: "pending", site } } as unknown as Block, "pi");
+    expect(ask("Open news.example")).toEqual({ title: "Pi wants to open news.example", detail: "" });
+    expect(ask("Opened news.example/today")).toEqual({ title: "Pi wants to open news.example", detail: "Opened news.example/today" });
+  });
+
   it("names a plain command and always shows it whole", () => {
     expect(askFor(run("git push origin main"), "pi")).toEqual({ title: "Pi wants to push a branch", detail: "git push origin main" });
     expect(askFor(run("git push --force"), "pi").title).toBe("Pi wants to force push a branch");

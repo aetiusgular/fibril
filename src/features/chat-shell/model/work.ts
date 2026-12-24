@@ -185,6 +185,11 @@ export function askFor(block: Block, harness?: HarnessId, cwd?: string): { title
       detail: shortPath(path ?? toolCallLabel(block, cwd).replace(/^(Edit|Write)\s+/i, ""), cwd),
     };
   }
+  const site = block.approval?.site;
+  if (site && !site.fetch && !site.code) {
+    const said = block.text || block.tool?.title || "";
+    return { title: `${who} wants to open ${site.host}`, detail: said === `Open ${site.host}` ? "" : said };
+  }
   const name = block.approval?.tool?.label;
   return { title: name ? `${who} wants to use ${name}` : `${who} is asking`, detail: block.text || block.tool?.title || "" };
 }

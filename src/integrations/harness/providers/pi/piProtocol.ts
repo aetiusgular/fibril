@@ -1,3 +1,4 @@
+import { browserStep, isBrowserStep } from "../../core/browserStep";
 import { acpMcpServers } from "../../core/acp";
 import type { HarnessLaunchMcpServer } from "../../core/types";
 import { connectionWords } from "../../../../shared/lib/connectionWords";
@@ -708,6 +709,7 @@ export function textFromContent(content: unknown): string {
 }
 
 export function toolKindFromName(toolName: string): string {
+  if (isBrowserStep(toolName)) return "browser";
   const normalized = toolName.toLowerCase();
   if (isTaskListToolName(toolName)) return "tasks";
   if (
@@ -758,6 +760,8 @@ export function toolTitle(
   name: string,
   input: Record<string, unknown>,
 ): string {
+  const step = browserStep(name, input);
+  if (step) return step;
   const connected = connectionTool(name);
   if (connected) {
     // What is sent to the service, which leaves this app.

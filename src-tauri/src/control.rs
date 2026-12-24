@@ -16,6 +16,10 @@ const APP_TURN_INACTIVE: &str = concat!(
     env!("FIBRIL_PRODUCT_NAME"),
     " app access is inactive. Use /operator once in this thread to enable it, then call the CLI during an active agent turn. Retrying this request now will not enable access."
 );
+const PAGE_TURN_INACTIVE: &str =
+    "The browser is only for a chat whose turn is running, and this one's has ended.";
+/// A page call can wait for the person, so several chats may hold a thread each.
+const READERS: usize = 24;
 
 #[derive(Clone)]
 struct Grant {
@@ -32,6 +36,8 @@ struct ActiveTurn {
     window: String,
     cwd: String,
     app_allowed: bool,
+    /// The chat's agent may use pages in the app's browser tab.
+    page_allowed: bool,
 }
 #[derive(Default)]
 struct Inner {
@@ -164,22 +170,93 @@ struct Event {
 fn request_grant(host: &Inner, namespace: &str, token: &str) -> Result<Grant, String> {
     let grant = match namespace {
         "control" => host.grants.values().find(|grant| grant.token == token),
-        "app" => host.app_grants.values().find(|grant| grant.token == token),
+        "app" | "page" => host.app_grants.values().find(|grant| grant.token == token),
         _ => return Err("Unknown control namespace".into()),
     }
     .cloned()
     .ok_or("Connection revoked or unauthorized")?;
-    if namespace == "app"
-        && (host.grants.contains_key(&grant.session)
-            || host.workers.contains_key(&grant.session)
-            || !host
-                .active
-                .get(&grant.session)
-                .is_some_and(|turn| turn.window == grant.window && turn.app_allowed))
+    if namespace == "control" {
+        return Ok(grant);
+    }
+    let page = namespace == "page";
+    let allowed = host.active.get(&grant.session).is_some_and(|turn| {
+        turn.window == grant.window
+            && if page {
+                turn.page_allowed
+            } else {
+                turn.app_allowed
+            }
+    });
+    if !allowed
+        || host.grants.contains_key(&grant.session)
+        || host.workers.contains_key(&grant.session)
     {
-        return Err(APP_TURN_INACTIVE.into());
+        let why = if page {
+            PAGE_TURN_INACTIVE
+        } else {
+            APP_TURN_INACTIVE
+        };
+        return Err(why.into());
     }
     Ok(grant)
+}
+
+/// Where the browser servers of this app's chats find it: one file per chat
+/// with the address and the chat's token. The environment does not reach a
+/// server the same way from every harness, and a token has no place on a
+/// command line.
+fn links(app: &AppHandle) -> Result<PathBuf, String> {
+    let own = app.path().app_local_data_dir().map_err(|e| e.to_string())?;
+    Ok(own.join("page-links"))
+}
+
+/// Writes a chat's file for this user's eyes only.
+fn write_link(folder: &Path, session: &str, endpoint: &str, token: &str) -> Result<(), String> {
+    let plain = !session.is_empty()
+        && session.len() <= 128
+        && session
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+    if !plain {
+        return Err("Not a chat.".into());
+    }
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+        builder.mode(0o700);
+        options.mode(0o600);
+    }
+    builder.create(folder).map_err(|e| e.to_string())?;
+    let text = json!({ "endpoint": endpoint, "token": token }).to_string();
+    let path = folder.join(format!("{session}.json"));
+    if std::fs::read_to_string(&path).is_ok_and(|kept| kept == text) {
+        return Ok(());
+    }
+    let new = folder.join(format!("{session}.{}.new", uuid::Uuid::new_v4().simple()));
+    let mut file = options.open(&new).map_err(|e| e.to_string())?;
+    file.write_all(text.as_bytes()).map_err(|e| e.to_string())?;
+    drop(file);
+    std::fs::rename(&new, &path).map_err(|e| e.to_string())
+}
+
+/// How a harness starts the browser server of a chat: this program, and the
+/// folder with a file per chat.
+#[derive(Serialize)]
+pub struct PageServer {
+    command: String,
+    links: String,
+}
+
+#[tauri::command]
+pub fn page_server(app: AppHandle) -> Result<PageServer, String> {
+    Ok(PageServer {
+        command: app_cli_path()?,
+        links: links(&app)?.to_string_lossy().into_owned(),
+    })
 }
 
 pub fn init(app: &AppHandle) -> Result<(), String> {
@@ -193,12 +270,16 @@ pub fn init(app: &AppHandle) -> Result<(), String> {
         endpoint,
         inner: inner.clone(),
     });
+    // They name an address nobody answers at any more.
+    if let Ok(folder) = links(app) {
+        let _ = std::fs::remove_dir_all(folder);
+    }
     let app = app.clone();
     std::thread::spawn(move || {
         // Limit concurrent readers, including unauthenticated sockets.
         let (tx, rx) = mpsc::sync_channel::<TcpStream>(32);
         let rx = Arc::new(Mutex::new(rx));
-        for _ in 0..8 {
+        for _ in 0..READERS {
             let rx = rx.clone();
             let app = app.clone();
             let inner = inner.clone();
@@ -254,6 +335,8 @@ fn serve(mut stream: TcpStream, app: &AppHandle, inner: &Arc<Mutex<Inner>>) {
             );
             grant
         };
+        // The app answers a page call within 45 seconds, waiting for the person included.
+        let patience = Duration::from_secs(if request.namespace == "page" { 55 } else { 35 });
         let event = Event {
             id: id.clone(),
             namespace: request.namespace,
@@ -266,7 +349,7 @@ fn serve(mut stream: TcpStream, app: &AppHandle, inner: &Arc<Mutex<Inner>>) {
         let result = if delivered.is_err() {
             Err("Fibril executor is unavailable".to_string())
         } else {
-            rx.recv_timeout(Duration::from_secs(35))
+            rx.recv_timeout(patience)
                 .map_err(|_| "Control request timed out. Retry with the same request ID.".into())
         };
         if let Ok(mut host) = inner.lock() {
@@ -275,7 +358,7 @@ fn serve(mut stream: TcpStream, app: &AppHandle, inner: &Arc<Mutex<Inner>>) {
         result
     })();
     let response = result.unwrap_or_else(|error| {
-        if error == APP_TURN_INACTIVE {
+        if error == APP_TURN_INACTIVE || error == PAGE_TURN_INACTIVE {
             json!({"ok": false, "error": error, "retryable": false})
         } else {
             json!({"ok": false, "error": error})
@@ -412,6 +495,7 @@ pub fn control_authorize_turn(
     session_id: String,
     cwd: String,
     app_access: bool,
+    page_access: Option<bool>,
 ) -> Result<(), String> {
     let workdir = crate::fs::expand_home(&cwd);
     let cwd = std::fs::canonicalize(&workdir)
@@ -434,12 +518,22 @@ pub fn control_authorize_turn(
     }
     let eligible = inner.prepare_app_grant(&session_id, window.label(), &cwd);
     let app_allowed = app_access && eligible;
+    let page_allowed = page_access == Some(true) && eligible;
+    if let Some(grant) = inner.app_grants.get(&session_id).filter(|_| page_allowed) {
+        // The turn goes on without it: the server then says that it finds no app.
+        if let Err(error) = links(window.app_handle())
+            .and_then(|folder| write_link(&folder, &session_id, &host.endpoint, &grant.token))
+        {
+            eprintln!("browser link: {error}");
+        }
+    }
     inner.active.insert(
         session_id,
         ActiveTurn {
             window: window.label().to_string(),
             cwd,
             app_allowed,
+            page_allowed,
         },
     );
     Ok(())
@@ -649,6 +743,7 @@ mod tests {
                 window: "main".into(),
                 cwd: "/repo".into(),
                 app_allowed: true,
+                page_allowed: false,
             },
         );
         assert!(request_grant(&inner, "app", "app-token").is_ok());
@@ -669,6 +764,7 @@ mod tests {
                 window: "main".into(),
                 cwd: "/repo".into(),
                 app_allowed: false,
+                page_allowed: false,
             },
         );
         assert!(request_grant(&inner, "app", &token).is_err());
@@ -694,6 +790,58 @@ mod tests {
         inner.active.remove("ordinary");
         assert!(request_grant(&inner, "app", &token).is_err());
     }
+    #[test]
+    fn pages_are_for_the_running_turn_of_a_chat_that_may_use_them() {
+        let mut inner = Inner::default();
+        assert!(inner.prepare_app_grant("chat", "main", "/repo"));
+        let token = inner.app_grants["chat"].token.clone();
+        let turn = |app_allowed, page_allowed| ActiveTurn {
+            window: "main".into(),
+            cwd: "/repo".into(),
+            app_allowed,
+            page_allowed,
+        };
+        let refused = |inner: &Inner, namespace| {
+            request_grant(inner, namespace, &token)
+                .err()
+                .unwrap_or_default()
+        };
+        assert_eq!(refused(&inner, "page"), PAGE_TURN_INACTIVE);
+        // The app's own commands and its pages are allowed apart from each other.
+        inner.active.insert("chat".into(), turn(true, false));
+        assert_eq!(refused(&inner, "page"), PAGE_TURN_INACTIVE);
+        inner.active.insert("chat".into(), turn(false, true));
+        assert!(request_grant(&inner, "page", &token).is_ok());
+        assert_eq!(refused(&inner, "app"), APP_TURN_INACTIVE);
+        assert!(request_grant(&inner, "page", "another token").is_err());
+        inner.workers.insert("chat".into(), "lead".into());
+        assert_eq!(refused(&inner, "page"), PAGE_TURN_INACTIVE);
+        inner.workers.clear();
+        inner.active.remove("chat");
+        assert_eq!(refused(&inner, "page"), PAGE_TURN_INACTIVE);
+    }
+
+    #[test]
+    fn a_chats_link_is_for_this_user_only_and_has_a_plain_name() {
+        let folder = std::env::temp_dir().join(format!("fibril-links-{}", uuid::Uuid::new_v4()));
+        write_link(&folder, "chat-1", "127.0.0.1:5", "first").unwrap();
+        write_link(&folder, "chat-1", "127.0.0.1:6", "second").unwrap();
+        let path = folder.join("chat-1.json");
+        let kept: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(kept, json!({"endpoint": "127.0.0.1:6", "token": "second"}));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+            assert_eq!((mode(&folder), mode(&path)), (0o700, 0o600));
+        }
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
+        for name in ["", "../chat", "a/b", "a.b"] {
+            assert!(write_link(&folder, name, "127.0.0.1:5", "t").is_err());
+        }
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
     #[cfg(not(windows))]
     #[test]
     fn comparison_keys_preserve_posix_case() {
@@ -769,6 +917,7 @@ mod tests {
                     window: window.into(),
                     cwd: format!("/{id}"),
                     app_allowed: false,
+                    page_allowed: false,
                 },
             );
         }

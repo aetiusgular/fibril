@@ -589,6 +589,7 @@ async function handlePermission(live: Live, id: number, params: unknown) {
     const optionId = permissionOptionId(
       readOnly ? "allow" : "deny",
       request.optionIds,
+      request.optionKinds,
     );
     await live.acp.respond(id, {
       outcome: { outcome: "selected", optionId },
@@ -600,6 +601,7 @@ async function handlePermission(live: Live, id: number, params: unknown) {
     live.runtimeMode,
     request.kind,
     request.optionIds,
+    request.optionKinds,
   );
   if (auto) {
     await live.acp.respond(id, {
@@ -627,7 +629,7 @@ async function handlePermission(live: Live, id: number, params: unknown) {
   await live.acp.respond(id, {
     outcome: {
       outcome: "selected",
-      optionId: permissionOptionId(decision, request.optionIds),
+      optionId: permissionOptionId(decision, request.optionIds, request.optionKinds),
     },
   });
 }

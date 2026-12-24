@@ -54,6 +54,7 @@ mod mono_chat;
 mod mono_transcript;
 mod notes;
 mod notifications;
+pub mod page_mcp;
 mod pasteboard;
 mod pi_gate;
 mod pi_usage;
@@ -470,6 +471,7 @@ pub fn run() {
             control::control_authorize_turn,
             control::control_turn_finished,
             control::app_cli_path,
+            control::page_server,
             default_cwd,
             home_dir,
             notifications::notification_permission,
@@ -698,6 +700,7 @@ pub fn run() {
             browser_tab::browser_tab_close,
             browser_tab::browser_tab_answer,
             browser_tab::browser_tab_picture,
+            browser_tab::browser_tab_ask,
             artifact_versions::artifact_version_keep,
             artifact_versions::artifact_versions,
             artifact_versions::artifact_version_restore,

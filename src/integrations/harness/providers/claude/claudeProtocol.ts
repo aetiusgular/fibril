@@ -1,3 +1,4 @@
+import { browserStep, isBrowserStep } from "../../core/browserStep";
 import type {
   Attachment,
   RuntimeMode,
@@ -1327,6 +1328,7 @@ export function applyClaudeTaskTool(
 }
 
 export function toolKindFromName(toolName: string): string {
+  if (isBrowserStep(toolName)) return "browser";
   const normalized = toolName.toLowerCase();
   if (isTodoTool(toolName) || isClaudeTaskTool(toolName)) return "tasks";
   if (
@@ -1364,7 +1366,10 @@ export function toolTitle(
   name: string,
   input: Record<string, unknown>,
 ): string {
-  return titleFromToolInput(name, toolKindFromName(name), input);
+  return (
+    browserStep(name, input) ??
+    titleFromToolInput(name, toolKindFromName(name), input)
+  );
 }
 
 export function previewFromTool(

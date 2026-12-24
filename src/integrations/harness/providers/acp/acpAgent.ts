@@ -15,6 +15,7 @@ import {
   permissionRequestFromAcp,
   pickAutoOption,
 } from "../grok/grokProtocol";
+import { isPageTool } from "../../../../features/page-agent/model/pageTools";
 import type {
   ApprovalDecision,
   HarnessEvent,
@@ -384,12 +385,18 @@ async function handlePermission(
     });
   }
 
+  // The app's own browser asks the person itself, once for each site.
+  if (isPageTool(request.label)) {
+    await respondPermission(live, id, permissionOptionId("allow", request.optionIds, request.optionKinds));
+    return;
+  }
+
   if (live.planning) {
     const readOnly = request.kind === "read" || request.kind === "search";
     await respondPermission(
       live,
       id,
-      permissionOptionId(readOnly ? "allow" : "deny", request.optionIds),
+      permissionOptionId(readOnly ? "allow" : "deny", request.optionIds, request.optionKinds),
     );
     return;
   }
@@ -398,6 +405,7 @@ async function handlePermission(
     live.runtimeMode,
     request.kind,
     request.optionIds,
+    request.optionKinds,
   );
   if (automatic) {
     await respondPermission(live, id, automatic);
@@ -418,11 +426,17 @@ async function handlePermission(
   });
   live.approvals.delete(id);
   live.onEvent({ type: "approval.resolved", requestId: id, decision });
-  await respondPermission(
-    live,
-    id,
-    permissionOptionId(decision, request.optionIds),
+  const option = permissionOptionId(
+    decision,
+    request.optionIds,
+    request.optionKinds,
   );
+  if (decision !== "allow" && !request.optionIds.includes(option)) {
+    // The agent offers no way to say no. Its question ends without a yes.
+    await live.acp.respond(id, { outcome: { outcome: "cancelled" } });
+    return;
+  }
+  await respondPermission(live, id, option);
 }
 
 async function respondPermission(

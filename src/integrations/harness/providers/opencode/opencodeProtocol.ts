@@ -1,3 +1,4 @@
+import { browserStep, isBrowserStep } from "../../core/browserStep";
 import type {
   ApprovalTool,
   Attachment,
@@ -12,8 +13,15 @@ import {
   promptText,
 } from "../../../../features/sessions/model/attachments";
 import { isTaskListToolName } from "../../../../features/sessions/model/taskList";
+import { PAGE_SERVER } from "../../../../features/page-agent/model/pageTools";
 import { isToolKey } from "../../../../features/tool-access/model/toolAccess";
-import { extractToolPreview } from "../../core/preview";
+import type { ToolResultImage } from "../../../../features/tool-images/model/toolImages";
+import {
+  composeToolTitle,
+  extractShellCommand,
+  extractSkillName,
+  extractToolPreview,
+} from "../../core/preview";
 import { titleCaseSlug } from "../../core/providerNames";
 import type { HarnessEvent } from "../../core/types";
 
@@ -222,6 +230,7 @@ const LOOKS = ["question", "read", "glob", "grep", "list", "skill", "todowrite"]
 export function buildOpenCodePermissionRules(
   runtimeMode: RuntimeMode,
   never: readonly string[] = [],
+  pages = false,
 ): OpenCodePermissionRule[] {
   const denied = never.map((permission) => ({
     permission,
@@ -243,6 +252,13 @@ export function buildOpenCodePermissionRules(
     { permission: "read", pattern: "*.env.*", action: "ask" },
     { permission: "read", pattern: "*.env.example", action: "allow" },
   ];
+  // The app's own browser, which asks for each site itself.
+  if (pages)
+    rules.push({
+      permission: `${PAGE_SERVER}_*`,
+      pattern: "*",
+      action: "allow",
+    });
   if (runtimeMode === "auto-accept-edits" || runtimeMode === "auto") {
     rules.push({ permission: "edit", pattern: "*", action: "allow" });
   }
@@ -442,6 +458,7 @@ export function inferDefaultAgent(agents: Array<{ name: string }>): string | und
 }
 
 export function toolKindFromName(toolName: string): string {
+  if (isBrowserStep(toolName)) return "browser";
   const normalized = toolName.toLowerCase();
   if (isTaskListToolName(toolName)) return "tasks";
   if (normalized.includes("bash") || normalized.includes("command") || normalized.includes("shell")) {
@@ -494,6 +511,40 @@ export function previewFromToolPart(part: OpenCodePart): ToolPreview | undefined
       kind,
       rawInput: state.input,
     },
+  );
+}
+
+/** The pictures a finished call came back with. */
+export function picturesFromToolPart(part: OpenCodePart): ToolResultImage[] {
+  const files = part.state?.attachments;
+  if (!Array.isArray(files)) return [];
+  return files.flatMap((file) => {
+    const url = stringField(asRecord(file), "url") ?? "";
+    const found = /^data:(image\/[\w.+-]+);base64,/.exec(url);
+    return found
+      ? [{ mimeType: found[1], data: url.slice(found[0].length) }]
+      : [];
+  });
+}
+
+/** What a call is named in the chat. */
+export function titleFromToolPart(part: OpenCodePart): string {
+  const tool = part.tool ?? "tool";
+  const state = part.state ?? {};
+  const said = (typeof state.title === "string" && state.title) || tool;
+  const preview = previewFromToolPart(part);
+  return (
+    browserStep(tool, state.input) ??
+    (composeToolTitle({
+      kind: toolKindFromName(tool),
+      title: said,
+      command: extractShellCommand(state.input),
+      skill: extractSkillName(state.input),
+      path: preview?.path,
+      query: preview?.query,
+      previewKind: preview?.kind,
+    }) ||
+      said)
   );
 }
 

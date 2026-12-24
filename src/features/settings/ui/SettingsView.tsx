@@ -514,7 +514,7 @@ type Props = {
   /** Names the project a chat is in, and its machine. */
   placeOf?: (cwd: string) => string;
   onRestoreProject?: (path: string) => void;
-  onDeleteProject?: (path: string) => void;
+  onDeleteProject?: (path: string) => void | Promise<void>;
   onOpenWhatsNew: (version: string) => void;
   collapsedProjectRailMode?: CollapsedProjectRailMode;
   onCollapsedProjectRailModeChange?: (mode: CollapsedProjectRailMode) => void;
@@ -4322,7 +4322,7 @@ function ArchivePage({
   onArchiveSession: (sessionId: string, archived: boolean) => void;
   onDeleteSession: (sessionId: string) => void;
   onRestoreProject?: (path: string) => void;
-  onDeleteProject?: (path: string) => void;
+  onDeleteProject?: (path: string) => void | Promise<void>;
 }) {
   const [filters, setFilters] = useState(loadSessionSidebarFilters);
   const [deleting, setDeleting] = useState<ArchivedProject | null>(null);
@@ -4447,8 +4447,8 @@ function ArchivePage({
           name={archivedProjectLabel(deleting.path)}
           path={deleting.path}
           onCancel={() => setDeleting(null)}
-          onConfirm={() => {
-            onDeleteProject?.(deleting.path);
+          onConfirm={async () => {
+            await onDeleteProject?.(deleting.path);
             setDeleting(null);
           }}
         />

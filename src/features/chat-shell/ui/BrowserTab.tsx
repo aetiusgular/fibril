@@ -6,15 +6,16 @@ import { createPortal } from "react-dom";
 import { copyText } from "../../../platform/tauri/clipboard";
 import { LAYER } from "../../../shared/lib/layers";
 import { ExplorerMenu } from "../../files/ui/ExplorerMenu";
+import { leavePage, offeredFile, openedElsewhere, pageHandBack, takePage } from "../../page-agent/model/pageAgent";
 import { SEARCHES, searchUrl, typedAddress } from "../model/address";
-import { askPage, leaveProblem, pageName, pageOf, pageSaid, problemWords, setPage, stopPage, usePage, type PageDialog, type PageWord } from "../model/pageTabs";
+import { askPage, drivePage, leaveProblem, pageName, pageOf, pageSaid, problemWords, setPage, stopPage, usePage, type PageAgent, type PageDialog, type PageState, type PageWord } from "../model/pageTabs";
 import { useShellSettings } from "../model/shellSettings";
 import { HeadButton } from "./ChatSidebar";
 import { Markup } from "./PictureViewer";
 import { ShellIcon } from "./ShellIcon";
 import { useShell } from "./ShellContext";
 
-type Place = { x: number; y: number; width: number; height: number; viewport: number };
+type Place = { x: number; y: number; width: number; height: number; viewport: number; zoom?: number };
 type Said = { id: string } & (PageWord | { kind: "open"; value: string } | { kind: "download"; value: string });
 const closing = new Map<string, number>();
 /** Tabs whose page has been opened and not closed again. */
@@ -59,6 +60,37 @@ function Notice({ title, note, wrong, children }: { title: string; note: string;
 const FIRST = "h-8 max-w-full cursor-default truncate rounded-lg bg-cs-selected px-3.5 font-medium text-cs-text outline-none hover:bg-cs-line focus-visible:ring-2 focus-visible:ring-cs-local";
 const OTHER = "h-8 max-w-full cursor-default truncate rounded-lg border border-cs-line px-3.5 text-cs-text outline-none hover:bg-cs-selected/55 focus-visible:ring-2 focus-visible:ring-cs-local";
 
+/** Where the page goes in its tab. One for a larger screen is drawn smaller, so all of it shows. */
+function placeIn({ left, top, width, height }: DOMRect, size: PageState["size"]): Omit<Place, "viewport"> {
+  if (!size) return { x: left, y: top, width, height };
+  const zoom = Math.min(1, width / size.width, height / size.height);
+  const [w, h] = [size.width * zoom, size.height * zoom];
+  return { x: left + (width - w) / 2, y: top, width: w, height: h, zoom };
+}
+
+const SMALL = "flex h-[26px] shrink-0 cursor-default items-center gap-1.5 rounded-lg px-2.5 text-[13px] text-cs-text outline-none focus-visible:ring-2 focus-visible:ring-cs-local";
+/** Who works in the page, above it: nothing of the app can be drawn over a page. */
+function AgentLine({ agent, size, onStop, onFill }: { agent: PageAgent | null; size: PageState["size"]; onStop: () => void; onFill: () => void }) {
+  const yours = agent?.phase === "yours";
+  return (
+    <div data-page-agent={agent?.phase ?? "none"} className="@container flex min-h-9 shrink-0 items-center gap-2 border-b border-cs-line py-1 pl-4 pr-2.5 text-[13px]">
+      {agent ? <span aria-hidden className={`mr-0.5 size-2 shrink-0 rounded-full ${yours ? "bg-cs-wait" : "bg-cs-local"}`} /> : null}
+      <p role="status" className="flex min-w-0 flex-1 items-baseline gap-2.5">
+        {agent ? <span className="min-w-0 shrink-[0.01] truncate font-medium">{yours ? "You have the page" : <>{agent.who}<span className="hidden @[420px]:inline"> is using this page</span></>}</span> : null}
+        {agent ? <span className="min-w-0 truncate text-cs-muted">{yours ? `${agent.who} waits` : agent.last}</span> : null}
+        {size && !agent ? <span className="min-w-0 truncate text-cs-muted">Shown as {size.width} by {size.height}</span> : null}
+      </p>
+      {size ? <button type="button" title={`Shown as ${size.width} by ${size.height}`} onClick={onFill} className={`${SMALL} hover:bg-cs-selected/55`}>{agent ? <span className="text-cs-muted">{size.width} by {size.height}</span> : null}Fill the tab</button> : null}
+      {!agent ? null : yours ? <button type="button" onClick={() => pageHandBack(agent.chat)} className={`${SMALL} bg-cs-text !text-cs-canvas hover:opacity-90`}>Give it back</button> : (
+        <>
+          <button type="button" onClick={() => takePage(agent.chat)} className={`${SMALL} bg-cs-selected hover:bg-cs-line`}>Take over</button>
+          <button type="button" aria-label="Stop the agent" title={`Stop ${agent.who}`} onClick={onStop} className={`${SMALL} bg-cs-selected hover:bg-cs-line`}><ShellIcon name="stop" size={12} />Stop</button>
+        </>
+      )}
+    </div>
+  );
+}
+
 /** A page's own question. The page stands still until it has the answer. */
 function PageAsks({ dialog, onAnswer }: { dialog: PageDialog; onAnswer: (yes: boolean, text: string) => void }) {
   const [text, setText] = useState(dialog.preset);
@@ -100,7 +132,7 @@ export function BrowserTab({ id, start, visible, focused }: { id: string; start:
   const [said, setSaid] = useState({ note: "", file: "" });
   const setNote = useCallback((note: string, file = "") => setSaid({ note, file }), []);
   const { note, file } = said;
-  const { problem, shown, dialog } = page;
+  const { problem, shown, dialog, agent, size } = page;
   const here = page.url || start;
   const url = useRef(here);
   url.current = here;
@@ -118,6 +150,7 @@ export function BrowserTab({ id, start, visible, focused }: { id: string; start:
     heard.current.ready.then(() => invoke("browser_tab_open", { id, url: address }))
       .catch((reason) => { openPages.delete(id); pageSaid(id, { kind: "failed", value: address, why: { cause: "other", text: String(reason) } }); });
   }, [id]);
+  useEffect(() => drivePage(id, { go, isOpen: () => openPages.has(id) }), [id, go]);
   // Open it once the tab has been looked at, and close it with the tab. A tab
   // that only moves to another pane is drawn anew a moment later.
   useEffect(() => {
@@ -128,7 +161,8 @@ export function BrowserTab({ id, start, visible, focused }: { id: string; start:
       closing.set(id, window.setTimeout(() => {
         closing.delete(id);
         openPages.delete(id);
-        if (pageOf(id).url) setPage(id, { shown: "", loading: false, asked: false, problem: null, dialog: null });
+        leavePage(id);
+        if (pageOf(id).url) setPage(id, { shown: "", loading: false, asked: false, problem: null, dialog: null, agent: null, size: null });
         void invoke("browser_tab_close", { id }).catch(() => undefined);
       }, 1_500));
     };
@@ -143,8 +177,13 @@ export function BrowserTab({ id, start, visible, focused }: { id: string; start:
     let gone = false;
     void getCurrentWebviewWindow().listen<Said>("browser-tab", ({ payload }) => {
       if (payload.id !== id) return;
-      if (payload.kind === "open") return void shell.current?.openPage(payload.value);
+      if (payload.kind === "open") {
+        // What an agent's click opens stays in the page the agent has.
+        if (!openedElsewhere(id, payload.value)) shell.current?.openPage(payload.value);
+        return;
+      }
       if (payload.kind === "download") {
+        offeredFile(id);
         if (!pageOf(id).shown) pageSaid(id, { kind: "failed", value: payload.value, why: { cause: "download", text: "" } });
         // A file the page made itself has an address that means nothing elsewhere.
         else if (/^https?:/i.test(payload.value)) setNote("Your own browser can save this file.", payload.value);
@@ -200,8 +239,7 @@ export function BrowserTab({ id, start, visible, focused }: { id: string; start:
     const tick = () => {
       const target = space.current;
       if (target && clear(target)) {
-        const box = target.getBoundingClientRect();
-        send({ x: box.left, y: box.top, width: box.width, height: box.height, viewport: window.innerWidth });
+        send({ ...placeIn(target.getBoundingClientRect(), size), viewport: window.innerWidth });
         // Once the page itself is back over it.
         if (covered) window.setTimeout(() => { if (!gone && !covered) setStill(""); }, 200);
         covered = false;
@@ -214,12 +252,15 @@ export function BrowserTab({ id, start, visible, focused }: { id: string; start:
     };
     tick();
     return () => { gone = true; cancelAnimationFrame(frame); };
-  }, [id, visible, picture, late, problem, dialog, shown]);
+  }, [id, visible, picture, late, problem, dialog, shown, size]);
 
+  /** Sending the page somewhere yourself takes it from the agent. */
+  const mine = () => { if (agent?.phase === "working") takePage(agent.chat); };
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const text = (draft ?? "").trim();
     if (!text) return;
+    mine();
     const { url: address, orElse: other } = typedAddress(text) ?? { url: searchUrl(text, search) };
     setDraft(null);
     input.current?.blur();
@@ -259,9 +300,9 @@ export function BrowserTab({ id, start, visible, focused }: { id: string; start:
   return (
     <div data-browser-tab={id} className="flex h-full min-h-0 flex-col bg-cs-side font-sans text-cs-text">
       <form onSubmit={submit} className="@container flex h-11 shrink-0 items-center gap-1 border-b border-cs-line pl-2.5 pr-2.5">
-        <HeadButton icon="back" label="Back" disabled={!page.back && !behind} onClick={() => (behind ? leaveProblem(id) : act("back"))} />
-        <HeadButton icon="fwd" label="Forward" disabled={!page.forward} onClick={() => act("forward")} />
-        <HeadButton icon={page.loading ? "x" : "refresh"} label={page.loading ? "Stop" : "Reload"} disabled={!here} onClick={() => (page.loading ? halt() : problem ? go(here) : act("reload"))} />
+        <HeadButton icon="back" label="Back" disabled={!page.back && !behind} onClick={() => { mine(); if (behind) leaveProblem(id); else act("back"); }} />
+        <HeadButton icon="fwd" label="Forward" disabled={!page.forward} onClick={() => { mine(); act("forward"); }} />
+        <HeadButton icon={page.loading ? "x" : "refresh"} label={page.loading ? "Stop" : "Reload"} disabled={!here} onClick={() => { mine(); if (page.loading) halt(); else if (problem) go(here); else act("reload"); }} />
         <label className="mx-1.5 flex h-[30px] min-w-0 flex-1 items-center gap-2.5 cs-well rounded-lg border border-cs-line px-3 focus-within:border-cs-local">
           <ShellIcon name="globe" size={13} className="text-cs-muted" />
           <input
@@ -282,6 +323,9 @@ export function BrowserTab({ id, start, visible, focused }: { id: string; start:
           {file ? <button type="button" onClick={() => { void openUrl(file); setNote(""); }} className="h-7 shrink-0 cursor-default rounded-lg border border-cs-line px-3 text-cs-text outline-none hover:bg-cs-selected/55 focus-visible:ring-2 focus-visible:ring-cs-local">Open it there</button> : null}
         </div>
       ) : null}
+      {agent || size ? <AgentLine agent={agent} size={size} onStop={() => agent && shell.current?.stop(agent.chat)} onFill={() => setPage(id, { size: null })} /> : null}
+      {/* The line around the page says from afar that an agent has it. */}
+      <div className={`flex min-h-0 flex-1 flex-col ${agent?.phase === "working" ? "border-2 border-cs-local" : ""}`}>
       <div ref={space} data-page-space tabIndex={-1} onFocus={() => focused && act("focus")} className="cs-canvas min-h-0 flex-1 overflow-hidden outline-none">
         {dialog ? <PageAsks key={dialog.text} dialog={dialog} onAnswer={answer} /> : words ? (
           <Notice wrong title={words.title} note={words.note}>
@@ -296,7 +340,8 @@ export function BrowserTab({ id, start, visible, focused }: { id: string; start:
           </Notice>
         )
           : !here ? <div className="grid h-full place-items-center p-6 text-center text-[13px] leading-5 text-cs-faint">A page you open here keeps its own sign-ins. Nothing on it can reach your chats or files.</div>
-          : still ? <img src={still} alt="" draggable={false} className="pointer-events-none block w-full" /> : null}
+          : still ? <img src={still} alt="" draggable={false} className={`pointer-events-none block ${size ? "mx-auto h-full w-auto" : "w-full"}`} /> : null}
+      </div>
       </div>
       {menu ? (
         <ExplorerMenu

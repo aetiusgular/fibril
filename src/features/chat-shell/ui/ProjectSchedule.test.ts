@@ -144,6 +144,20 @@ it("lists a machine's tasks and runs beside this computer's, and changes them wh
   expect(button("Schedule")).toBeDefined();
 });
 
+it("ends a change when its task is gone", async () => {
+  store.tasks = [];
+  const known = { runs: [], old: new Set(), away: new Set() };
+  far.tasks = { ...known, tasks: [{ ...task("m", there.path), id: "rig:m", name: "Task m" }] };
+  await draw(there.path);
+  await act(async () => box.querySelector<HTMLElement>('[data-scheduled-task="rig:m"] button')!.click());
+  expect(button("Save")).toBeDefined();
+  // Deleted here or on another computer: saving would make it anew.
+  far.tasks = { ...known, tasks: [] };
+  await draw(there.path);
+  expect(button("Save")).toBeUndefined();
+  expect(field().value).toBe("");
+});
+
 it("says that a run waits for you", async () => {
   store.tasks = [];
   const run = { id: "rig:r", automationId: "rig:m", trigger: "scheduled", scheduledFor: 1, createdAt: 2, status: "running", sessionId: "chat-9" };

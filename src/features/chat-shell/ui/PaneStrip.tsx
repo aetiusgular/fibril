@@ -14,6 +14,8 @@ export type StripTab = {
   state: ChatState;
   /** Set for tabs that are not chats; drawn in place of the dot. */
   icon?: ShellIconName;
+  /** A page an agent works in, or waits to get back from the person. */
+  agent?: "working" | "yours";
   projectKey?: string;
   projectPath?: string;
   /** A file opened with one click: the next one replaces it. */
@@ -163,12 +165,14 @@ export function PaneStrip(props: PaneStripProps) {
   );
 }
 
+const AGENT_NOTE = { working: "an agent is using this page", yours: "an agent waits for this page" };
+
 function TabButton({ tab, active, focused, project, drop, onSelect, onClose, onKeep, onMenu, onDragStart }: {
   tab: StripTab; active: boolean; focused: boolean; project: ShellProject | null; drop: boolean;
   onSelect: (event: React.MouseEvent) => void; onClose: () => void; onKeep: () => void;
   onMenu: (x: number, y: number) => void; onDragStart: (event: ReactPointerEvent<HTMLElement>) => void;
 }) {
-  const note = stateLabel(tab.state);
+  const note = tab.agent ? AGENT_NOTE[tab.agent] : stateLabel(tab.state);
   return (
     <div
       data-strip-tab={tab.id}
@@ -201,7 +205,9 @@ function TabButton({ tab, active, focused, project, drop, onSelect, onClose, onK
           active ? `pr-8 font-medium ${focused ? "text-cs-text" : "text-cs-text/80"}` : `${tab.dirty ? "pr-8" : tab.closable ? "pr-3 group-focus-within/tab:pr-8 group-hover/tab:pr-8 group-data-[small]/tab:!pr-3" : "pr-3"} text-cs-muted hover:text-cs-text`
         }`}
       >
-        {tab.icon ? <ShellIcon name={tab.icon} size={14} /> : <StateDot state={tab.state} />}
+        {tab.agent && tab.icon ? (
+          <span role="img" aria-label={note} className={`shrink-0 ${tab.agent === "working" ? "text-cs-local" : "text-cs-wait"}`}><ShellIcon name={tab.icon} size={14} /></span>
+        ) : tab.icon ? <ShellIcon name={tab.icon} size={14} /> : <StateDot state={tab.state} />}
         <span className={`min-w-0 truncate ${tab.preview ? "italic" : ""}`}>{tab.title}</span>
       </button>
       {tab.closable ? (

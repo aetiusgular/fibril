@@ -2,21 +2,29 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { LAYER } from "../../../shared/lib/layers";
 import { prettyCwd } from "../../../shared/lib/paths";
+import { parseRemotePath } from "../../connections/model/remoteProjects";
+import { machineName } from "../../connections/model/runsOn";
 import { projectSessionCount } from "../model/projectData";
 
 type Props = {
   name: string;
   path: string;
   onCancel: () => void;
-  onConfirm: () => void;
+  /** Closes the dialog when it is done. Its reason for failing is shown here. */
+  onConfirm: () => void | Promise<void>;
 };
 
 /**
- * Delete drops the project from the rail and its saved chats. The folder on
- * disk is left alone; opening it again brings the project back empty.
+ * Delete drops the project from the rail, its saved chats and its scheduled
+ * tasks, on the machine they are on. The folder is left alone; opening it again
+ * brings the project back empty.
  */
 export function RemoveProjectDialog({ name, path, onCancel, onConfirm }: Props) {
   const [sessions, setSessions] = useState<number | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [error, setError] = useState("");
+  const far = parseRemotePath(path)?.environmentId;
+  const machine = far ? machineName(far) : "";
   const cancelRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -44,6 +52,17 @@ export function RemoveProjectDialog({ name, path, onCancel, onConfirm }: Props) 
     return () => window.removeEventListener("keydown", onKey, true);
   }, [onCancel]);
 
+  const confirm = async () => {
+    setDeleting(true);
+    setError("");
+    try {
+      await onConfirm();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    }
+    setDeleting(false);
+  };
+
   return createPortal(
     <div className="fixed inset-0" style={{ zIndex: LAYER.dialog }}>
       <div
@@ -62,9 +81,11 @@ export function RemoveProjectDialog({ name, path, onCancel, onConfirm }: Props) 
             Delete “{name}”?
           </h2>
           <p className="text-[12px] leading-snug text-content/55">
-            All conversations for this project will be deleted. It also
-            leaves the sidebar. The folder on disk stays put, and opening it
-            again brings the project back empty.
+            All conversations for this project will be deleted
+            {machine ? ` from ${machine}` : ""}, and its scheduled tasks with
+            them. It also leaves the sidebar. The folder on{" "}
+            {machine || "disk"} stays put, and opening it again brings the
+            project back empty.
           </p>
           {sessions != null && sessions > 0 ? (
             <p className="text-[12px] leading-snug text-content/45">
@@ -76,6 +97,11 @@ export function RemoveProjectDialog({ name, path, onCancel, onConfirm }: Props) 
           <p className="truncate text-[11px] leading-tight text-content/40">
             {prettyCwd(path)}
           </p>
+          {error ? (
+            <p role="alert" className="text-[12px] leading-snug text-red-300">
+              {error}
+            </p>
+          ) : null}
         </div>
 
         <div className="flex justify-end gap-2">
@@ -89,10 +115,11 @@ export function RemoveProjectDialog({ name, path, onCancel, onConfirm }: Props) 
           </button>
           <button
             type="button"
-            onClick={onConfirm}
-            className="rounded-md bg-red-500/20 px-3 py-1.5 text-[12px] font-medium text-red-300 hover:bg-red-500/30"
+            disabled={deleting}
+            onClick={() => void confirm()}
+            className="rounded-md bg-red-500/20 px-3 py-1.5 text-[12px] font-medium text-red-300 enabled:hover:bg-red-500/30 disabled:opacity-60"
           >
-            Delete
+            {deleting ? "Deleting…" : "Delete"}
           </button>
         </div>
       </div>

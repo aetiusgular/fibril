@@ -30,6 +30,12 @@ pub struct Place {
     width: f64,
     height: f64,
     viewport: f64,
+    /// How large the page is drawn. Below 1 it is laid out for a wider screen.
+    #[serde(default = "full")]
+    zoom: f64,
+}
+fn full() -> f64 {
+    1.0
 }
 
 struct Page {
@@ -560,6 +566,78 @@ fn gtk_cause(error: &gio::glib::Error) -> Option<&'static str> {
     Some(cause)
 }
 
+#[cfg(target_os = "linux")]
+fn view_key(view: &webkit2gtk::WebView) -> usize {
+    use gio::glib::translate::ToGlibPtr;
+    let pointer: *mut webkit2gtk::ffi::WebKitWebView = view.to_glib_none().0;
+    pointer as usize
+}
+
+#[cfg(target_os = "linux")]
+thread_local! {
+    /// The question each page stands still for, by web view. WebKit asks on
+    /// the main thread, and is answered there.
+    static ASKED: std::cell::RefCell<std::collections::HashMap<usize, webkit2gtk::ScriptDialog>> =
+        std::cell::RefCell::default();
+}
+
+/// Hands the answer to the page, if it waits for one.
+#[cfg(target_os = "linux")]
+fn answer(view: &webkit2gtk::WebView, yes: bool, text: &str) {
+    use webkit2gtk::ScriptDialogType as Kind;
+    let Some(dialog) = ASKED.with_borrow_mut(|asked| asked.remove(&view_key(view))) else {
+        return;
+    };
+    match dialog.dialog_type() {
+        Kind::Confirm => dialog.confirm_set_confirmed(yes),
+        // Without a text the page is told that nobody answered.
+        Kind::Prompt if yes => dialog.prompt_set_text(text),
+        _ => {}
+    }
+    dialog.close();
+}
+
+/// A page's questions go to its tab, where the person or an agent answers.
+#[cfg(target_os = "linux")]
+fn hear_questions(app: AppHandle, parent: String, id: String, view: &webkit2gtk::WebView) {
+    use webkit2gtk::{ScriptDialogType as Kind, WebViewExt};
+    view.connect_script_dialog(move |view, dialog| {
+        let kind = match dialog.dialog_type() {
+            Kind::Alert => "alert",
+            Kind::Confirm => "confirm",
+            Kind::Prompt => "prompt",
+            // Someone who leaves a page means it.
+            Kind::BeforeUnloadConfirm => {
+                dialog.confirm_set_confirmed(true);
+                return true;
+            }
+            _ => return false,
+        };
+        answer(view, false, "");
+        ASKED.with_borrow_mut(|all| all.insert(view_key(view), dialog.clone()));
+        let host = view
+            .uri()
+            .and_then(|url| url::Url::parse(&url).ok())
+            .and_then(|url| url.host_str().map(str::to_owned))
+            .unwrap_or_default();
+        let preset = match kind {
+            "prompt" => dialog.prompt_get_default_text().unwrap_or_default().into(),
+            _ => String::new(),
+        };
+        let event = PageEvent {
+            id: id.clone(),
+            kind: "dialog",
+            value: dialog.message().unwrap_or_default().into(),
+            ask: Some(Ask { kind, host, preset }),
+            ..Default::default()
+        };
+        if app.emit_to(parent.as_str(), EVENT, event).is_err() {
+            answer(view, false, "");
+        }
+        true
+    });
+}
+
 /// Hears of loads that fail, before WebKitGTK puts a page of its own there.
 #[cfg(target_os = "linux")]
 fn watch(
@@ -570,16 +648,12 @@ fn watch(
     missed: Arc<AtomicBool>,
 ) {
     use gio::glib::object::{Cast, ObjectExt};
-    use gio::glib::translate::ToGlibPtr;
     use webkit2gtk::{
         DownloadExt, LoadEvent, PolicyDecisionExt, PolicyDecisionType, ResponsePolicyDecision,
         ResponsePolicyDecisionExt, URIRequestExt, WebContextExt, WebViewExt,
     };
     unlock(view);
-    let key = |view: &webkit2gtk::WebView| {
-        let pointer: *mut webkit2gtk::ffi::WebKitWebView = view.to_glib_none().0;
-        pointer as usize
-    };
+    hear_questions(app.clone(), parent.clone(), id.clone(), view);
     if let Some(page) = app
         .state::<Pages>()
         .0
@@ -587,7 +661,7 @@ fn watch(
         .unwrap()
         .get_mut(&format!("{PAGE_PREFIX}{id}"))
     {
-        page.view = key(view);
+        page.view = view_key(view);
     }
     // Pages share a context, which reports the downloads of all of them. The
     // library would hand every one to the tab that opened first. The context
@@ -604,7 +678,7 @@ fn watch(
                 let Some(view) = download.web_view() else {
                     return;
                 };
-                if let Some((parent, id)) = tab_of(&app, key(&view)) {
+                if let Some((parent, id)) = tab_of(&app, view_key(&view)) {
                     let url = download.request().and_then(|request| request.uri());
                     say(
                         &app,
@@ -843,6 +917,8 @@ pub async fn browser_tab_open(
         .skip_taskbar(true)
         .focused(false)
         .visible(false)
+        // Until its tab is on screen. An agent can work in it before that.
+        .inner_size(1280.0, 800.0)
         .on_navigation(|url| {
             allowed(url) || url.as_str() == "about:blank" || url.scheme() == "blob"
         })
@@ -937,6 +1013,8 @@ fn shut(page: &WebviewWindow) -> tauri::Result<()> {
         apple::answer(view, false, "");
         apple::end(view);
     })?;
+    #[cfg(target_os = "linux")]
+    page.with_webview(|webview| answer(&webview.inner(), false, ""))?;
     page.destroy()
 }
 
@@ -973,20 +1051,29 @@ pub async fn browser_tab_place(
         };
         std::mem::replace(&mut entry.place, place)
     };
+    // An agent opens pages too, while the person works in another app: that one keeps the keyboard.
+    let ours = window.is_focused().unwrap_or(false) || page.is_focused().unwrap_or(false);
     match place {
         Some(place) => {
+            if before.map_or(1.0, |before| before.zoom) != place.zoom {
+                page.set_zoom(place.zoom).map_err(|e| e.to_string())?;
+            }
             lay(&window.as_ref().window(), &page, place);
             if before.is_none() {
                 page.show().map_err(|e| e.to_string())?;
                 // Some window managers place a window only once it is shown.
                 lay(&window.as_ref().window(), &page, place);
                 // Showing it may take the keyboard away from the app.
-                let _ = window.set_focus();
+                if ours {
+                    let _ = window.set_focus();
+                }
             }
         }
         None if before.is_some() => {
             page.hide().map_err(|e| e.to_string())?;
-            let _ = window.set_focus();
+            if ours {
+                let _ = window.set_focus();
+            }
         }
         None => {}
     }
@@ -1013,7 +1100,7 @@ pub async fn browser_tab_go(app: AppHandle, id: String, action: String) -> Resul
     .map_err(|e| e.to_string())
 }
 
-/// Answers what a page asked. Elsewhere the web view shows such questions itself.
+/// Answers what a page asked. On Windows the web view shows such questions itself.
 #[tauri::command]
 pub async fn browser_tab_answer(
     app: AppHandle,
@@ -1026,7 +1113,12 @@ pub async fn browser_tab_answer(
     if let Some(page) = app.get_webview_window(&name) {
         with_page(&page, move |view| apple::answer(view, yes, &text)).map_err(|e| e.to_string())?;
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "linux")]
+    if let Some(page) = app.get_webview_window(&name) {
+        page.with_webview(move |webview| answer(&webview.inner(), yes, &text))
+            .map_err(|e| e.to_string())?;
+    }
+    #[cfg(target_os = "windows")]
     let _ = (app, name, yes, text);
     Ok(())
 }
@@ -1065,6 +1157,120 @@ pub async fn browser_tab_picture(
 }
 
 type Sent = tokio::sync::oneshot::Sender<Result<Vec<u8>, String>>;
+type Told = tokio::sync::oneshot::Sender<Result<String, String>>;
+
+/// Runs a script of the app's in a page and gives back the text it ends with.
+/// It runs apart from the page's own scripts, which cannot see or change what
+/// it keeps; both see the same document. Windows has no such place.
+#[tauri::command]
+pub async fn browser_tab_ask(app: AppHandle, id: String, script: String) -> Result<String, String> {
+    let page = app
+        .get_webview_window(&label(&id)?)
+        .ok_or("The page is not open.")?;
+    let (send, receive) = tokio::sync::oneshot::channel();
+    #[cfg(target_os = "windows")]
+    {
+        let send = Mutex::new(Some(send));
+        page.eval_with_callback(script, move |text| {
+            let Some(send) = send.lock().unwrap().take() else {
+                return;
+            };
+            // WebView2 answers in JSON: a text comes in quotes.
+            let _ = send
+                .send(serde_json::from_str(&text).map_err(|_| "The page gave no answer.".into()));
+        })
+        .map_err(|e| e.to_string())?;
+    }
+    #[cfg(not(target_os = "windows"))]
+    page.with_webview(move |webview| ask(webview, &script, send))
+        .map_err(|e| e.to_string())?;
+    tokio::time::timeout(std::time::Duration::from_secs(10), receive)
+        .await
+        .map_err(|_| "The page did not answer.".to_string())?
+        .map_err(|_| "The page went away.".to_string())?
+}
+
+/// The name of the place in a page where the app's scripts run.
+#[cfg(not(target_os = "windows"))]
+const WORLD: &str = "fibril";
+
+#[cfg(target_os = "linux")]
+fn ask(webview: tauri::webview::PlatformWebview, script: &str, send: Told) {
+    use javascriptcore::ValueExt;
+    use webkit2gtk::{UserContentInjectedFrames, UserScript, UserScriptInjectionTime, WebViewExt};
+    thread_local! {
+        /// WebKit drops the world, and what the last script left in it, when
+        /// nobody holds it. This script is given to no page; it holds the world.
+        static APART: std::cell::OnceCell<UserScript> = const { std::cell::OnceCell::new() };
+    }
+    APART.with(|held| {
+        held.get_or_init(|| {
+            UserScript::for_world(
+                "",
+                UserContentInjectedFrames::TopFrame,
+                UserScriptInjectionTime::Start,
+                WORLD,
+                &[],
+                &[],
+            )
+        });
+    });
+    webview.inner().evaluate_javascript(
+        script,
+        Some(WORLD),
+        None,
+        None::<&gio::Cancellable>,
+        move |value| {
+            let _ = send.send(match value {
+                Ok(value) if value.is_string() => Ok(value.to_str().to_string()),
+                Ok(_) => Err("The page gave no answer.".into()),
+                Err(error) => Err(error.to_string()),
+            });
+        },
+    );
+}
+
+#[cfg(target_os = "macos")]
+fn ask(webview: tauri::webview::PlatformWebview, script: &str, send: Told) {
+    use objc2::runtime::AnyObject;
+    use objc2::MainThreadMarker;
+    use objc2_foundation::{NSError, NSString};
+    use objc2_web_kit::{WKContentWorld, WKWebView};
+    thread_local! {
+        /// WebKit makes a new one of the same name when nobody holds the last.
+        static APART: std::cell::OnceCell<objc2::rc::Retained<WKContentWorld>> =
+            const { std::cell::OnceCell::new() };
+    }
+    let Some(main) = MainThreadMarker::new() else {
+        return;
+    };
+    let send = std::cell::Cell::new(Some(send));
+    let done = block2::RcBlock::new(move |value: *mut AnyObject, error: *mut NSError| {
+        let Some(send) = send.take() else { return };
+        // SAFETY: WebKit keeps both alive for this call, or gives null.
+        let (value, error) = unsafe { (value.as_ref(), error.as_ref()) };
+        let text = value.and_then(|value| value.downcast_ref::<NSString>());
+        let _ = send.send(match (text, error) {
+            (Some(text), _) => Ok(text.to_string()),
+            (None, Some(error)) => Err(error.localizedDescription().to_string()),
+            (None, None) => Err("The page gave no answer.".into()),
+        });
+    });
+    APART.with(|apart| {
+        // SAFETY: Tauri runs this on the main thread, and `inner` is the page's WKWebView.
+        unsafe {
+            let world = apart
+                .get_or_init(|| WKContentWorld::worldWithName(&NSString::from_str(WORLD), main));
+            let view: &WKWebView = &*webview.inner().cast();
+            view.evaluateJavaScript_inFrame_inContentWorld_completionHandler(
+                &NSString::from_str(script),
+                None,
+                world,
+                Some(&done),
+            );
+        }
+    });
+}
 
 #[cfg(target_os = "linux")]
 fn picture(webview: tauri::webview::PlatformWebview, send: Sent) {
@@ -1296,6 +1502,7 @@ mod tests {
             width: 500.25,
             height: 300.0,
             viewport: 1000.0,
+            zoom: 1.0,
         };
         let (at, size) = frame(
             place,

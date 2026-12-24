@@ -1,3 +1,4 @@
+import { browserStep } from "../../core/browserStep";
 import { promptBlocks, type PromptContentBlock } from "../../../../features/sessions/model/attachments";
 import type { AgentModel, ModelSetting, ModelSettingChoice } from "../../../../features/sessions/model/models";
 import type { Attachment, RuntimeMode, ToolPreview } from "../../../../features/sessions/model/session";
@@ -51,12 +52,16 @@ const EFFORT_LABELS: Record<string, string> = {
 
 export type GrokPermissionRequest = {
   title: string;
+  /** The tool as the agent names it. */
+  label?: string;
   kind?: string;
   callId?: string;
   /** What will run, whole, where the agent says. */
   command?: string;
   preview?: ToolPreview;
   optionIds: string[];
+  /** What each option does, where the agent says so. */
+  optionKinds: Record<string, string>;
 };
 
 export type GrokAskQuestion = UserQuestion;
@@ -182,10 +187,27 @@ export function grokAuthError(error: unknown): Error {
   return new Error(`Grok Build did not start. ${detail}`);
 }
 
+/**
+ * An agent names its options as it likes ("once", "proceed", "7"); what one
+ * does stands in its kind.
+ */
+const byKind = (
+  optionIds: string[],
+  optionKinds: Record<string, string>,
+  kinds: readonly string[],
+): string | null => {
+  for (const kind of kinds) {
+    const id = optionIds.find((one) => optionKinds[one] === kind);
+    if (id) return id;
+  }
+  return null;
+};
+
 export function pickAutoOption(
   runtimeMode: RuntimeMode,
   kind: string | undefined,
   optionIds: string[],
+  optionKinds: Record<string, string> = {},
 ): string | null {
   if (optionIds.length === 0) return null;
   const tool = (kind ?? "").toLowerCase();
@@ -197,29 +219,37 @@ export function pickAutoOption(
     return null;
   }
   if (runtimeMode === "full-access") {
-    return pickOption(optionIds, [
-      "allow-always",
-      "allow_always",
+    return (
+      byKind(optionIds, optionKinds, ["allow_always", "allow_once"]) ??
+      pickOption(optionIds, [
+        "allow-always",
+        "allow_always",
+        "allow-once",
+        "allow_once",
+        "allow",
+      ])
+    );
+  }
+  return (
+    byKind(optionIds, optionKinds, ["allow_once", "allow_always"]) ??
+    pickOption(optionIds, [
       "allow-once",
       "allow_once",
+      "allow-always",
+      "allow_always",
       "allow",
-    ]);
-  }
-  return pickOption(optionIds, [
-    "allow-once",
-    "allow_once",
-    "allow-always",
-    "allow_always",
-    "allow",
-  ]);
+    ])
+  );
 }
 
 export function permissionOptionId(
   decision: ApprovalDecision,
   optionIds: string[],
+  optionKinds: Record<string, string> = {},
 ): string {
   if (decision === "allow") {
     return (
+      byKind(optionIds, optionKinds, ["allow_once", "allow_always"]) ??
       pickOption(optionIds, [
         "allow-once",
         "allow_once",
@@ -230,6 +260,7 @@ export function permissionOptionId(
     );
   }
   return (
+    byKind(optionIds, optionKinds, ["reject_once", "reject_always"]) ??
     pickOption(optionIds, [
       "reject-once",
       "reject_once",
@@ -254,13 +285,19 @@ export function permissionRequestFromAcp(
     rec ??
     {};
   const grok = grokToolFields(tool, tool);
-  const kind =
-    grok.kind ??
-    stringField(tool, "kind") ??
-    stringField(subject ?? {}, "kind");
+  const step = browserStep(
+    toolLabel(tool) ?? "",
+    tool.rawInput ?? tool.raw_input,
+  );
+  const kind = step
+    ? "browser"
+    : (grok.kind ??
+      stringField(tool, "kind") ??
+      stringField(subject ?? {}, "kind"));
   const preview = extractToolPreview(tool, tool);
   const command = grok.command ?? extractShellCommand(tool);
   const title =
+    step ||
     composeToolTitle({
       kind,
       title: grok.title ?? toolLabel(tool),
@@ -274,12 +311,19 @@ export function permissionRequestFromAcp(
     toolLabel(tool) ||
     "Permission";
   const options = Array.isArray(rec?.options) ? rec.options : [];
-  const optionIds = options
-    .map((item) => asRecord(item)?.optionId ?? asRecord(item)?.option_id)
-    .filter((value): value is string => typeof value === "string");
+  const optionIds: string[] = [];
+  const optionKinds: Record<string, string> = {};
+  for (const item of options) {
+    const option = asRecord(item);
+    const id = option?.optionId ?? option?.option_id;
+    if (typeof id !== "string") continue;
+    optionIds.push(id);
+    if (typeof option?.kind === "string") optionKinds[id] = option.kind;
+  }
 
   return {
     title,
+    label: toolLabel(tool),
     kind,
     callId:
       grok.callId ??
@@ -289,6 +333,7 @@ export function permissionRequestFromAcp(
     command: command ?? commandToApprove(kind === "execute" ? toolLabel(tool) : undefined),
     preview: mergePreview(preview, grok.path, grok.query, kind),
     optionIds,
+    optionKinds,
   };
 }
 
@@ -364,8 +409,13 @@ export function eventsFromAcpUpdate(params: unknown): HarnessEvent[] {
           "",
       );
     if (!callId) return [];
-    const toolKind =
-      grok.kind ?? stringField(update, "kind") ?? stringField(tool, "kind");
+    const step = browserStep(
+      toolLabel(update) ?? toolLabel(tool) ?? "",
+      update.rawInput ?? tool.rawInput ?? update.raw_input ?? tool.raw_input,
+    );
+    const toolKind = step
+      ? "browser"
+      : (grok.kind ?? stringField(update, "kind") ?? stringField(tool, "kind"));
     const status = stringField(update, "status") ?? stringField(tool, "status");
     const preview = mergePreview(
       extractToolPreview(update, tool),
@@ -374,6 +424,7 @@ export function eventsFromAcpUpdate(params: unknown): HarnessEvent[] {
       toolKind,
     );
     const title =
+      step ||
       composeToolTitle({
         kind: toolKind,
         title: grok.title ?? toolLabel(update) ?? toolLabel(tool),

@@ -2,11 +2,12 @@ import { createRoot } from "react-dom/client";
 import { PaneStrip, type StripTab } from "../../src/features/chat-shell/ui/PaneStrip";
 import "../../src/styles/index.css";
 
-// `?tabs=aab&active=2&dirty=0`: two tabs of project a, then one of project b. The first has unsaved text.
+// `?tabs=aab&active=2&dirty=0&agent=1:working`: two tabs of project a, then one of project b. The first has unsaved text, an agent uses the second.
 const query = new URLSearchParams(location.search);
 const tabs: StripTab[] = [...(query.get("tabs") ?? "aab")].map((project, index) => ({
   id: `t${index}`, title: `A chat with quite a long name, number ${index}`, state: "seen", projectKey: project, projectPath: `/${project}`, closable: true,
   dirty: query.get("dirty") === String(index),
+  ...(query.get("agent")?.startsWith(`${index}:`) ? { icon: "globe" as const, agent: query.get("agent")!.slice(2) as "working" | "yours" } : {}),
 }));
 createRoot(document.getElementById("root")!).render(
   <div style={{ width: Number(query.get("width") ?? 300) }}>

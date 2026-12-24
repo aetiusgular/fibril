@@ -338,20 +338,24 @@ export const stopMachineChat = (id: string) =>
 export const changeMachineChat = (id: string, change: { title?: string; pinned?: boolean; archived?: boolean }) =>
   onMachine(id, ({ projectId }, machine) => remoteRequest(machine.id, "sessions.update", { projectId, sessionId: id, ...change }));
 
-/** Stops what runs in it, then deletes it from the machine. */
-export const deleteMachineChat = (id: string) =>
-  onMachine(id, async ({ projectId, runId, state }, machine) => {
-    if (runId && (state === "working" || state === "needs"))
-      await remoteRequest(machine.id, "commands.dispatch", { type: "cancel", commandId: crypto.randomUUID(), sessionId: id, runId }).catch(() => undefined);
-    for (let tries = 0; ; tries++) {
-      try {
-        await remoteRequest(machine.id, "sessions.delete", { projectId, sessionId: id });
-        forgetKeptChat(machine.environmentId, id);
-        return;
-      } catch (reason) {
-        // An agent takes a moment to stop.
-        if (tries >= 20 || !/Stop this session/.test(String(reason))) throw reason;
-        await new Promise((done) => setTimeout(done, 250));
-      }
+/** Stops what runs in a chat, then deletes it from its machine. */
+export async function deleteChatOn(
+  { id: machine, environmentId }: RemoteMachine,
+  { id, projectId, runId, busy }: { id: string; projectId: string; runId?: string; busy: boolean },
+): Promise<void> {
+  if (runId && busy)
+    await remoteRequest(machine, "commands.dispatch", { type: "cancel", commandId: crypto.randomUUID(), sessionId: id, runId }).catch(() => undefined);
+  for (let tries = 0; ; tries++) {
+    try {
+      await remoteRequest(machine, "sessions.delete", { projectId, sessionId: id });
+      forgetKeptChat(environmentId, id);
+      return;
+    } catch (reason) {
+      // An agent takes a moment to stop.
+      if (tries >= 20 || !/Stop this session/.test(String(reason))) throw reason;
+      await new Promise((done) => setTimeout(done, 250));
     }
-  });
+  }
+}
+export const deleteMachineChat = (id: string) =>
+  onMachine(id, ({ projectId, runId, state }, machine) => deleteChatOn(machine, { id, projectId, runId, busy: state === "working" || state === "needs" }));

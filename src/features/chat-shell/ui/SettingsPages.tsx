@@ -145,7 +145,7 @@ const CAPABILITY_ROWS: [Capability, string, string][] = [
   ["artifacts", "Artifacts", "Pages, notes and sheets open beside the chat and are kept as local files."],
   ["visuals", "Visuals in replies", "Charts and diagrams drawn inside the chat. Off shows their source."],
   ["webSearch", "Web search", "Search connections set up here, such as Exa. The query leaves this machine, also from local models."],
-  ["browser", "Browser", "Browser connections set up here can open pages, click and take screenshots."],
+  ["browser", "Browser", "Agents can open pages in a tab here, click and take pictures. You are asked once for each site."],
   ["computerUse", "Computer use", "Agents can see and control the apps you allow, one chat at a time."],
   ["memory", "Project memory", "A chat can save something for later chats in the same project."],
   ["pastChats", "Search past chats", "Agents can read other chats in the same project."],

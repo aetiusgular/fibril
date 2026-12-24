@@ -137,6 +137,22 @@ describe("grok protocol", () => {
     );
   });
 
+  it("goes by what an option does when the agent names it its own way", () => {
+    const { optionIds, optionKinds } = permissionRequestFromAcp({
+      toolCall: { toolCallId: "c", title: "git status", kind: "execute" },
+      options: [
+        { optionId: "always", name: "Always allow", kind: "allow_always" },
+        { optionId: "once", name: "Allow once", kind: "allow_once" },
+        { optionId: "reject", name: "Reject", kind: "reject_once" },
+      ],
+    });
+    expect(permissionOptionId("allow", optionIds, optionKinds)).toBe("once");
+    expect(permissionOptionId("deny", optionIds, optionKinds)).toBe("reject");
+    expect(pickAutoOption("full-access", "execute", optionIds, optionKinds)).toBe("always");
+    expect(pickAutoOption("auto-accept-edits", "edit", optionIds, optionKinds)).toBe("once");
+    expect(pickAutoOption("supervised", "edit", optionIds, optionKinds)).toBeNull();
+  });
+
   it("reads grok tool metadata from permission payloads", () => {
     const request = permissionRequestFromAcp({
       toolCall: {

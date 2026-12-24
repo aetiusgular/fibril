@@ -62,7 +62,7 @@ export function SiteControls({
   };
   return (
     <div data-browser-site className="mt-1.5 text-[11px]">
-      <div className="break-all text-content/60">
+      <div data-site-line className="break-all text-content/60">
         {site.server} wants to open{" "}
         <span className="font-mono text-content/80">{site.host}</span>
       </div>
@@ -92,6 +92,13 @@ export function SiteControls({
             Always for this project
           </button>
         ) : null}
+        <button
+          type="button"
+          className={BUTTON}
+          onClick={() => onApproval(requestId, "deny")}
+        >
+          Deny
+        </button>
         {ruleable && site.chatKey ? (
           <button
             type="button"
@@ -100,15 +107,7 @@ export function SiteControls({
           >
             Never
           </button>
-        ) : (
-          <button
-            type="button"
-            className={BUTTON}
-            onClick={() => onApproval(requestId, "deny")}
-          >
-            Deny
-          </button>
-        )}
+        ) : null}
       </div>
     </div>
   );

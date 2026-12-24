@@ -2061,7 +2061,8 @@ describe("collapsed rail Inbox actions", () => {
       const confirm = Array.from(
         dialog.querySelectorAll<HTMLButtonElement>("button"),
       ).find((button) => button.textContent === "Delete")!;
-      act(() => confirm.click());
+      // The dialog stays until the deletion is through.
+      await act(async () => confirm.click());
       expect(props.onRemoveProject).toHaveBeenCalledWith("/workspace/other", {
         purgeData: true,
       });

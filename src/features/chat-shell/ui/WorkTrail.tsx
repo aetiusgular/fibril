@@ -379,7 +379,7 @@ function AskCard({ block, cwd, harness, onApproval, renderQuestion }: Shared & {
           </div>
         )}
       </div>
-      {own ? <div className="px-3.5 pb-3">{renderQuestion(block)}</div> : null}
+      {own ? <div className="px-3.5 pb-3 [&_[data-site-line]]:hidden">{renderQuestion(block)}</div> : null}
       {preview?.kind === "write" && preview.lines?.length ? <div className="cs-well border-t border-cs-wait/25"><DiffLines preview={preview} cwd={cwd} /></div> : null}
     </section>
   );

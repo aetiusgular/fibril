@@ -4,7 +4,8 @@ import { expect, test, type Page } from "@playwright/test";
 // which returned images (one, one JPEG, and six), eight images in all.
 const FIXTURE = "/tests/browser/tool-images.html";
 
-const SHOT = "mcp__playwright__browser_take_screenshot";
+// What the chat calls the tool `mcp__playwright__browser_take_screenshot`.
+const SHOT = "Took a picture";
 
 /** Opens the turn's work down to its tool rows. */
 async function showCalls(page: Page) {

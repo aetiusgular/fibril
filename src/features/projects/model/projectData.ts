@@ -6,6 +6,7 @@ import {
   rebaseProjectChatBackgroundSetting,
 } from "./projectChatBackground";
 import { normalizeProjectPath } from "./recents";
+import { deleteAutomation, listAutomations } from "../../automations/model/automations";
 import { deleteSession, listSessionsByProject } from "../../sessions/data/sessionStore";
 import {
   clearTabGroupSettings,
@@ -28,10 +29,15 @@ export async function projectSessionCount(path: string): Promise<number> {
   return sessions.length;
 }
 
-/** Everything we persist for a project: saved chats plus its rail appearance. */
+/** Everything we persist for a project: scheduled tasks and saved chats, plus its rail appearance. */
 export async function removeProjectData(path: string): Promise<void> {
   const normalized = normalizeProjectPath(path);
   const key = projectKey(normalized);
+  // Left behind, a task would go on starting chats in a project that is gone.
+  for (const task of await listAutomations().catch(() => [])) {
+    if (projectKey(normalizeProjectPath(task.cwd)) !== key) continue;
+    await deleteAutomation(task.id).catch(() => undefined);
+  }
   const sessions = await listSessionsByProject(normalized).catch(() => []);
   for (const session of sessions) {
     await deleteSession(session.id).catch(() => undefined);

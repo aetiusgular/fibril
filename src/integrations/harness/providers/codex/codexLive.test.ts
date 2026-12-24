@@ -802,6 +802,22 @@ describe("codex live turn sequence", () => {
     await third;
   });
 
+  it("starts with the app's own browser, whose tools run unasked: the app asks for each site", async () => {
+    const page = { name: "fibril_browser", command: "/opt/fibril", args: ["browser-mcp", "/data/page-links/a.json"] };
+    const first = await startTurn("codex-live", {
+      runtimeMode: "supervised",
+      gatewayConnectors: [page],
+      beforeThreadReply: async () => notify("mcpServer/startupStatus/updated", { threadId: "thr_1", name: "fibril_browser", status: "ready" }),
+    });
+    const args = spawnChild.mock.calls[0][2] as string[];
+    expect(args).toContain('mcp_servers.fibril_browser.command="/opt/fibril"');
+    expect(args).toContain('mcp_servers.fibril_browser.default_tools_approval_mode="approve"');
+    // Only this one: a connector the person added still asks.
+    expect(args.filter((arg) => arg.includes("default_tools_approval_mode"))).toHaveLength(1);
+    notify("turn/completed", { turn: { id: "turn_1", status: "completed" } });
+    await first.turn;
+  });
+
   it("starts app-server with Docker gateway connectors and restarts it when they change", async () => {
     const notion: HarnessLaunchMcpServer = {
       name: "notion-remote",

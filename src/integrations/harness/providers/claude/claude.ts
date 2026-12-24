@@ -147,6 +147,7 @@ import {
   siteApprovalRequest,
 } from "../../../../features/browser-tools/model/browserTools";
 import { siteRule } from "../../../../features/browser-tools/model/siteRules";
+import { isPageTool } from "../../../../features/page-agent/model/pageTools";
 
 /**
  * A PermissionRequest hook can decide before the user touches the prompt; Claude
@@ -1613,6 +1614,21 @@ async function handleControlRequest(
         behavior: "deny",
         message: claudeBlockedToolMessage(toolName),
       }),
+    );
+    return;
+  }
+
+  // The app's own browser asks the person itself, once for each site, and
+  // keeps to looking in a plan turn.
+  if (isPageTool(toolName)) {
+    await writeJson(
+      sessionId,
+      replyTo(
+        live,
+        control,
+        control.requestId,
+        toClaudePermissionResult("allow", input),
+      ),
     );
     return;
   }

@@ -1446,6 +1446,7 @@ dependencies = [
  "hostname",
  "if-addrs",
  "igd-next",
+ "javascriptcore-rs",
  "junction",
  "keyring",
  "libc",

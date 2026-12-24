@@ -13,6 +13,12 @@ fn main() {
     if std::env::args().nth(1).as_deref() == Some("computer-use-mcp") {
         std::process::exit(fibril_lib::computer_use::bridge_cli::run());
     }
+    // The browser tab as tools for the chat's agent: another such server.
+    if std::env::args().nth(1).as_deref() == Some("browser-mcp") {
+        std::process::exit(fibril_lib::page_mcp::run(
+            std::env::args().skip(2).collect(),
+        ));
+    }
     if std::env::args().nth(1).as_deref() == Some("app") {
         std::process::exit(fibril_lib::control_cli::run_app(
             std::env::args().skip(2).collect(),

@@ -1,0 +1,151 @@
+[
+  {
+    "name": "browser_navigate",
+    "title": "Open a page",
+    "description": "Open an address in the browser tab beside this chat, and get the page as text. The person sees the same page. A server on this computer opens at once; another site opens once the person has said yes to it.",
+    "inputSchema": {
+      "type": "object",
+      "properties": { "url": { "type": "string", "description": "The address to open, such as http://localhost:5173 or example.com/docs" } },
+      "required": ["url"]
+    },
+    "annotations": { "readOnlyHint": true, "openWorldHint": true }
+  },
+  {
+    "name": "browser_snapshot",
+    "title": "Read the page",
+    "description": "Get the page as text: its headings, words, links, buttons and fields. Each control has a ref such as e12, which the other tools take as target. Better than a picture for finding what to click. A long page comes in parts.",
+    "inputSchema": {
+      "type": "object",
+      "properties": { "offset": { "type": "integer", "minimum": 0, "description": "Where to go on in a long page. The part before says which number" } }
+    },
+    "annotations": { "readOnlyHint": true }
+  },
+  {
+    "name": "browser_click",
+    "title": "Click",
+    "description": "Click something on the page, and get what changed.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "target": { "type": "string", "description": "The ref of the element, from the page as text, such as e12" },
+        "element": { "type": "string", "description": "What it is, in a few words, for the person who watches" },
+        "doubleClick": { "type": "boolean", "description": "Click twice" },
+        "button": { "type": "string", "enum": ["left", "right"], "description": "Left if left out" }
+      },
+      "required": ["target"]
+    }
+  },
+  {
+    "name": "browser_type",
+    "title": "Type",
+    "description": "Put text in a field in place of what is there, and get what changed.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "target": { "type": "string", "description": "The ref of the field, such as e12" },
+        "text": { "type": "string", "description": "The text" },
+        "element": { "type": "string", "description": "What the field is, in a few words, for the person who watches" },
+        "submit": { "type": "boolean", "description": "Press Enter afterwards" }
+      },
+      "required": ["target", "text"]
+    }
+  },
+  {
+    "name": "browser_select_option",
+    "title": "Choose an option",
+    "description": "Choose from a dropdown list, by the option's words or its value.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "target": { "type": "string", "description": "The ref of the list, such as e12" },
+        "values": { "type": "array", "items": { "type": "string" }, "description": "One option, or several where the list takes several" },
+        "element": { "type": "string", "description": "What the list is, in a few words, for the person who watches" }
+      },
+      "required": ["target", "values"]
+    }
+  },
+  {
+    "name": "browser_press_key",
+    "title": "Press a key",
+    "description": "Press a key where the cursor is, such as Enter, Escape, Tab, ArrowDown or a. PageDown, PageUp, Home and End scroll the page.",
+    "inputSchema": {
+      "type": "object",
+      "properties": { "key": { "type": "string", "description": "The key's name, with Control+, Shift+, Alt+ or Meta+ before it if held" } },
+      "required": ["key"]
+    }
+  },
+  {
+    "name": "browser_hover",
+    "title": "Point at something",
+    "description": "Move the pointer over something without clicking, for what a page shows then.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "target": { "type": "string", "description": "The ref of the element, such as e12" },
+        "element": { "type": "string", "description": "What it is, in a few words, for the person who watches" }
+      },
+      "required": ["target"]
+    },
+    "annotations": { "readOnlyHint": true }
+  },
+  {
+    "name": "browser_take_screenshot",
+    "title": "Take a picture",
+    "description": "Take a picture of what the tab shows, to judge how the page looks. To find or click something, use browser_snapshot.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "target": { "type": "string", "description": "The ref of one element to show, such as e12" },
+        "element": { "type": "string", "description": "What it is, in a few words, for the person who watches" }
+      }
+    },
+    "annotations": { "readOnlyHint": true }
+  },
+  {
+    "name": "browser_wait_for",
+    "title": "Wait",
+    "description": "Wait until some words are on the page, or gone from it, or for a time.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "text": { "type": "string", "description": "Words to wait for" },
+        "textGone": { "type": "string", "description": "Words that have to go" },
+        "time": { "type": "number", "minimum": 0, "maximum": 30, "description": "Seconds to wait, at most 30. With words, the longest to wait for them" }
+      }
+    },
+    "annotations": { "readOnlyHint": true }
+  },
+  {
+    "name": "browser_navigate_back",
+    "title": "Go back",
+    "description": "Go back to the page before.",
+    "inputSchema": { "type": "object", "properties": {} },
+    "annotations": { "readOnlyHint": true }
+  },
+  {
+    "name": "browser_resize",
+    "title": "Change the page's size",
+    "description": "Show the page as wide and high as another screen, such as 390 by 844 for a phone. Leave both out to fill the tab again.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "width": { "type": "integer", "minimum": 200, "maximum": 3840, "description": "Width in pixels" },
+        "height": { "type": "integer", "minimum": 200, "maximum": 2160, "description": "Height in pixels" }
+      }
+    },
+    "annotations": { "readOnlyHint": true }
+  },
+  {
+    "name": "browser_handle_dialog",
+    "title": "Answer the page's question",
+    "description": "Answer a question the page asks in a box of its own. The page stands still until then.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "accept": { "type": "boolean", "description": "Yes or no" },
+        "promptText": { "type": "string", "description": "What to fill in, where it asks for words" }
+      },
+      "required": ["accept"]
+    }
+  }
+]

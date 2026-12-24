@@ -30,3 +30,17 @@ test("a tab with unsaved text says so also when another tab is on top", async ({
   const [name, dot] = [(await page.getByText("number 0").boundingBox())!, (await close.boundingBox())!];
   expect(name.x + name.width).toBeLessThanOrEqual(dot.x + 1);
 });
+
+for (const [phase, words, color] of [["working", "an agent is using this page", "--color-cs-local"], ["yours", "an agent waits for this page", "--color-cs-wait"]] as const)
+  test(`a page's tab says from afar that ${words}`, async ({ page }) => {
+    await page.goto(`/tests/browser/pane-strip.html?tabs=aaa&active=0&agent=1:${phase}&width=700`);
+    const mark = page.getByRole("img", { name: words });
+    await expect(mark).toHaveCount(1);
+    const wanted = await page.evaluate((name) => {
+      const probe = document.body.appendChild(document.createElement("i"));
+      probe.style.color = `var(${name})`;
+      return getComputedStyle(probe).color;
+    }, color);
+    await expect(mark).toHaveCSS("color", wanted);
+    await expect(page.getByRole("tab").nth(1)).toHaveAttribute("title", new RegExp(words));
+  });

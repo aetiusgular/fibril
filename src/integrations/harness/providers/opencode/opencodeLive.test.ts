@@ -88,6 +88,10 @@ const harnessHttp = vi.fn(
   },
 );
 
+const keptImages = vi.fn(async (_input: { callId: string; images: unknown[] }) => undefined);
+vi.mock("../../../../features/tool-images/data/toolImageStore", () => ({
+  keepToolResultImages: (input: { callId: string; images: unknown[] }) => keptImages(input),
+}));
 vi.mock("../../core/child", () => ({
   closeHarnessSse,
   execChild: async (_command: string, args: string[]) =>
@@ -133,7 +137,7 @@ const {
   setOpenCodeToolAccess,
   stopOpenCodeSession,
 } = await import("./opencode");
-import type { HarnessEvent, HarnessToolAccess } from "../../core/types";
+import type { HarnessEvent, HarnessLaunchMcpServer, HarnessToolAccess } from "../../core/types";
 
 const waitFor = async (predicate: () => boolean, label: string) => {
   for (let index = 0; index < 200; index += 1) {
@@ -145,7 +149,7 @@ const waitFor = async (predicate: () => boolean, label: string) => {
 
 function turn(
   events: HarnessEvent[],
-  options: { runtimeMode?: RuntimeMode; toolAccess?: HarnessToolAccess; onAccepted?: () => void; recap?: () => string } = {},
+  options: { runtimeMode?: RuntimeMode; toolAccess?: HarnessToolAccess; onAccepted?: () => void; recap?: () => string; gatewayConnectors?: HarnessLaunchMcpServer[]; intent?: "plan" } = {},
 ) {
   return sendOpenCodeTurn({
     sessionId: "opencode-live",
@@ -153,6 +157,8 @@ function turn(
     model: "opencode:openrouter/anthropic/claude-sonnet-4.6",
     runtimeMode: options.runtimeMode ?? "supervised",
     toolAccess: options.toolAccess,
+    gatewayConnectors: options.gatewayConnectors,
+    intent: options.intent,
     text: "delegate the investigation",
     attachments: [],
     onAccepted: options.onAccepted,
@@ -218,6 +224,7 @@ beforeEach(() => {
   killChild.mockClear();
   closeHarnessSse.mockClear();
   harnessHttp.mockClear();
+  keptImages.mockClear();
   __openCodeTestReset();
 });
 
@@ -1775,5 +1782,101 @@ describe("OpenCode and the rules of a chat", () => {
     await waitFor(() => harnessHttp.mock.calls.filter(([input]) => input.url.includes("/prompt_async")).length === 2, "second prompt");
     idle();
     await second;
+  });
+});
+
+describe("OpenCode and the app's own browser", () => {
+  const pages: HarnessLaunchMcpServer = { name: "fibril_browser", command: "/opt/fibril", args: ["browser-mcp", "/data/page-links/a.json"] };
+  const calls = (method: string, path: string) =>
+    harnessHttp.mock.calls.map(([input]) => input).filter((input) => input.method === method && new URL(input.url).pathname === path);
+  const first = (path: string) => harnessHttp.mock.calls.findIndex(([input]) => input.method === "POST" && new URL(input.url).pathname === path);
+
+  it("is given it before the chat's session begins, in the chat's folder, and may use it unasked", async () => {
+    const { done } = await startTurn([], { gatewayConnectors: [pages] });
+    const [added] = calls("POST", "/mcp");
+    expect(new URL(added.url).searchParams.get("directory")).toBe("/repo");
+    expect(JSON.parse(added.body!)).toEqual({ name: "fibril_browser", config: { type: "local", command: ["/opt/fibril", "browser-mcp", "/data/page-links/a.json"], enabled: true } });
+    expect(first("/mcp")).toBeLessThan(first("/session"));
+    const rules = JSON.parse(calls("POST", "/session")[0].body!).permission as { permission: string; pattern: string; action: string }[];
+    expect(rules).toContainEqual({ permission: "fibril_browser_*", pattern: "*", action: "allow" });
+    // The last rule that fits is the one that counts.
+    expect(rules.findIndex((rule) => rule.permission === "fibril_browser_*")).toBeGreaterThan(rules.findIndex((rule) => rule.permission === "*"));
+    idle();
+    await done;
+  });
+
+  it("answers yes for a subagent, which has rules of its own, and to nothing that only looks like it", async () => {
+    const events: HarnessEvent[] = [];
+    const { done } = await startTurn(events, { gatewayConnectors: [pages] });
+    sessionCreated("child", "session_1");
+    const ask = (id: string, permission: string) => onSseEvent?.({ type: "permission.asked", properties: { id, sessionID: "child", permission, patterns: ["*"], metadata: {} } });
+    ask("p1", "fibril_browser_browser_click");
+    await waitFor(() => calls("POST", "/permission/p1/reply").length === 1, "reply");
+    expect(JSON.parse(calls("POST", "/permission/p1/reply")[0].body!)).toEqual({ reply: "once" });
+    expect(events.some((event) => event.type === "approval.requested")).toBe(false);
+    ask("p2", "fibril_browser_other");
+    await waitFor(() => events.some((event) => event.type === "approval.requested"), "a question");
+    expect(calls("POST", "/permission/p2/reply")).toHaveLength(0);
+    await cancelOpenCodeTurn("opencode-live");
+    await done;
+  });
+
+  it("goes on without it when the server does not start", async () => {
+    const usual = harnessHttp.getMockImplementation()!;
+    harnessHttp.mockImplementation(async (input) => new URL(input.url).pathname === "/mcp" ? { status: 400, body: JSON.stringify({ message: "no" }) } : usual(input));
+    try {
+      const events: HarnessEvent[] = [];
+      const { done } = await startTurn(events, { gatewayConnectors: [pages] });
+      idle();
+      await done;
+      expect(events.some((event) => event.type === "session.error")).toBe(false);
+    } finally {
+      harnessHttp.mockImplementation(usual);
+    }
+  });
+
+  it("gets it, or loses it, with the next message after the setting changed", async () => {
+    const run = async (options: Parameters<typeof turn>[1]) => {
+      const before = calls("POST", "/session/session_1/prompt_async").length;
+      const done = turn([], options);
+      await waitFor(() => calls("POST", "/session/session_1/prompt_async").length === before + 1, "prompt");
+      idle();
+      await done;
+    };
+    await run({});
+    expect(calls("POST", "/mcp")).toHaveLength(0);
+    await run({ gatewayConnectors: [pages] });
+    expect(calls("POST", "/mcp")).toHaveLength(1);
+    await run({ gatewayConnectors: [{ ...pages, args: [...pages.args] }] });
+    expect(calls("POST", "/mcp")).toHaveLength(1);
+    expect(calls("POST", "/mcp/fibril_browser/disconnect")).toHaveLength(0);
+    await run({ gatewayConnectors: [] });
+    expect(calls("POST", "/mcp/fibril_browser/disconnect")).toHaveLength(1);
+  });
+
+  it("leaves the shared server of 2.x alone, where another chat would get this one's page", async () => {
+    openCodeVersion = "opencode v2.0.15";
+    const done = turn([], { gatewayConnectors: [pages] });
+    await waitFor(() => harnessHttp.mock.calls.some(([input]) => input.url.includes("/prompt")), "prompt");
+    expect(harnessHttp.mock.calls.some(([input]) => /mcp/.test(input.url))).toBe(false);
+    await cancelOpenCodeTurn("opencode-live");
+    await done;
+  });
+
+  it("says what it did in the chat, and keeps the pictures it took", async () => {
+    const events: HarnessEvent[] = [];
+    const { done } = await startTurn(events, { gatewayConnectors: [pages] });
+    onSseEvent?.({ type: "message.updated", properties: { sessionID: "session_1", info: { id: "m1", sessionID: "session_1", role: "assistant" } } });
+    const part = (state: object) => onSseEvent?.({ type: "message.part.updated", properties: { sessionID: "session_1", part: { id: "t1", messageID: "m1", sessionID: "session_1", type: "tool", tool: "fibril_browser_browser_take_screenshot", callID: "c1", state } } });
+    part({ status: "running", input: {} });
+    part({ status: "completed", input: {}, output: "390 by 844", title: "", attachments: [{ type: "file", mime: "image/jpeg", url: "data:image/jpeg;base64,/9j/AAAA" }, { type: "file", mime: "application/pdf", url: "data:application/pdf;base64,AAAA" }] });
+    await waitFor(() => keptImages.mock.calls.length === 1, "the picture");
+    expect(keptImages.mock.calls[0][0]).toMatchObject({ callId: "c1", images: [{ data: "/9j/AAAA", mimeType: "image/jpeg" }] });
+    expect(events).toContainEqual(expect.objectContaining({ callId: "c1", title: "Took a picture", kind: "browser", status: "completed" }));
+    // The same part again, as OpenCode sends it when the message ends.
+    part({ status: "completed", input: {}, output: "390 by 844", title: "", attachments: [{ type: "file", mime: "image/jpeg", url: "data:image/jpeg;base64,/9j/AAAA" }] });
+    idle();
+    await done;
+    expect(keptImages).toHaveBeenCalledTimes(1);
   });
 });

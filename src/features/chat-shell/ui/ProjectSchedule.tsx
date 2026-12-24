@@ -102,6 +102,9 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
     return { harness, model: startingModel(machine, harness, source.modelsFor(harness), usual.model)?.id ?? "", settings: undefined };
   })();
   const stop = () => { setChanging(null); setChosen(undefined); setLine(""); setError(""); };
+  // Deleted while it was being changed: saving would make it anew.
+  const gone = !!changing && !theirs.tasks.some((task) => task.id === changing.id);
+  useEffect(() => { if (gone) stop(); }, [gone]);
   const add = () => {
     if (!path) return;
     if (!read) return setError("Start with when, for example: every weekday at 8:40, check that main is green.");

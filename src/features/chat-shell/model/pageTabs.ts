@@ -5,6 +5,8 @@ import { isNear } from "./address";
 export type PageProblem = { url: string; cause: string; text: string };
 /** What a page asks with `alert`, `confirm` or `prompt`. It waits for the answer. */
 export type PageDialog = { kind: "alert" | "confirm" | "prompt"; host: string; text: string; preset: string };
+/** The chat whose agent works in a page. `yours`: the person has it, and the agent waits. */
+export type PageAgent = { chat: string; who: string; phase: "working" | "yours"; last: string };
 /** The page each browser tab is on, by the tab's file id. Its address is kept, so a restart opens the same page. */
 export type PageState = {
   /** What the address field says: the page on show, or the one that was asked for. */
@@ -20,9 +22,12 @@ export type PageState = {
   asked: boolean;
   problem: PageProblem | null;
   dialog: PageDialog | null;
+  agent: PageAgent | null;
+  /** The screen the page is shown for, when that is not the tab itself. */
+  size: { width: number; height: number } | null;
 };
 const KEY = "fibril.pages";
-const EMPTY: PageState = { url: "", title: "", loading: false, back: false, forward: false, shown: "", asked: false, problem: null, dialog: null };
+const EMPTY: PageState = { url: "", title: "", loading: false, back: false, forward: false, shown: "", asked: false, problem: null, dialog: null, agent: null, size: null };
 const pages = new Map<string, PageState>();
 const listeners = new Set<() => void>();
 let version = 0;
@@ -139,6 +144,26 @@ export function problemWords({ url, cause, text }: PageProblem): { title: string
   }
 }
 const subscribe = (change: () => void) => { listeners.add(change); return () => void listeners.delete(change); };
+
+/** How others send a browser tab somewhere, without its address field. */
+export type PageDriver = { go: (url: string, orElse?: string) => void; isOpen: () => boolean };
+const drivers = new Map<string, PageDriver>();
+export function drivePage(id: string, driver: PageDriver): () => void {
+  drivers.set(id, driver);
+  for (const notify of listeners) notify();
+  return () => { if (drivers.get(id) === driver) drivers.delete(id); };
+}
+export const pageDriver = (id: string): PageDriver | undefined => drivers.get(id);
+
+/** Waits until a page is in a state, or for as long as `patience`. False when it never was. */
+export function whenPage(id: string, is: (page: PageState) => boolean, patience: number): Promise<boolean> {
+  if (is(pageOf(id))) return Promise.resolve(true);
+  return new Promise((done) => {
+    const end = (yes: boolean) => { clearTimeout(timer); stop(); done(yes); };
+    const timer = setTimeout(end, Math.max(0, patience), false);
+    const stop = subscribe(() => { if (is(pageOf(id))) end(true); });
+  });
+}
 export const usePages = () => useSyncExternalStore(subscribe, () => version, () => 0);
 export function usePage(id: string): PageState {
   usePages();

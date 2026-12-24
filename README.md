@@ -9,7 +9,7 @@
 Fibril runs the coding agents you already have, with your own sign-ins or your own local models. Every chat from every project is in one list. You can switch the agent in the middle of a chat, put chats from different projects next to each other, and read the whole command or the whole change before you allow it.
 
 > [!NOTE]
-> Fibril is early, and there are no downloads yet. It runs from source on Linux, where it was built and tested, and on macOS, where the main parts have been tried by hand. Computer use, voice input and the iOS simulator tab, which need a Mac, have not been tried yet. The Android tab has only been tried with a stand-in for a phone. Nobody has tried Windows.
+> Fibril is early, and there are no downloads yet. It runs from source on Linux, where it was built and tested, and on macOS, where the main parts have been tried by hand. Computer use, voice input and the iOS simulator tab, which need a Mac, have not been tried yet. The Android tab has only been tried with a stand-in for a phone. Agents in the browser tab have been tried with Codex, Pi and OpenCode, and not yet with Claude Code. Nobody has tried Windows.
 
 ## What it does
 
@@ -17,6 +17,7 @@ Fibril runs the coding agents you already have, with your own sign-ins or your o
 - **Any agent, same chat.** Start with Pi on a local model and go on with Claude Code. The next agent gets a written handoff, or the full history if you want.
 - **Approvals you can read.** The full command or the full change, with every line. Allow it once or for the whole chat, or set the chat to Never ask and let the agent work. Pi has no approvals of its own, so Fibril adds them.
 - **Tabs next to the chat.** Terminal, browser, Markdown, files, and an Android phone or iOS simulator. Drag a tab to split. Two projects can share a split.
+- **Agents in the browser tab.** Claude Code, Codex, Pi and OpenCode can open a page in a tab and click, type and take pictures there while you watch. They ask before each new site, except for servers on this computer. Take the page over, give it back or stop them at any time. Chats on another machine do not have this yet.
 - **Projects.** Each has its chats, instructions, scheduled tasks and files.
 - **Your other machines.** Let a chat run on a desktop or a server that stays on, over SSH, with the models and sign-ins that are there. It goes on when you close Fibril ([how it works](docs/remote-access.md)).
 - **Artifacts.** The documents, pages and pictures your agents made, with their versions.

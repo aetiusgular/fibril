@@ -21,6 +21,7 @@ import {
 import { IS_MAC, IS_WIN } from "../../platform/tauri/platform";
 import { projectKey, projectName } from "../../shared/lib/paths";
 import {
+  isRemoteProjectPath,
   loadPinnedProjects,
   sameProjectPath,
   subscribeProjectPathsChanged,
@@ -95,6 +96,8 @@ function projectMenuExtraItems(
   currentProjectGroupId: string | undefined,
   railOptions: boolean,
   chat: boolean,
+  /** The folder is on another machine, out of reach of this one's programs. */
+  far: boolean,
 ): TabGroupMenuExtraItem[] {
   const groupSubmenu: ExplorerMenuItem[] = [
     { kind: "item", id: "project-group:new", label: "New group…" },
@@ -136,8 +139,8 @@ function projectMenuExtraItems(
             : { id: "pin", label: "Pin project", icon: Pin },
         ]
       : []),
-    { id: "reveal", label: REVEAL_LABEL, icon: FolderOpen },
-    {
+    ...(far ? [] : [{ id: "reveal", label: REVEAL_LABEL, icon: FolderOpen }]),
+    ...(far ? [] : [{
       id: "external-editor",
       label: "Open in editor",
       icon: AppWindow,
@@ -146,7 +149,7 @@ function projectMenuExtraItems(
         externalEditors === null
           ? [
               {
-                kind: "item",
+                kind: "item" as const,
                 id: "external-editor:loading",
                 label: "Looking for editors…",
                 disabled: true,
@@ -160,13 +163,13 @@ function projectMenuExtraItems(
               }))
             : [
                 {
-                  kind: "item",
+                  kind: "item" as const,
                   id: "external-editor:none",
                   label: "No supported editors found",
                   disabled: true,
                 },
               ],
-    },
+    }]),
     {
       id: "notifications-mute",
       label: "Mute notifications",
@@ -195,7 +198,7 @@ function projectMenuExtraItems(
 type Point = { x: number; y: number };
 
 type Options = {
-  onRemoveProject?: (path: string, options: { purgeData: boolean }) => void;
+  onRemoveProject?: (path: string, options: { purgeData: boolean }) => void | Promise<void>;
   onOpenNotificationSettings?: (projectPath?: string) => void;
   /** Called when a project or group menu opens, so hosts can close sibling menus. */
   onOpen?: () => void;
@@ -479,6 +482,7 @@ export function useProjectMenu({
           ),
           railOptions,
           chat,
+          isRemoteProjectPath(projectMenu.path),
         )}
         footer={
           menuError ? (
@@ -592,9 +596,9 @@ export function useProjectMenu({
         <RemoveProjectDialog
           name={removing.name}
           path={removing.path}
-          onConfirm={() => {
+          onConfirm={async () => {
+            await onRemoveProject?.(removing.path, { purgeData: true });
             setProjectGroupAssignment(removing.path, null);
-            onRemoveProject?.(removing.path, { purgeData: true });
             setRemoving(null);
             restoreFocus();
           }}

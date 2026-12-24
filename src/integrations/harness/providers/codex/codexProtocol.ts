@@ -1,3 +1,4 @@
+import { browserStep } from "../../core/browserStep";
 import type {
   Attachment,
   RuntimeMode,
@@ -1229,9 +1230,11 @@ function mapToolItem(
   if (itemType === "mcpToolCall") {
     const server = stringField(item, "server") ?? "mcp";
     const tool = stringField(item, "tool") ?? "tool";
-    const title = `${server}:${tool}`;
     const status = mapItemStatus(stringField(item, "status"), completed);
     const args = item.arguments;
+    const step = browserStep(tool, args);
+    const title = step ?? `${server}:${tool}`;
+    const kind = step ? "browser" : "other";
     const preview =
       extractToolPreview(
         { kind: "other", title, rawInput: args },
@@ -1242,7 +1245,7 @@ function mapToolItem(
         type: "tool.started",
         callId,
         title,
-        kind: "other",
+        kind,
         status,
         preview,
       };
@@ -1251,7 +1254,7 @@ function mapToolItem(
       type: "tool.updated",
       callId,
       title,
-      kind: "other",
+      kind,
       status,
       preview,
     };

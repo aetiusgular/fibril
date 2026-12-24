@@ -63,8 +63,22 @@ describe("SiteControls", () => {
       "Allow once",
       "Always for this chat",
       "Always for this project",
+      "Deny",
       "Never",
     ]);
+  });
+
+  it("can say no this once without a rule", () => {
+    const onApproval = vi.fn();
+    const remember = vi.fn(() => true);
+    act(() =>
+      root.render(
+        createElement(SiteControls, { requestId: 5, site: SITE, onApproval, remember }),
+      ),
+    );
+    click("Deny");
+    expect(onApproval).toHaveBeenCalledWith(5, "deny");
+    expect(remember).not.toHaveBeenCalled();
   });
 
   it("saves the rule under the adapter's keys before it answers", () => {

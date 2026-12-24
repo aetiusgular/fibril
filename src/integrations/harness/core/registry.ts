@@ -27,6 +27,7 @@ import type {
   SendTurnInput,
   SteerTurnInput,
 } from "./types";
+import { usesPages } from "../../../features/page-agent/model/pageTools";
 import type { ApprovalOptions } from "../../../features/tool-access/model/networkApproval";
 import type { BackgroundItem } from "./background";
 import type {
@@ -438,6 +439,7 @@ export function sendHarnessTurn(input: SendTurnInput & { harness: HarnessId }) {
         sessionId: input.sessionId,
         cwd: input.cwd,
         appAccess: input.appAccess === true,
+        pageAccess: usesPages(input.gatewayConnectors),
       });
     // A plan turn whose mark did not take does not run: computer use would
     // not hold its actions back (security review T7).

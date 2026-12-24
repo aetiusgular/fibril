@@ -1,5 +1,6 @@
 import type { ApprovalTool, RuntimeMode } from "../../../../features/sessions/model/session";
 import type { HarnessToolAccess } from "../../core/types";
+import { isPageTool } from "../../../../features/page-agent/model/pageTools";
 import { chatFolders, pathsInsideChatFolders } from "../../../../features/tool-access/model/chatFolders";
 import type { PiExtensionUiRequest } from "./piProtocol";
 import { asRecord, connectionTool, stringField, toolKindFromName } from "./piProtocol";
@@ -39,6 +40,8 @@ export async function answerToolCall(
 ): Promise<"allow" | "deny" | null> {
   const { runtimeMode, toolAccess } = chat;
   if (toolAccess?.never?.includes(call.tool)) return "deny";
+  // The app's own browser asks the person itself, once for each site.
+  if (isPageTool(call.tool)) return "allow";
   if (chat.planning) return null;
   if (runtimeMode === "full-access") return "allow";
   const edits = EDITS.has(call.tool);

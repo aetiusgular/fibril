@@ -70,7 +70,7 @@ windows = { version = "0.62", features = ["UI_Notifications"] }
 keyring = { version = "3.6", default-features = false, features = ["apple-native"] }
 tauri = { version = "2", features = ["tray-icon"] }
 block2 = "0.6.2"
-objc2-web-kit = { version = "0.3", features = ["WKWebView", "WKFrameInfo", "WKNavigation", "WKNavigationDelegate", "WKSecurityOrigin", "WKSnapshotConfiguration", "WKUIDelegate", "block2", "objc2-app-kit"] }
+objc2-web-kit = { version = "0.3", features = ["WKWebView", "WKContentWorld", "WKFrameInfo", "WKNavigation", "WKNavigationDelegate", "WKSecurityOrigin", "WKSnapshotConfiguration", "WKUIDelegate", "block2", "objc2-app-kit"] }
 objc2 = { version = "0.6", features = ["exception"] }
 objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSAttributedString", "NSBezierPath", "NSBitmapImageRep", "NSImageRep", "NSButton", "NSColor", "NSControl", "NSDockTile", "NSEvent", "NSGraphics", "NSImage", "NSLayoutAnchor", "NSLayoutConstraint", "NSMenu", "NSMenuItem", "NSPanel", "NSPasteboard", "NSPasteboardItem", "NSResponder", "NSUserInterfaceItemIdentification", "NSView", "NSVisualEffectView", "NSWindow", "block2", "objc2-core-foundation"] }
 objc2-foundation = { version = "0.3", features = ["NSAttributedString", "NSBundle", "NSData", "NSDictionary", "NSFileManager", "NSGeometry", "NSError", "NSString", "NSURL", "NSURLRequest"] }
@@ -83,7 +83,8 @@ tauri-plugin-global-shortcut = "2"
 keyring = { version = "3.6", default-features = false, features = ["linux-native-sync-persistent", "crypto-rust"] }
 notify-rust = "4.18"
 # A picture of a page in a browser tab. The versions are the ones wry uses.
-webkit2gtk = "2.0"
+webkit2gtk = { version = "2.0", features = ["v2_40"] }
+javascriptcore = { package = "javascriptcore-rs", version = "1.1" }
 gtk = "0.18"
 cairo-rs = "0.18"
 gio = "0.18"

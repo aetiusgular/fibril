@@ -88,6 +88,24 @@ export class OpenCodeClient {
     return messages.map(normalizeV2Message);
   }
 
+  /**
+   * Hand this chat's own server a program with tools. Only the first
+   * generation has one server for each chat; the second shares one, where a
+   * chat's tools would be every chat's.
+   */
+  async addServer(name: string, command: readonly string[]): Promise<void> {
+    await this.request<unknown>("POST", this.path("/mcp"), {
+      body: { name, config: { type: "local", command, enabled: true } },
+    });
+  }
+
+  async dropServer(name: string): Promise<void> {
+    await this.request<unknown>(
+      "POST",
+      this.path(`/mcp/${enc(name)}/disconnect`),
+    );
+  }
+
   async createSession(input: {
     title?: string;
     permission?: unknown;

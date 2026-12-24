@@ -16,7 +16,9 @@ vi.mock("@tauri-apps/api/webviewWindow", () => ({
 }));
 const openUrl = vi.hoisted(() => vi.fn(async () => undefined));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl }));
-import { pageOf } from "../model/pageTabs";
+const agents = vi.hoisted(() => ({ takePage: vi.fn(), pageHandBack: vi.fn(), openedElsewhere: vi.fn(() => false), offeredFile: vi.fn(), leavePage: vi.fn() }));
+vi.mock("../../page-agent/model/pageAgent", () => agents);
+import { pageDriver, pageOf, setPage } from "../model/pageTabs";
 import { saveShellSettings } from "../model/shellSettings";
 import { BrowserTab } from "./BrowserTab";
 import { ShellContext, type ShellContextValue } from "./ShellContext";
@@ -370,4 +372,92 @@ it("signs out of every page, and says so only when it is done", async () => {
   item = (await more()).find((each) => each.textContent === "Sign out of every page here")!;
   await act(async () => item.click());
   expect(host.querySelector("[role=status]")?.textContent).toBe("Cookies and sign-ins are gone. Reload to see it.");
+});
+
+const works = (id: string, phase: "working" | "yours", last = 'Clicked link "Work"') => act(async () => setPage(id, { agent: { chat: "chat-1", who: "Claude Code", phase, last } }));
+
+it("says whose agent uses the page and what it did, and lets you stop it or take over", async () => {
+  const stop = vi.fn();
+  const inShell = (id: string) => createElement(ShellContext.Provider, { value: { stop } as unknown as ShellContextValue }, createElement(BrowserTab, { id, start: "http://localhost:4555/", visible: true, focused: false }));
+  await act(async () => root.render(inShell("agent")));
+  await answers("agent");
+  expect(host.querySelector("[data-page-agent]")).toBeNull();
+
+  await works("agent", "working");
+  expect(host.querySelector("[data-page-agent]")!.textContent).toContain('Claude Code is using this pageClicked link "Work"');
+  await press("Stop the agent");
+  expect(stop).toHaveBeenCalledWith("chat-1");
+  await press("Take over");
+  expect(agents.takePage).toHaveBeenCalledWith("chat-1");
+
+  await works("agent", "yours");
+  expect(host.querySelector("[data-page-agent]")!.textContent).toContain("You have the pageClaude Code waits");
+  expect(button("Take over")).toBeUndefined();
+  await press("Give it back");
+  expect(agents.pageHandBack).toHaveBeenCalledWith("chat-1");
+});
+
+it("goes where an agent sends it, also while nobody looks at the tab", async () => {
+  await draw(tab("sent", false));
+  expect(pageDriver("sent")!.isOpen()).toBe(false);
+  await act(async () => pageDriver("sent")!.go("http://localhost:4555/two"));
+  expect(calls("browser_tab_open")).toEqual([{ id: "sent", url: "http://localhost:4555/two" }]);
+  expect(pageDriver("sent")!.isOpen()).toBe(true);
+  // Looking at it afterwards does not open the first address again.
+  await draw(tab("sent", true));
+  expect(calls("browser_tab_open")).toHaveLength(1);
+});
+
+it("takes your own address as taking the page over", async () => {
+  agents.takePage.mockClear();
+  await draw(tab("mine", true));
+  await answers("mine");
+  await visit("http://localhost:4555/three");
+  await answers("mine", "http://localhost:4555/three");
+  expect(agents.takePage).not.toHaveBeenCalled();
+  await works("mine", "working");
+  await press("Reload");
+  expect(agents.takePage).toHaveBeenCalledOnce();
+  await visit("http://localhost:4555/four");
+  expect(agents.takePage).toHaveBeenCalledTimes(2);
+});
+
+it("leaves a new tab and a download to the agent whose step wanted them", async () => {
+  const openPage = vi.fn();
+  await act(async () => root.render(createElement(ShellContext.Provider, { value: { openPage } as unknown as ShellContextValue }, createElement(BrowserTab, { id: "blank", start: "http://localhost:4555/", visible: true, focused: false }))));
+  await answers("blank");
+  agents.openedElsewhere.mockReturnValueOnce(true);
+  await say("blank", { kind: "open", value: "http://localhost:4555/new" });
+  expect(openPage).not.toHaveBeenCalled();
+  await say("blank", { kind: "open", value: "http://localhost:4555/new" });
+  expect(openPage).toHaveBeenCalledWith("http://localhost:4555/new");
+  await say("blank", { kind: "download", value: "https://example.com/report.zip" });
+  expect(agents.offeredFile).toHaveBeenCalledWith("blank");
+});
+
+it("shows a page for another screen, whole and in the middle, until it fills the tab again", async () => {
+  const box = roomy();
+  await draw(tab("phone", true));
+  await answers("phone");
+  expect(await onShow("phone")).toBe(true);
+  const place = () => calls("browser_tab_place").filter((args) => args.id === "phone").at(-1)!.place;
+  expect(place()).toMatchObject({ x: 10, y: 20, width: 400, height: 300 });
+  // The tab is 400 by 300.
+  await act(async () => setPage("phone", { size: { width: 390, height: 600 } }));
+  await onShow("phone");
+  expect(place()).toMatchObject({ zoom: 0.5, width: 195, height: 300, x: 10 + (400 - 195) / 2, y: 20 });
+  expect(host.textContent).toContain("390 by 600");
+  await press("Fill the tab");
+  await onShow("phone");
+  expect(place()).toMatchObject({ x: 10, y: 20, width: 400, height: 300 });
+  box.mockRestore();
+});
+
+it("tells the agent when its tab is closed", async () => {
+  agents.leavePage.mockClear();
+  await draw(tab("shut", true));
+  await answers("shut");
+  await act(async () => root.render(null));
+  await act(async () => vi.advanceTimersByTimeAsync(2_000));
+  expect(agents.leavePage).toHaveBeenCalledWith("shut");
 });

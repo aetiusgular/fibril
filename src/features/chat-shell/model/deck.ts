@@ -215,6 +215,34 @@ export function showDeckTabBeside(deck: Deck, tabId: string, besideId: string, e
   };
 }
 
+/**
+ * Puts the page a chat's agent opens where the chat is: beside it while the
+ * chat is on screen, and next to its tab while it is not. It never comes in
+ * front of the tab you use, since it was not you who opened it.
+ */
+export function showAgentPage(deck: Deck, tabId: string, chatTabId: string): Deck {
+  const chat = paneOfTab(deck, chatTabId);
+  if (!chat) return deck;
+  const onScreen = chat.activeId === chatTabId;
+  const shown = new Map(deckPanes(deck.root).map((pane) => [pane.id, pane.activeId]));
+  const root = mapPanes(without(deck.root, new Set([tabId])), (pane) => {
+    if (pane.id !== chat.id) return pane;
+    const tabIds = [...pane.tabIds];
+    tabIds.splice(tabIds.indexOf(chatTabId) + 1, 0, tabId);
+    return { ...pane, tabIds };
+  });
+  const behind = settle(deck, root);
+  const next = onScreen ? showDeckTabBeside(behind, tabId, chatTabId) : behind;
+  return {
+    root: mapPanes(next.root, (pane) => {
+      const was = shown.get(pane.id);
+      const comes = onScreen && pane.activeId === tabId && pane.id !== deck.focusedId;
+      return !comes && was && pane.tabIds.includes(was) ? { ...pane, activeId: was } : pane;
+    }),
+    focusedId: deckPanes(next.root).some((pane) => pane.id === deck.focusedId) ? deck.focusedId : next.focusedId,
+  };
+}
+
 /** `least`: the smallest share a pane keeps, where the two together have room for it. */
 export function resizeDeckSplit(deck: Deck, splitId: string, index: number, share: number, least = MIN_PANE_SHARE): Deck {
   const change = (node: DeckNode): DeckNode => {
