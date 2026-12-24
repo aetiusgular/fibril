@@ -35,25 +35,3 @@ export function summarizeOrchestration(
   };
 }
 
-export function orchestrationTaskLabel(
-  task: OrchestrationSummary["tasks"][number],
-  summary: OrchestrationSummary,
-): string {
-  if (task.needsInput) return "Needs input";
-  if (
-    !summary.live &&
-    ["running", "cancelling", "queued"].includes(task.status)
-  )
-    return "Saved";
-  if (summary.status === "paused" && task.status === "queued") return "Paused";
-  return {
-    queued: "Queued",
-    running: "Working",
-    cancelling: "Stopping",
-    completed: "Done",
-    failed: "Failed",
-    blocked: "Needs review",
-    interrupted: "Interrupted",
-    cancelled: "Cancelled",
-  }[task.status];
-}

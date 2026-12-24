@@ -220,7 +220,6 @@ mod tests {
         assert!(!is_moved_window("main"));
         assert!(!is_moved_window("window-3"));
         assert!(!is_moved_window("quick-session-1"));
-        assert!(!is_moved_window("mono-chat-first"));
     }
 
     #[test]

@@ -13,7 +13,6 @@ import {
 import {
   killChild,
   resolveCodexBinary,
-  restoreCodexMonoAgentState,
   spawnChild,
   unwatchChild,
   watchChild,
@@ -63,7 +62,6 @@ import { beginAnew } from "../../core/recap";
 import { snapshotRemainder } from "../../core/streamText";
 import { ruleDecision, toolRules, type ToolRules } from "../../core/toolRules";
 import { CODEX_COMMAND_TOOL } from "../../../../features/tool-access/model/toolAccess";
-import { prepareCodexMonoContext } from "./codexStore";
 import type {
   ApprovalDecision,
   CompactContextInput,
@@ -166,7 +164,6 @@ type Live = {
   /** Thread-level network policy used when this app-server opened the thread. */
   controlsAgents: boolean;
   ephemeral: boolean;
-  codexStore?: "mono";
   /** MCP servers this thread was opened without; a change reopens it. */
   mcpKey: string;
   /** The switches last asked for; the same ones need no second look. */
@@ -248,7 +245,6 @@ type Resume = {
   cwd: string;
   providerAccountId?: string;
   ephemeral?: boolean;
-  codexStore?: "mono";
 };
 
 const liveByThread = new Map<string, Live>();
@@ -623,16 +619,6 @@ export function bindCodexSession(
   });
 }
 
-export async function migrateCodexMonoSession(input: {
-  sessionId: string;
-  threadId: string;
-  cwd: string;
-  providerAccountId?: string;
-}): Promise<void> {
-  const { path } = await resolveCodexBinaryImpl();
-  await prepareCodexMonoContext({ ...input, path, migrationOnly: true });
-}
-
 /** Ephemeral context exists only while its app-server is alive. */
 export function hasLiveCodexSession(
   sessionId: string,
@@ -654,10 +640,6 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
     existing?.ephemeral ??
     resumeByThread.get(input.sessionId)?.ephemeral ??
     false;
-  const codexStore =
-    input.codexStore ??
-    existing?.codexStore ??
-    resumeByThread.get(input.sessionId)?.codexStore;
   const disabledMcp = [...new Set(input.disabledMcpServers ?? [])].sort();
   const mcpRequested = disabledMcp.join("\n");
   const gatewayArgs = codexGatewayConfigArgs(
@@ -719,7 +701,6 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
     ) &&
     existing.controlsAgents === controlsAgents &&
     existing.ephemeral === ephemeral &&
-    existing.codexStore === codexStore &&
     existing.gatewayKey === gatewayKey
     && existing.identityKey === identityKey
     && existing.editAdapterKey === editAdapter.key
@@ -785,17 +766,6 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
   }
 
   const { path } = await resolveCodexBinaryImpl();
-  const store =
-    codexStore === "mono"
-      ? await prepareCodexMonoContext({
-          sessionId: input.sessionId,
-          path,
-          cwd: input.cwd,
-          providerAccountId: input.providerAccountId,
-          threadId: canResume ? resume?.threadId : undefined,
-        })
-      : undefined;
-  const storeConfig = store?.config;
   const liveRef: { current: Live | null } = { current: null };
   // Startup reports can arrive in the same read as the thread's id, before
   // the live session is bound, so they are kept outside it.
@@ -898,7 +868,6 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
       id: input.providerAccountId ?? "default",
     },
     "codex",
-    codexStore,
   );
 
   try {
@@ -915,13 +884,6 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
       },
     });
     await rpc.notify("initialized", undefined);
-    if (store?.hasThread && canResume && resume) {
-      await restoreCodexMonoAgentState(
-        input.providerAccountId,
-        resume.threadId,
-      );
-    }
-
     const model = nativeModelId(input.model);
     const serviceTier = input.modelSettings?.serviceTier;
     const effort = input.modelSettings?.reasoningEffort;
@@ -952,12 +914,7 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
     ) => {
       const request = (off: string[]) => {
         const config = codexThreadConfig(
-          storeConfig
-            ? {
-                ...storeConfig,
-                ...(params.config as Record<string, unknown> | undefined),
-              }
-            : (params.config as Record<string, unknown> | undefined),
+          params.config as Record<string, unknown> | undefined,
           off,
         );
         return rpc.request<{ thread?: { id?: string } }>(method, {
@@ -997,10 +954,6 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
         threadId = opened.thread?.id ?? resume.threadId;
         didResume = true;
       } catch (error) {
-        if (store?.hasThread)
-          throw new Error(
-            "The saved Mono Codex context could not be resumed. Retry to keep its saved context.",
-          );
         if (!isRecoverableThreadResumeError(error)) throw error;
         threadId = undefined;
         begunAnew = true;
@@ -1039,7 +992,6 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
       sessionId: input.sessionId,
       controlsAgents,
       ephemeral,
-      codexStore,
       mcpKey: mcpRejected ? "" : mcpSwitches.key,
       mcpRequested,
       gatewayKey,
@@ -1090,7 +1042,6 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
       cwd: input.cwd,
       providerAccountId: input.providerAccountId,
       ephemeral,
-      codexStore,
     });
     live.onEvent({
       type: "session.providerBound",

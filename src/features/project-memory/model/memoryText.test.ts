@@ -1,20 +1,5 @@
 import { expect, it } from "vitest";
-import { MEMORY_MAX_LINES } from "./monoFiles";
-import {
-  addMemoryEntry,
-  archiveMemoryEntries,
-  fitMemoryBudget,
-  memoryEntry,
-  memoryLines,
-  withLineEdited,
-  withoutLine,
-  redactSecrets,
-  removeMemoryEntry,
-  searchMemory,
-  sinceDate,
-  supersedeMemoryEntry,
-  topicName,
-} from "./monoMemory";
+import { addMemoryEntry, memoryEntry, memoryLines, withLineEdited, withoutLine, redactSecrets, removeMemoryEntry, searchMemory, sinceDate, supersedeMemoryEntry, topicName } from "./memoryText";
 
 it("writes one dated line per fact, with an optional end date", () => {
   expect(memoryEntry("  releases run\nfrom a v* tag ", "2026-10-04")).toBe(
@@ -71,37 +56,6 @@ it("changes only the one entry the text names", () => {
     text: "- 2026-10-01 · api on port 3000\n",
     removed: "- 2026-10-01 · web on port 3001",
   });
-});
-
-it("archives struck, then expired, then oldest entries, never the user's own", () => {
-  const filler = Array.from(
-    { length: MEMORY_MAX_LINES - 2 },
-    (_, i) => `- 2026-09-01 · fact ${i}`,
-  );
-  const text = [
-    "User line without a date",
-    "- ~~2026-08-01 · old~~ · superseded 2026-09-01",
-    "- 2026-08-02 · beta · until 2026-09-30",
-    ...filler,
-    "- 2026-10-04 · newest",
-    "- 2026-10-04 · just written",
-  ].join("\n");
-  const { text: fitted, moved } = fitMemoryBudget(
-    text,
-    "- 2026-10-04 · just written",
-    "2026-10-04",
-  );
-  expect(moved).toEqual([
-    "- ~~2026-08-01 · old~~ · superseded 2026-09-01",
-    "- 2026-08-02 · beta · until 2026-09-30",
-    "- 2026-09-01 · fact 0",
-  ]);
-  expect(fitted.split("\n").filter(Boolean)).toHaveLength(MEMORY_MAX_LINES);
-  expect(fitted.startsWith("User line without a date\n")).toBe(true);
-  expect(fitted).toContain("just written");
-  expect(archiveMemoryEntries("", moved.slice(0, 1), "2026-10-04")).toBe(
-    "# Archive\n\n- ~~2026-08-01 · old~~ · superseded 2026-09-01 · moved 2026-10-04\n",
-  );
 });
 
 it("accepts plain topic names only", () => {

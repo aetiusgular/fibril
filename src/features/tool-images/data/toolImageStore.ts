@@ -14,20 +14,6 @@ import { pngBase64 } from "./imageCodec";
 
 type ToolImagesEvent = Extract<HarnessEvent, { type: "tool.images" }>;
 
-/**
- * Sessions whose tool-result images are not kept. The app sets this when it
- * loads (see the feature's index). It is a hook rather than an import so the
- * harness adapters, which also run on a remote host, do not pull the app's
- * own session model in with them.
- */
-let skipped: (sessionId: string) => boolean = () => false;
-
-export function skipToolImagesFor(
-  predicate: (sessionId: string) => boolean,
-): void {
-  skipped = predicate;
-}
-
 /** Files saved for each session since the app started, oldest first. */
 const savedBySession = new Map<string, string[]>();
 /** One save at a time per session, so images land in the order they came. */
@@ -47,9 +33,7 @@ const queueBySession = new Map<string, Promise<void>>();
  * per session, counted from when the app started. Past that the oldest file
  * is deleted and the event says so, so the transcript lets go of it too.
  *
- * A Mono's conversation is skipped. It is stored page by page and deleting it
- * would leave most of these files behind. So is a session that runs on a
- * remote host: the host has no image folder, the save fails, and nothing is
+ * A session that runs on a remote host is skipped: the host has no image folder, the save fails, and nothing is
  * reported.
  */
 export function keepToolResultImages(input: {
@@ -63,7 +47,7 @@ export function keepToolResultImages(input: {
   /** False once the session has been stopped and wants nothing more. */
   wanted?: () => boolean;
 }): Promise<void> {
-  if (input.images.length === 0 || skipped(input.sessionId)) {
+  if (input.images.length === 0) {
     return Promise.resolve();
   }
   const previous = queueBySession.get(input.sessionId) ?? Promise.resolve();
@@ -130,5 +114,4 @@ async function keep(
 export function __toolImageStoreTestReset(): void {
   savedBySession.clear();
   queueBySession.clear();
-  skipped = () => false;
 }

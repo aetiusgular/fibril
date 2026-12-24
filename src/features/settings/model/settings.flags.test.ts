@@ -46,13 +46,6 @@ describe.each([
     "fibril:notes-enabled-change",
   ],
   [
-    "fibril.monosEnabled",
-    settings.loadMonosEnabled,
-    settings.saveMonosEnabled,
-    true,
-    "fibril:monos-enabled-change",
-  ],
-  [
     "fibril.closeToTray",
     settings.loadCloseToTray,
     settings.saveCloseToTray,

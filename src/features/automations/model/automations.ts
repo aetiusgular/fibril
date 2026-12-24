@@ -189,7 +189,7 @@ export const AUTOMATION_WEEKDAYS = [
   "Saturday",
 ] as const;
 
-export function isScheduleKind(value: string): value is AutomationScheduleKind {
+function isScheduleKind(value: string): value is AutomationScheduleKind {
   return (
     value === "hourly" ||
     value === "daily" ||

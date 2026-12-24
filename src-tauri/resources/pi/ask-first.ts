@@ -24,6 +24,17 @@ const SCREEN = "fibril_computer_use";
 // Pi shows a server's tools only to its scripts unless told otherwise. The app's own are used step by step.
 const DIRECT = new Set(["fibril_browser", SCREEN]);
 
+// The extension pi-mcp-adapter takes the place of Pi's own MCP support, with one tool for every connection.
+const ADAPTER = "npm:pi-mcp-adapter";
+const LOOKS = new Set(["search", "describe", "instructions", "server", "searchMode", "regex", "includeSchemas", "limit", "offset"]);
+// The adapter shows a model the names of connections only, so what the app's own are for is said here.
+const PURPOSE: Record<string, string> = {
+  fibril_browser: "the browser tab the person sees next to this chat: open pages, read them, click and type",
+  [SCREEN]: "computer use, apps on this computer: open one, look at its window, click and type",
+};
+/** Only looking for a connection's tool. A search by meaning asks a model, which can spend money. */
+const onlyLooks = (input: unknown) => Object.entries((input ?? {}) as object).every(([key, value]) => LOOKS.has(key) && !(key === "searchMode" && value !== "lexical"));
+
 export default function (pi: ExtensionAPI) {
   // Where computer use answers this chat. Taken out of the environment, so that the commands Pi runs do not get it.
   const screen: Record<string, string> = {};
@@ -32,23 +43,33 @@ export default function (pi: ExtensionAPI) {
     if (value) screen[key] = value;
     delete process.env[key];
   }
-  const builtin = (name: string) => {
+  const from = (name: string) => {
     const tool = pi.getAllTools().find((entry: { name: string }) => entry.name === name) as
       | { sourceInfo?: { source?: string } }
       | undefined;
-    // An extension can replace `read` with a tool of its own.
-    return tool?.sourceInfo?.source === "builtin";
+    return tool?.sourceInfo?.source;
   };
+  // An extension can replace `read` with a tool of its own.
+  const builtin = (name: string) => from(name) === "builtin";
+  let told = "";
   pi.registerFlag("fibril-mcp", { description: "Connections set up in the app, as JSON", type: "string" });
   pi.on("session_start", (_event, ctx) => {
     const raw = pi.getFlag("fibril-mcp");
     if (typeof raw !== "string" || !raw) return;
-    for (const { name, command, args } of JSON.parse(raw) as { name: string; command: string; args: string[] }[]) {
+    // The adapter has no use for the setting, and would say so in the chat.
+    const adapter = from("mcp") === ADAPTER;
+    const servers = JSON.parse(raw) as { name: string; command: string; args: string[] }[];
+    const own = adapter ? servers.filter(({ name }) => name in PURPOSE) : [];
+    told = own.length === 0 ? "" : [
+      "The app this chat runs in has tools of its own, reached through the `mcp` tool. For these jobs use them before any skill or command that does the same.",
+      ...own.map(({ name }) => `- ${name}: ${PURPOSE[name]}. mcp({ server: "${name}" }) lists its tools.`),
+    ].join("\n");
+    for (const { name, command, args } of servers) {
       try {
         pi.registerMcpServer(name, {
           command,
           args,
-          ...(DIRECT.has(name) ? { exposure: "direct" as const } : {}),
+          ...(DIRECT.has(name) && !adapter ? { exposure: "direct" as const } : {}),
           ...(name === SCREEN ? { env: screen } : {}),
         });
       } catch (error) {
@@ -56,8 +77,13 @@ export default function (pi: ExtensionAPI) {
       }
     }
   });
+  pi.on("before_agent_start", (event) => {
+    const options = event.systemPromptOptions as { sections?: Record<string, string> };
+    if (told) options.sections = { ...options.sections, fibril_tools: told };
+  });
   pi.on("tool_call", async (event, ctx) => {
     if ((READS.has(event.toolName) || harmlessScript(event.toolName, event.input)) && builtin(event.toolName)) return undefined;
+    if (event.toolName === "mcp" && from("mcp") === ADAPTER && onlyLooks(event.input)) return undefined;
     if (!ctx.hasUI) return { block: true, reason: "This chat cannot ask, so the tool did not run." };
     const ok = await ctx.ui.confirm(
       "fibril:tool-call",

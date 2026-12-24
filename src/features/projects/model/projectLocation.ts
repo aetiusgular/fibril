@@ -2,6 +2,7 @@ import {
   resolveProjectLocation,
   type ProjectLocation,
 } from "../../../platform/tauri/fs";
+import { keepChatHome } from "../../chat-shell/model/chatHome";
 import { pathKey } from "../../../shared/lib/paths";
 import {
   isLocalProject,
@@ -83,6 +84,7 @@ export async function synchronizeProjectLocation(
   if (!isLocalProject(normalized)) {
     return { path: normalized, identity: "", moved: false };
   }
+  await keepChatHome(normalized);
   const locations = read();
   const oldKey = pathKey(normalized);
   const location = await resolveProjectLocation(

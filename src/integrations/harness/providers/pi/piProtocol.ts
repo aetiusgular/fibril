@@ -749,8 +749,29 @@ export function toolKindFromName(toolName: string): string {
   return toolName;
 }
 
+/**
+ * The extension pi-mcp-adapter puts one tool, `mcp`, in front of every
+ * connection: `mcp({ tool: "fibril_browser_browser_click", args })`. This is
+ * the step behind such a call. The adapter looks at some of its other fields
+ * before `tool`, `action: "install"` for one, so a call with any of those is
+ * not taken apart.
+ */
+export function throughAdapter(name: string, input: Record<string, unknown>): { name: string; input: Record<string, unknown> } {
+  const called = name === "mcp" ? stringField(input, "tool") : null;
+  if (!called || Object.keys(input).some((key) => !["tool", "args", "server"].includes(key))) return { name, input };
+  const args = parseArgBag(input.args) ?? {};
+  const server = stringField(input, "server");
+  for (const own of ["fibril_browser", "fibril_computer_use"]) {
+    if (server && server !== own) continue;
+    if (called.startsWith(`${own}_`)) return { name: `mcp__${own}__${called.slice(own.length + 1)}`, input: args };
+    if (server) return { name: `mcp__${own}__${called}`, input: args };
+  }
+  return { name: `mcp/${called}`, input: args };
+}
+
 /** `mcp__clock__weather` as a person says it: "weather from Clock". */
 export function connectionTool(name: string): string | null {
+  if (name.startsWith("mcp/")) return name.slice(4).replace(/_/g, " ");
   const parts = /^mcp__(.+?)__(.+)$/.exec(name);
   if (!parts) return null;
   const server = parts[1].replace(/[_-]+/g, " ");
@@ -763,6 +784,10 @@ export function toolTitle(
 ): string {
   const step = browserStep(name, input);
   if (step) return step;
+  if (name === "mcp") {
+    const looked = stringField(input, "search") ?? stringField(input, "describe") ?? stringField(input, "server");
+    if (!input.tool && !input.action) return looked ? `Looked for a connection's tool, ${looked.replace(/_/g, " ")}` : "Looked at the connections";
+  }
   const connected = connectionTool(name);
   if (connected) {
     // What is sent to the service, which leaves this app.
@@ -877,6 +902,7 @@ export function modelsFromRpcData(
       nativeId,
       provider: { id: provider, name: upstreamProviderName(provider) },
       ...(settings.length > 0 ? { settings } : {}),
+      ...(Array.isArray(model.input) ? { vision: model.input.includes("image") } : {}),
       ...(contextWindow && contextWindow > 0 ? { contextWindow } : {}),
       ...(stringField(model, "baseUrl")
         ? { place: urlPlace(stringField(model, "baseUrl")) }

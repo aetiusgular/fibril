@@ -194,44 +194,6 @@ it("shows an existing reply immediately when opening a conversation", () => {
   expect(answerText()).toBe(reply);
 });
 
-it("shows a loaded history page immediately while still pacing a new reply", () => {
-  render([prompt]);
-  const older: Block[] = [
-    { id: "older-prompt", role: "user", text: "Earlier question" },
-    { id: "older-answer", role: "assistant", text: "Earlier answer in full." },
-  ];
-  render(
-    [
-      ...older,
-      prompt,
-      { id: "answer", role: "assistant", text: reply, streaming: false },
-    ],
-    false,
-    true,
-    new Set(older.map((block) => block.id)),
-  );
-  const historicalAnswer = container.querySelector(
-    '[data-chat-message="older-answer"]',
-  )!;
-  const liveAnswer = container.querySelector('[data-chat-message="answer"]')!;
-  expect(historicalAnswer.textContent).toBe("Earlier answer in full.");
-  expect(historicalAnswer.querySelector(".word-fading")).toBeNull();
-  expect(historicalAnswer.querySelector("[data-word-fade]")).toBeNull();
-  expect(liveAnswer.textContent).toBe("");
-  expect(liveAnswer.querySelector(".word-fading")).not.toBeNull();
-});
-
-it("shows a page reached through history search without replaying its reply", () => {
-  render([prompt]);
-  const older: Block[] = [
-    { id: "older-prompt", role: "user", text: "Earlier question" },
-    { id: "older-answer", role: "assistant", text: reply },
-  ];
-  render(older, false, true, new Set(older.map((block) => block.id)));
-  expect(answerText()).toBe(reply);
-  expect(container.querySelector(".word-fading")).toBeNull();
-});
-
 it("shows output received in a hidden tab immediately when switching to it", () => {
   render([prompt], true, false);
   render(

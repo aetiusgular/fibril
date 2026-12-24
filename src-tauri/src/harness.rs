@@ -1193,7 +1193,6 @@ pub fn harness_spawn(
     account: Option<HarnessAccount>,
     binary_provider: Option<String>,
     binary_path: Option<String>,
-    codex_store: Option<String>,
     devin_ask_edits: Option<bool>,
 ) -> Result<u32, String> {
     let workdir = expand_home(&cwd);
@@ -1234,28 +1233,6 @@ pub fn harness_spawn(
     // account, which still removes the API key variables.
     crate::env_store::apply_to_child(&app, &mut cmd, &workdir);
     apply_provider_account(&app, &mut cmd, account.as_ref())?;
-    let codex_store = match codex_store.as_deref() {
-        None => None,
-        Some("mono")
-            if binary_provider.as_deref() == Some("codex")
-                && account.as_ref().is_some_and(|a| a.provider == "codex")
-                && args.first().is_some_and(|a| a == "app-server") =>
-        {
-            let store =
-                crate::codex_mono_store::prepare(&app, account.as_ref().map(|a| a.id.as_str()))?;
-            let private_path = serde_json::to_string(&store.home).map_err(|e| e.to_string())?;
-            // Explicit config takes precedence over CODEX_SQLITE_HOME. Override
-            // both so a user's sqlite_home cannot index Monos in the Codex app.
-            cmd.env("CODEX_HOME", &store.home)
-                .env("CODEX_SQLITE_HOME", &store.home)
-                .args(["-c", &format!("sqlite_home={private_path}")]);
-            Some(Arc::new(store))
-        }
-        Some(_) => {
-            return Err("Private Mono storage is only supported for Codex app-server".into())
-        }
-    };
-
     // [w3-a] child-env
     // Wave 3: a chat's Claude Code or Codex exports its telemetry to the
     // loopback receiver. Does nothing when switched off or not a chat.
@@ -1328,19 +1305,9 @@ pub fn harness_spawn(
             },
         );
     });
-    let wait_store = codex_store.clone();
-    let stdout_store = codex_store;
     thread::spawn(move || {
         for line in BufReader::new(stdout).lines() {
             let Ok(line) = line else { break };
-            if let Some(store) = &stdout_store {
-                if line.contains("\"turn/completed\"")
-                    || line.contains("\"item/started\"")
-                    || line.contains("\"account/updated\"")
-                {
-                    store.sync_auth();
-                }
-            }
             if stdout_tx.send(line).is_err() {
                 break;
             }
@@ -1369,9 +1336,6 @@ pub fn harness_spawn(
         let code = child.wait().ok().and_then(|status| status.code());
         // Deliver the final batched lines before the exit that follows them.
         let _ = stdout_drained.recv_timeout(OUTPUT_DRAIN_WAIT);
-        if let Some(store) = wait_store {
-            store.sync_auth();
-        }
         let mut seq = 0;
         if let Some(host) = wait_app.try_state::<HarnessHost>() {
             if host.remove_if_pid(&wait_id, wait_pid).is_some() {

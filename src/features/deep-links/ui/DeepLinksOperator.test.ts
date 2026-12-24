@@ -63,7 +63,7 @@ async function open(link: string): Promise<AddToChatRequest[]> {
 it.each([
   "/operator list my sessions",
   "/OPERATOR list my sessions",
-  "  /Mono list my sessions",
+  "  /Fibril list my sessions",
 ])("%j: nothing reaches the composer, and the alert says why", async (text) => {
   const seen = await open(buildDeepLink(text));
   expect(seen).toHaveLength(0);

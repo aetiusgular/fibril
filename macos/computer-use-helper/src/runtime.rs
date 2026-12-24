@@ -32,6 +32,8 @@ pub const MAX_MANIFEST: usize = 64 * 1024;
 const INIT_TIMEOUT: Duration = Duration::from_secs(20);
 pub const CALL_TIMEOUT: Duration = Duration::from_secs(120);
 /// Stop does not wait longer than this for Cua to close its recording.
+/// A look at the cursor holds the runtime, so it may not take long.
+const CURSOR_TIMEOUT: Duration = Duration::from_secs(2);
 const STOP_RECORDING_TIMEOUT: Duration = Duration::from_secs(2);
 /// The largest screenshot the helper writes for a call it logs itself.
 const MAX_SCREENSHOT: usize = 16 * 1024 * 1024;
@@ -439,6 +441,29 @@ impl Runtimes {
             runtime.log_call(name, &arguments, &reply);
         }
         reply
+    }
+
+    /// Where Cua's cursor is, in points of the screen, for Fibril's live
+    /// picture: Cua leaves it out of its pictures. `busy` while the agent's
+    /// own call runs, which this never waits for.
+    pub fn cursor(&self, id: &str) -> Result<Value, String> {
+        let slot = self.slot(id).ok_or("Not running")?;
+        let mut runtime = match slot.runtime.try_lock() {
+            Ok(runtime) => runtime,
+            Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+            Err(TryLockError::WouldBlock) => return Ok(json!({"busy": true})),
+        };
+        let reply = runtime.client.request(
+            "tools/call",
+            json!({"name": "get_agent_cursor_state", "arguments": {}}),
+            CURSOR_TIMEOUT,
+        )?;
+        let said = &reply["structuredContent"];
+        let at = |axis: &str| said["position"][axis].as_f64().filter(|n| n.is_finite());
+        Ok(match (said["enabled"].as_bool(), at("x"), at("y")) {
+            (Some(true), Some(x), Some(y)) => json!({"x": x, "y": y}),
+            _ => json!({}),
+        })
     }
 
     pub fn stop(&self, id: &str, mouse: &dyn Mouse) -> StopReport {

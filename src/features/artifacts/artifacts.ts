@@ -1,4 +1,4 @@
-import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import { invoke } from "@tauri-apps/api/core";
 import type { Block, Session } from "../sessions/model/session";
 
 /** Extend this union when a renderer and storage support for a new kind exist. */
@@ -30,10 +30,6 @@ export function artifactLabel(kind: ArtifactKind): string {
   }
 }
 
-/** Where the app's own scheme serves an `html` artifact to its sandboxed frame. */
-export function htmlArtifactUrl(id: string): string {
-  return convertFileSrc(id, "monoartifact");
-}
 
 export function listArtifacts(): Promise<Artifact[]> {
   return invoke("artifacts_list");
@@ -51,9 +47,6 @@ export async function saveArtifact(
   return saved;
 }
 
-export function deleteArtifact(id: string): Promise<void> {
-  return invoke("artifacts_delete", { id });
-}
 
 export function artifactCards(blocks: readonly Block[]): ArtifactCard[] {
   const cards = new Map<string, ArtifactCard>();

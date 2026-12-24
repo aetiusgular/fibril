@@ -112,12 +112,13 @@ export function applyHarnessEvent(
     case "approval.requested":
       return attachApproval(session, event);
     case "approval.resolved": {
-      const at = session.blocks.findIndex((block) => block.approval?.requestId === event.requestId);
+      // The newest one: a harness counts its questions from 1 again after each start.
+      const at = session.blocks.map((block) => block.approval?.requestId).lastIndexOf(event.requestId);
       const blocks = session.blocks.map((block, index) =>
         // A call queued behind the question has not run yet either.
         at >= 0 && index > at && block.tool?.startedAt != null && block.tool.durationMs == null && !block.approval && /^(in_progress|pending|running)$/.test(block.tool.status ?? "in_progress")
           ? { ...block, tool: { ...block.tool, startedAt: Date.now() } }
-          : block.approval?.requestId === event.requestId
+          : block.approval && index === at
           ? {
               ...block,
               approval: { ...block.approval, decided: event.decision },
@@ -521,7 +522,6 @@ type UserTurnExtra = {
   fibril?: boolean;
   intent?: Block["intent"];
   appRequestId?: string;
-  monoSessionCompletion?: Block["monoSessionCompletion"];
 };
 
 function userTurnFields(extra?: UserTurnExtra) {
@@ -533,9 +533,6 @@ function userTurnFields(extra?: UserTurnExtra) {
     ...(extra?.fibril ? { fibril: true } : {}),
     ...(extra?.intent ? { intent: extra.intent } : {}),
     ...(extra?.appRequestId ? { appRequestId: extra.appRequestId } : {}),
-    ...(extra?.monoSessionCompletion
-      ? { monoSessionCompletion: extra.monoSessionCompletion }
-      : {}),
   };
 }
 
@@ -828,7 +825,7 @@ function upsertKeyedStatus(
   const trimmed = text.trim();
   const turnStart = lastMatchingBlock(
     session.blocks,
-    // Mono outbox bubbles and mid-turn follow-ups do not start a new turn.
+    // Mid-turn follow-ups do not start a new turn.
     (block) =>
       block.role === "user" &&
       (block.sentAt == null || block.startedAt != null) &&

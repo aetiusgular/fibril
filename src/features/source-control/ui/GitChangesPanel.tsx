@@ -1170,7 +1170,7 @@ export function GitSyncActions({
   );
 }
 
-export function FileSection({
+function FileSection({
   title,
   count,
   open,
@@ -1271,7 +1271,7 @@ type ChangeRowProps = {
   onFolderAction: (relative: string, action: "stage" | "unstage") => void;
 };
 
-export function ChangeList({ files, view, ...rest }: ChangeRowProps) {
+function ChangeList({ files, view, ...rest }: ChangeRowProps) {
   const tree = useMemo(() => buildChangeTree(files), [files]);
   if (view === "tree") {
     return <ChangeDirChildren dir={tree} depth={0} {...rest} />;
@@ -1715,7 +1715,7 @@ function useDiffIndex(
 }
 
 /** The last Git status read for a checkout, shared so other views open on it. */
-export function cachedIndex(cwd: string | undefined): GitDiffIndex | null {
+function cachedIndex(cwd: string | undefined): GitDiffIndex | null {
   if (!cwd || cwd === "~") return null;
   const index = indexByCwd.get(cwd);
   if (!index) return null;
@@ -1766,7 +1766,7 @@ export function rememberIndex(cwd: string, index: GitDiffIndex | null) {
   }
 }
 
-export function sameIndex(prev: GitDiffIndex | null, next: GitDiffIndex): boolean {
+function sameIndex(prev: GitDiffIndex | null, next: GitDiffIndex): boolean {
   if (!prev) return false;
   if (
     prev.branch !== next.branch ||

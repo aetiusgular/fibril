@@ -398,15 +398,19 @@ describe("tools and models", () => {
           provider: "anthropic",
           reasoning: true,
           contextWindow: 200000,
+          input: ["text", "image"],
         },
         {
           id: "gpt-4o",
           name: "GPT-4o",
           provider: "openai",
           reasoning: false,
+          input: ["text"],
         },
       ],
     });
+    // Pi says which of them read pictures.
+    expect(models.map((model) => model.vision)).toEqual([true, false]);
     expect(models.map((model) => model.id)).toEqual([
       "pi:anthropic/claude-sonnet-4-20250514",
       "pi:openai/gpt-4o",

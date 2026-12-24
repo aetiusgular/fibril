@@ -2,7 +2,7 @@ import {
   editProjectContext,
   readProjectContext,
 } from "../../project-context/model/projectContext";
-import { MEMORY_ENTRY_MAX, redactSecrets } from "../../monos/model/monoMemory";
+import { MEMORY_ENTRY_MAX, redactSecrets } from "./memoryText";
 import { addProjectMemory, replaceProjectMemory } from "./projectMemory";
 
 /**

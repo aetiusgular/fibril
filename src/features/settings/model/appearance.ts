@@ -591,7 +591,7 @@ export function activateWindowAppearance() {
 }
 
 /** Keeps the "system" preference in sync when the OS flips appearance. */
-export function watchSystemColorScheme() {
+function watchSystemColorScheme() {
   const query = systemQuery();
   if (!query) return;
   query.addEventListener("change", () => {
@@ -656,7 +656,7 @@ export function saveBodyGlass(value: boolean) {
   writeFlag(BODY_KEY, value);
 }
 
-export function applyBodyGlass(value: boolean) {
+function applyBodyGlass(value: boolean) {
   document.documentElement.classList.toggle("glass-body", value);
   return value;
 }

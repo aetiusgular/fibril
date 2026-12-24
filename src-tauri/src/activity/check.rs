@@ -173,8 +173,8 @@ fn data_sub(data_dir: Option<&str>, sub: &str) -> Option<String> {
 /// Claude Code's (`CLAUDE_CONFIG_DIR`, harness.rs:1426): `projects`,
 /// `shell-snapshots`, `session-env`, `file-history`, `todos`, `statsig`,
 /// `debug` (Claude Code 2.1.304 strings). Codex's (`CODEX_HOME`,
-/// harness.rs:1168, :1433): `codex_mono_store.rs` STATE_NAMES less
-/// `memories` and `backups`, which are not caches. Settings, config,
+/// harness.rs): less `memories` and `backups`, which are not caches.
+/// Settings, config,
 /// credentials and `.claude.json` stay guarded.
 const HARNESS_HOME_NOISE: &[&str] = &[
     "projects",
@@ -209,8 +209,7 @@ fn harness_runs(path: &str, home_dir: &str) -> bool {
 }
 
 /// The only writes in the data folder that are noise: a harness home's
-/// session state, `provider-accounts/<provider>/<id>/<state>` or
-/// `codex-monos/<id>/<state>` (review X6).
+/// session state, `provider-accounts/<provider>/<id>/<state>` (review X6).
 fn data_noise(path: &str, data_dir: Option<&str>) -> bool {
     let Some(base) = data_sub(data_dir, "") else {
         return false;
@@ -228,7 +227,6 @@ fn data_noise(path: &str, data_dir: Option<&str>) -> bool {
     }
     let state = match parts.as_slice() {
         ["provider-accounts", _, _, state, ..] => state,
-        ["codex-monos", _, state, ..] => state,
         _ => return false,
     };
     HARNESS_HOME_NOISE.contains(state)
@@ -2717,7 +2715,7 @@ mod tests {
         for path in [
             format!("{data}/provider-accounts/claude/a1/shell-snapshots/snapshot-zsh-1.sh"),
             format!("{data}/provider-accounts/claude/a1/session-env/x/hook.sh"),
-            format!("{data}/codex-monos/m1/shell_snapshots/s.sh"),
+            format!("{data}/provider-accounts/codex/m1/shell_snapshots/s.sh"),
             "/Users/t/.claude/shell-snapshots/snapshot-zsh-1.sh".to_string(),
             "/Users/t/.claude/session-env/x/hook.sh".to_string(),
             "/Users/t/.codex/shell_snapshots/s.sh".to_string(),
@@ -2731,7 +2729,7 @@ mod tests {
             Some(data)
         ));
         assert!(noise_path(
-            &format!("{data}/codex-monos/m1/logs/x.log"),
+            &format!("{data}/provider-accounts/codex/m1/logs/x.log"),
             false,
             Some(data)
         ));
@@ -2757,13 +2755,13 @@ mod tests {
                     "5",
                     5,
                     "write",
-                    &format!("{base}/codex-monos/a/config.toml"),
+                    &format!("{base}/provider-accounts/codex/a/config.toml"),
                 ),
                 es(
                     "6",
                     6,
                     "write",
-                    &format!("{base}/codex-monos/a/sessions/2026/r.jsonl"),
+                    &format!("{base}/provider-accounts/codex/a/sessions/2026/r.jsonl"),
                 ),
                 es(
                     "7",
@@ -2787,7 +2785,7 @@ mod tests {
                     "10",
                     10,
                     "write",
-                    &format!("{base}/codex-monos/a/../a/auth.json"),
+                    &format!("{base}/provider-accounts/codex/a/../a/auth.json"),
                 ),
             ],
             &[],

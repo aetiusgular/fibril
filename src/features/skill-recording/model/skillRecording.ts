@@ -41,8 +41,7 @@ export function isPersonTurn(block: Block): boolean {
   return (
     block.role === "user" &&
     !block.draft &&
-    !block.internal &&
-    !block.monoSessionCompletion
+    !block.internal
   );
 }
 
@@ -61,7 +60,7 @@ export type RecordSkillMenu =
 
 /**
  * Whether the plus menu offers "Record a skill". `available` is false for
- * remote sessions, Monos, Inbox asks and ephemeral chats, which the session
+ * remote sessions, Inbox asks and ephemeral chats, which the session
  * pane already works out for the other per-chat entries.
  */
 export function recordSkillMenu(input: {

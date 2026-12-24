@@ -5,7 +5,6 @@ const SHOW_REMAINING_USAGE_KEY = "fibril.showRemainingUsage";
 const MASK_EMAILS_KEY = "fibril.maskEmails";
 const COMPOSER_AUTOCORRECT_KEY = "fibril.composerAutocorrect";
 const TABS_ACROSS_PROJECTS_KEY = "fibril.tabsAcrossProjects";
-const RAIL_MONOS_PINNED_KEY = "fibril.railMonosPinned";
 export const PACED_REVEAL_KEY = "fibril.pacedReveal";
 
 export const SHOW_REMAINING_USAGE_DEFAULT = false;
@@ -14,7 +13,6 @@ export const MASK_EMAILS_DEFAULT = true;
 // a double space to a period, capitals), Mac finding 8.2.
 export const COMPOSER_AUTOCORRECT_DEFAULT = false;
 export const TABS_ACROSS_PROJECTS_DEFAULT = true;
-export const RAIL_MONOS_PINNED_DEFAULT = false;
 
 /** Fired on `window` whenever the usage meter direction flips (detail: boolean). */
 export const SHOW_REMAINING_USAGE_CHANGE_EVENT =
@@ -27,9 +25,6 @@ export const COMPOSER_AUTOCORRECT_CHANGE_EVENT =
 /** Fired on `window` whenever the tab strip's project grouping flips (detail: boolean). */
 export const TABS_ACROSS_PROJECTS_CHANGE_EVENT =
   "fibril:tabsacrossprojectschange";
-/** Fired on `window` whenever Monos are pinned to or unpinned from the icon rail (detail: boolean). */
-export const RAIL_MONOS_PINNED_CHANGE_EVENT = "fibril:railmonospinnedchange";
-
 function flagStore(key: string, fallback: boolean, event: string) {
   // Holds a saved value only while storage failed to keep it, so the switch
   // still flips for this window when localStorage is unavailable.
@@ -80,11 +75,6 @@ const tabsAcrossProjects = flagStore(
   TABS_ACROSS_PROJECTS_DEFAULT,
   TABS_ACROSS_PROJECTS_CHANGE_EVENT,
 );
-const railMonosPinned = flagStore(
-  RAIL_MONOS_PINNED_KEY,
-  RAIL_MONOS_PINNED_DEFAULT,
-  RAIL_MONOS_PINNED_CHANGE_EVENT,
-);
 const pacedReveal = flagStore(
   PACED_REVEAL_KEY,
   true,
@@ -106,7 +96,7 @@ export const saveMaskEmails = maskEmails.save;
 export const subscribeMaskEmails = maskEmails.subscribe;
 export const useMaskEmails = maskEmails.useFlag;
 
-/** Session and mono composers spell check and autocorrect what you type. */
+/** Composers spell check and autocorrect what you type. */
 export const loadComposerAutocorrect = composerAutocorrect.load;
 export const saveComposerAutocorrect = composerAutocorrect.save;
 export const subscribeComposerAutocorrect = composerAutocorrect.subscribe;
@@ -118,8 +108,3 @@ export const loadTabsAcrossProjects = tabsAcrossProjects.load;
 export const subscribeTabsAcrossProjects = tabsAcrossProjects.subscribe;
 export const useTabsAcrossProjects = tabsAcrossProjects.useFlag;
 
-/** Monos sit at the top of the icon rail instead of inside the project picker. */
-export const loadRailMonosPinned = railMonosPinned.load;
-export const saveRailMonosPinned = railMonosPinned.save;
-export const subscribeRailMonosPinned = railMonosPinned.subscribe;
-export const useRailMonosPinned = railMonosPinned.useFlag;

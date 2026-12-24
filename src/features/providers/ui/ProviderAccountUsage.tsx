@@ -82,7 +82,7 @@ export function AccountUsageRefresh({ usage }: { usage: AccountUsage }) {
 }
 
 /** Titled 5h / weekly / monthly windows an account has data for. */
-export function meterWindows(
+function meterWindows(
   limits: ProviderRateLimits | undefined,
 ): { title: string; window: RateLimitWindow }[] {
   return [
@@ -220,7 +220,7 @@ function MeterSkeleton() {
 }
 
 /** Bar colour by percent used; shared with the footer usage chip. */
-export function barClass(pct: number): string {
+function barClass(pct: number): string {
   if (pct >= 90) return "bg-red-400";
   if (pct >= 80) return "bg-amber-400";
   return "bg-content/45";

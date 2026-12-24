@@ -5,13 +5,13 @@ import {
 } from "../../server-locality/model/locality";
 import { chatContextPrefs } from "../../session-preamble/model/chatContext";
 import { readProjectContext } from "../../project-context/model/projectContext";
-import { MEMORY_ENTRY_MAX, sinceDate } from "../../monos/model/monoMemory";
+import { MEMORY_ENTRY_MAX, sinceDate } from "./memoryText";
 import { memoryEntries, searchProjectMemory } from "./projectMemory";
 import { propose } from "./proposals";
 
 /**
  * #36: the app CLI's memory actions in a regular session with app access
- * (/operator). Monos keep their own memory; this is the project's.
+ * (/operator).
  *
  * An agent can read and search, and propose. A proposal is stored and
  * answered at once, because a CLI call times out after 35 seconds; nothing

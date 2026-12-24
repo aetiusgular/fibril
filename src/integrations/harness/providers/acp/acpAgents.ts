@@ -131,7 +131,7 @@ export async function testAgent(agent: AcpAgent): Promise<AgentTest> {
   try {
     const { path, args } = await resolveAgent(agent);
     const cwd = await homeDir();
-    await spawnChild(probe, path, args, cwd, undefined, "acp", undefined, undefined, agent.command[0]);
+    await spawnChild(probe, path, args, cwd, undefined, "acp", undefined, agent.command[0]);
     // npx and uvx may download the agent first.
     const hello = await acp.request<{ agentInfo?: { name?: string; version?: string } }>("initialize", {
       protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false }, clientInfo: { name: "fibril", version: "0.1.0" },

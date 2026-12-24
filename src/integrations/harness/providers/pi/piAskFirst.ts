@@ -3,7 +3,7 @@ import type { HarnessToolAccess } from "../../core/types";
 import { isPageTool } from "../../../../features/page-agent/model/pageTools";
 import { chatFolders, pathsInsideChatFolders } from "../../../../features/tool-access/model/chatFolders";
 import type { PiExtensionUiRequest } from "./piProtocol";
-import { asRecord, connectionTool, stringField, toolKindFromName } from "./piProtocol";
+import { asRecord, connectionTool, stringField, throughAdapter, toolKindFromName } from "./piProtocol";
 
 /** The title our extension (src-tauri/resources/pi/ask-first.ts) asks under. */
 export const TOOL_CALL_TITLE = "fibril:tool-call";
@@ -15,9 +15,10 @@ export function toolCallFromConfirm(request: PiExtensionUiRequest): PiToolCall |
   if (request.method !== "confirm" || request.title !== TOOL_CALL_TITLE) return null;
   try {
     const body = asRecord(JSON.parse(request.message));
-    const tool = stringField(body, "tool");
-    if (!tool) return null;
-    return { tool, callId: stringField(body, "callId") ?? undefined, input: asRecord(body?.input) ?? {}, kind: toolKindFromName(tool) };
+    const called = stringField(body, "tool");
+    if (!called) return null;
+    const { name: tool, input } = throughAdapter(called, asRecord(body?.input) ?? {});
+    return { tool, callId: stringField(body, "callId") ?? undefined, input, kind: toolKindFromName(tool) };
   } catch {
     return null;
   }

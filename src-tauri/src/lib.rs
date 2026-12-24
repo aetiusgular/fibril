@@ -15,7 +15,7 @@ mod chat_background;
 mod checkpoint;
 mod claude_plugin;
 mod claude_sessions;
-mod codex_mono_store;
+mod codex_threads;
 mod control;
 pub mod control_cli;
 mod cursor_store;
@@ -48,10 +48,6 @@ mod menu;
 mod mobile_access;
 mod mobile_router;
 mod model_setup;
-mod mono;
-#[cfg(target_os = "macos")]
-mod mono_chat;
-mod mono_transcript;
 mod notes;
 mod notifications;
 pub mod page_mcp;
@@ -401,7 +397,6 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             {
                 quick_composer::init(app.handle())?;
-                mono_chat::init(app.handle())?;
                 macos::install_dock_menu(app.handle());
                 if let Some(window) = app.get_webview_window("main") {
                     macos::install(&window);
@@ -652,9 +647,6 @@ pub fn run() {
             harness::harness_resolve_antigravity,
             harness::harness_free_port,
             harness::harness_spawn,
-            codex_mono_store::codex_mono_store_prepare,
-            codex_mono_store::codex_mono_store_copy,
-            codex_mono_store::codex_mono_store_restore_agent_state,
             provider_session_transfer::provider_session_transfer,
             harness::harness_write,
             harness::harness_kill,
@@ -713,10 +705,6 @@ pub fn run() {
             session_store::cancel_session_search,
             session_store::session_get,
             session_store::session_tool_detail,
-            mono_transcript::mono_session_get,
-            mono_transcript::mono_session_page,
-            mono_transcript::mono_session_upsert,
-            mono_transcript::mono_session_find,
             session_store::session_delete,
             session_store::session_set_archived,
             session_store::session_set_pinned,
@@ -736,9 +724,6 @@ pub fn run() {
             notes::notes_delete,
             notes::notes_save_image,
             notes::notes_image_path,
-            mono::mono_load,
-            mono::mono_read,
-            mono::mono_save,
             checkpoint::session_checkpoint_ensure,
             checkpoint::session_checkpoint_begin_turn,
             checkpoint::session_checkpoint_finish_turn,
@@ -794,28 +779,6 @@ pub fn run() {
             quick_composer::git_popup::quick_git_complete,
             #[cfg(target_os = "macos")]
             quick_composer::git_popup::quick_composer_dismiss,
-            #[cfg(target_os = "macos")]
-            mono_chat::mono_chat_sync,
-            #[cfg(target_os = "macos")]
-            mono_chat::mono_chat_publish,
-            #[cfg(target_os = "macos")]
-            mono_chat::mono_chat_state,
-            #[cfg(target_os = "macos")]
-            mono_chat::mono_chat_ready,
-            #[cfg(target_os = "macos")]
-            mono_chat::mono_chat_action,
-            #[cfg(target_os = "macos")]
-            mono_chat::mono_chat_take,
-            #[cfg(target_os = "macos")]
-            mono_chat::mono_chat_accept,
-            #[cfg(target_os = "macos")]
-            mono_chat::mono_chat_reply,
-            #[cfg(target_os = "macos")]
-            mono_chat::mono_chat_keep_alive,
-            #[cfg(target_os = "macos")]
-            mono_chat::mono_chat_switch,
-            #[cfg(target_os = "macos")]
-            mono_chat::mono_menu_bar_set_visible,
             window_transfer::stage_window_transfer,
             window_transfer::load_window_tabs,
             window_transfer::hold_window_tabs,
@@ -924,8 +887,6 @@ pub fn run() {
                 .iter()
                 .any(|window| window.label() != label);
             control::window_closed(handle, &label);
-            #[cfg(target_os = "macos")]
-            mono_chat::window_closed(handle, &label);
             if !other_window {
                 reap_harness_children(handle);
             } else {

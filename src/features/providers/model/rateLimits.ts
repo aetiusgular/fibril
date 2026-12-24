@@ -14,7 +14,7 @@ export type RateLimitWindow = {
   resetsAt: number | null;
 };
 
-export type RateLimitResetCredit = {
+type RateLimitResetCredit = {
   id: string;
   resetType: "codexRateLimits" | "unknown";
   status: "available" | "redeeming" | "redeemed" | "unknown";
@@ -48,8 +48,6 @@ export const SESSION_WINDOW_MINUTES = 300;
 export const DAILY_WINDOW_MINUTES = 1_440;
 export const WEEKLY_WINDOW_MINUTES = 10_080;
 export const MONTHLY_WINDOW_MINUTES = 43_200;
-export const RATE_LIMIT_POLL_MS = 15 * 60_000;
-export const RATE_LIMIT_MIN_REFETCH_MS = 5 * 60_000;
 
 const WINDOW_DURATION_TOLERANCE_MINUTES = 1;
 

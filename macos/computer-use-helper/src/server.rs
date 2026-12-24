@@ -9,6 +9,7 @@
 //! | `start` | `runtime`, `manifest`, `watch` (optional) | `pid`, `recording` (`on`, `error`) |
 //! | `tools` | `runtime` | `tools` |
 //! | `call` | `runtime`, `name`, `arguments` | `result` |
+//! | `cursor` | `runtime` | `cursor`: `x`, `y` on the screen, or `busy`, or neither |
 //! | `stop` | `runtime` | `ended`, `releasedButtons`, `warning` |
 //! | `resolve` | `query` | `app` or null |
 //! | `permissions` | `ask` (optional) | `accessibility`, `screenRecording` |
@@ -175,6 +176,15 @@ pub fn handle(shared: &Shared, request: &Value) -> Value {
                 .unwrap_or_else(|| json!({}));
             match shared.runtimes.call(runtime, name, arguments) {
                 Ok(result) => ok(&id, json!({"result": result})),
+                Err(error) => fail(&id, error),
+            }
+        }
+        Some("cursor") => {
+            let Some(runtime) = str_field(request, "runtime") else {
+                return fail(&id, "cursor needs runtime");
+            };
+            match shared.runtimes.cursor(runtime) {
+                Ok(cursor) => ok(&id, json!({"cursor": cursor})),
                 Err(error) => fail(&id, error),
             }
         }
@@ -395,6 +405,8 @@ while IFS= read -r line; do
     say "call drag"
     sleep 5 </dev/null >/dev/null
     reply '{"content":[{"type":"text","text":"dragged"}]}' ;;
+  *'"get_agent_cursor_state"'*)
+    reply '{"content":[],"structuredContent":{"enabled":true,"position":{"x":12.5,"y":40}}}' ;;
   *'"tools/call"'*)
     name=$(printf '%s' "$line" | sed -n 's/.*"name":"\([a-z_]*\)".*/\1/p')
     say "call $name"
@@ -670,6 +682,32 @@ say eof
         assert!(records[0].1.get("screenshot").is_none());
         stop(&shared, "rt");
         stop(&shared, "off");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_look_at_the_cursor_never_waits_for_the_agents_call() {
+        let (root, shared) = with_driver("cursor");
+        assert_eq!(start(&shared, "rt", MANIFEST)["ok"], true);
+        let look = || handle(&shared, &json!({"id": 9, "op": "cursor", "runtime": "rt"}));
+        assert_eq!(look()["cursor"], json!({"x": 12.5, "y": 40.0}));
+        assert_eq!(
+            call(&shared, "rt", "get_agent_cursor_state")["ok"],
+            false,
+            "never an agent's"
+        );
+        let dragging = {
+            let shared = shared.clone();
+            thread::spawn(move || call(&shared, "rt", "drag"))
+        };
+        let since = std::time::Instant::now();
+        while look()["cursor"] != json!({"busy": true}) {
+            assert!(since.elapsed() < Duration::from_secs(4), "never busy");
+            thread::sleep(Duration::from_millis(20));
+        }
+        stop(&shared, "rt");
+        dragging.join().unwrap();
+        assert_eq!(look()["ok"], false);
         let _ = fs::remove_dir_all(&root);
     }
 

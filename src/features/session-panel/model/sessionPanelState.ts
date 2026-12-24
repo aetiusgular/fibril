@@ -123,16 +123,14 @@ export function subscribeSessionPanelOpen(onStoreChange: () => void) {
 }
 
 /**
- * Whether a session gets the panel at all. A Mono has its own Details panel,
- * an orchestration worker is shown inside its lead, and an Inbox conversation
+ * Whether a session gets the panel at all. An
+ * orchestration worker is shown inside its lead, and an Inbox conversation
  * is a temporary aside. A session with nothing in it yet has nothing to show.
  */
 export function sessionHasPanel(
   session: Pick<Session, "blocks" | "inboxAsk" | "orchestrationLeadId">,
-  isMono: boolean,
 ): boolean {
   return (
-    !isMono &&
     !session.orchestrationLeadId &&
     !session.inboxAsk &&
     session.blocks.length > 0

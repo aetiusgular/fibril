@@ -141,8 +141,6 @@ export async function fetchDevinRateLimits(): Promise<ProviderRateLimits> {
   return errorRateLimits("devin", result.error?.trim() || "Devin usage unavailable");
 }
 
-export type CodexRateLimitResetOutcome =
-  "reset" | "nothingToReset" | "noCredit" | "alreadyRedeemed";
 
 type ClaudeUsageFetch = {
   status: "ok" | "error" | "unavailable" | string;
@@ -228,33 +226,6 @@ export async function fetchCodexRateLimits(
   }
 }
 
-export async function consumeCodexRateLimitResetCredit(
-  creditId?: string,
-  accountId = "default",
-): Promise<CodexRateLimitResetOutcome> {
-  const path = (await resolveCodexBinary()).path;
-  const cwd = await homeDir();
-  const result = await requestCodexAccount<unknown>(
-    path,
-    cwd,
-    "account/rateLimitResetCredit/consume",
-    {
-      idempotencyKey: crypto.randomUUID(),
-      ...(creditId ? { creditId } : {}),
-    },
-    accountId,
-  );
-  const outcome = asRecord(result)?.outcome;
-  if (
-    outcome === "reset" ||
-    outcome === "nothingToReset" ||
-    outcome === "noCredit" ||
-    outcome === "alreadyRedeemed"
-  ) {
-    return outcome;
-  }
-  throw new Error("Codex returned an unknown reset result");
-}
 
 // Every probe reuses USAGE_CHILD_ID and kills whatever holds it first, so
 // probes for different accounts (footer, Settings, account picker) must not

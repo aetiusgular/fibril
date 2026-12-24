@@ -8,8 +8,7 @@
  * only, so `start` stays for the life of that conversation and the open chat
  * shows a line when the current text differs. `appReceiptKey` holds Fibril's
  * own parts (app access, preview status), which still reach a running chat
- * when they are new or change. The Mono mechanism (`planAgentContext`,
- * `recordAgentContext`) is separate.
+ * when they are new or change.
  */
 
 const KEY = "fibril.preambleReceipts";

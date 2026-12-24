@@ -31,11 +31,31 @@ export function useLiveApp(chatId: string, busy: boolean, visible: boolean): Liv
   return on ? frame : null;
 }
 
+type Size = { w: number; h: number };
+/** About the room the picture gets, in px: what keeps the cursor one size over windows of any size. */
+const ROOM = { w: 270, h: 288 };
+
+/** The agent's cursor over the picture. The drawing is fitted as the picture is, and glides between two looks. */
+function Cursor({ at, size }: { at: { x: number; y: number }; size: Size }) {
+  const scale = Math.max(size.w / ROOM.w, size.h / ROOM.h);
+  return (
+    <svg aria-hidden data-live-cursor viewBox={`0 0 ${size.w} ${size.h}`} preserveAspectRatio="xMidYMid meet" className="pointer-events-none absolute inset-0 size-full">
+      <g className="transition-transform duration-500 ease-out motion-reduce:transition-none" style={{ transform: `translate(${at.x * size.w}px, ${at.y * size.h}px) scale(${scale})` }}>
+        <path d="M0 0 L0 16 L4.4 12 L7.2 18.4 L10.2 17.1 L7.4 10.9 L13 10.6 Z" fill="var(--color-cs-local)" stroke="white" strokeWidth={1.4} strokeLinejoin="round" />
+      </g>
+    </svg>
+  );
+}
+
 export function LiveApp({ chatId, frame }: { chatId: string; frame: LiveFrame }) {
+  const [size, setSize] = useState<Size | null>(null);
   return (
     <PanelSection title={`Live, ${frame.app}`}>
       <div className="px-2" data-live-app={frame.app}>
-        <img src={frame.src} alt={`${frame.title ?? frame.app}, as it looks now`} title={frame.title} draggable={false} className="max-h-72 w-full rounded-lg border border-cs-line bg-cs-raised object-contain" />
+        <div className="relative flex overflow-hidden rounded-lg border border-cs-line bg-cs-raised">
+          <img src={frame.src} alt={`${frame.title ?? frame.app}, as it looks now`} title={frame.title} draggable={false} onLoad={(event) => { const { naturalWidth: w, naturalHeight: h } = event.currentTarget; if (w !== size?.w || h !== size.h) setSize({ w, h }); }} className="max-h-72 w-full object-contain" />
+          {frame.cursor && size ? <Cursor at={frame.cursor} size={size} /> : null}
+        </div>
         <div className="flex flex-wrap items-center gap-1.5 pt-2">
           <button type="button" className={BUTTON} onClick={() => showApp(chatId)}>Bring to front</button>
           <button type="button" className={BUTTON} onClick={() => void stopComputerUse(chatId)}>Stop</button>

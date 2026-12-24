@@ -24,7 +24,6 @@ export const SETTINGS_PAGES: Page[] = [
   { id: "notifications", label: "Notifications", icon: "bell", sections: ["inbox"] },
   {
     id: "advanced", label: "Advanced", icon: "more",
-    // Nothing in this window leads to a mono, so their page stays out.
     sections: ["keybindings", "environment", "worktrees", "archive", "activity"],
   },
 ];

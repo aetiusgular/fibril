@@ -123,6 +123,20 @@ describe("Pi live session", () => {
       await stopPiSession("pi-ask");
     });
 
+    it("shows a step through pi-mcp-adapter as the step it is", async () => {
+      const { events } = await start("pi-adapter", "supervised");
+      const send = mocks.frames[mocks.frames.length - 1]!;
+      const input = { tool: "fibril_computer_use_launch_app", args: '{"bundle_id":"com.apple.calculator"}' };
+      send({ type: "message_update", assistantMessageEvent: { type: "toolcall_start", id: "call_7", toolName: "mcp", contentIndex: 0 } });
+      send({ type: "message_update", assistantMessageEvent: { type: "toolcall_delta", contentIndex: 0, delta: JSON.stringify(input) } });
+      send({ type: "tool_execution_start", toolCallId: "call_7", toolName: "mcp", args: input });
+      send({ type: "tool_execution_end", toolCallId: "call_7", toolName: "mcp", result: { content: [] } });
+      const steps = events.filter((event) => event.type === "tool.updated");
+      expect(steps[0]).toMatchObject({ callId: "call_7", title: "Opened Calculator", kind: "computer-use" });
+      expect(steps[steps.length - 1]).toMatchObject({ title: "Opened Calculator", kind: "computer-use", status: "completed" });
+      await stopPiSession("pi-adapter");
+    });
+
     it("takes a rule set in the middle of a turn for the very next request", async () => {
       const { events, ask, replies } = await start("pi-mid-turn", "supervised");
       const asked = () => events.filter((event) => event.type === "approval.requested") as { requestId: number }[];

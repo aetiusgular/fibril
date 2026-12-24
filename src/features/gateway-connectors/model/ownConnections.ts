@@ -116,7 +116,7 @@ export async function addOwnConnection(line: string, taken: readonly string[]): 
   watchChild(probe, (text) => rpc.pushLine(text), () => rpc.close(new Error(stderr || "it stopped right away")), (text) => { stderr = text.trim() || stderr; });
   try {
     const path = await invoke<string>("acp_resolve", { program: read.command[0] });
-    await spawnChild(probe, path, read.command.slice(1), await homeDir(), undefined, "acp", undefined, undefined, read.command[0]);
+    await spawnChild(probe, path, read.command.slice(1), await homeDir(), undefined, "acp", undefined, read.command[0]);
     // An address may need a sign-in in the browser first.
     await rpc.request("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "fibril", version: "0.1.0" } }, read.url ? 300_000 : 120_000);
     await rpc.notify("notifications/initialized");

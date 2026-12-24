@@ -28,18 +28,6 @@ function getNullDrop(): PaneDrop | null {
   return null;
 }
 
-export function setExternalPaneDrop(next: PaneDrop | null) {
-  if (
-    drop?.fromId === next?.fromId &&
-    drop?.overId === next?.overId &&
-    drop?.edge === next?.edge
-  ) {
-    return;
-  }
-  if (drop == null && next == null) return;
-  drop = next;
-  for (const listener of listeners) listener();
-}
 
 export function subscribeExternalPaneDrop(listener: () => void) {
   listeners.add(listener);

@@ -8,13 +8,9 @@ import type { HarnessEvent, HarnessToolAccess } from "../../core/types";
 const sent: string[] = [];
 let onLine: ((line: string) => void) | undefined;
 
-vi.mock("./codexStore", () => ({
-  prepareCodexMonoContext: async () => ({ config: {}, hasThread: true }),
-}));
 vi.mock("../../core/child", () => ({
   resolveCodexBinary: async () => ({ path: "/fake/codex" }),
   spawnChild: async () => undefined,
-  restoreCodexMonoAgentState: async () => undefined,
   killChild: async () => undefined,
   unwatchChild: () => undefined,
   watchChild: (_id: string, line: (l: string) => void) => {

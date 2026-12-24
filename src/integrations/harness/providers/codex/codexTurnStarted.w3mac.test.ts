@@ -8,16 +8,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const sent: string[] = [];
 let onLine: ((line: string) => void) | undefined;
 
-vi.mock("./codexStore", () => ({
-  prepareCodexMonoContext: vi.fn(async () => ({
-    config: {},
-    hasThread: false,
-  })),
-}));
 vi.mock("../../core/child", () => ({
   resolveCodexBinary: async () => ({ path: "/fake/codex" }),
   spawnChild: vi.fn(async () => undefined),
-  restoreCodexMonoAgentState: vi.fn(async () => undefined),
   killChild: async () => undefined,
   unwatchChild: () => undefined,
   watchChild: (_id: string, line: (l: string) => void) => {

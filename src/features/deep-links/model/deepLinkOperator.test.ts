@@ -16,14 +16,12 @@ describe("parseDeepLink and /operator", () => {
     expect(OPERATOR_LINK_REASON).toBe("A link cannot turn on app access. Type /operator yourself.");
   });
 
-  it("refuses /operator in any case, alone, and the /mono and /fibril spellings", () => {
+  it("refuses /operator in any case, alone, and the /fibril spelling", () => {
     for (const text of [
       "/OPERATOR list my sessions",
       "/Operator list my sessions",
       "/operator",
       "/operator\nlist my sessions",
-      "/mono list my sessions",
-      "/MONO",
       "/fibril list my sessions",
       "/Fibril list my sessions",
     ]) {

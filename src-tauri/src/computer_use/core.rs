@@ -116,6 +116,8 @@ struct Seen {
     readings: Vec<(String, i64, i64)>,
     /// The window it last worked in.
     last: Option<(i64, i64)>,
+    /// Where Cua's cursor was on the screen when the live picture last asked.
+    cursor: Option<(f64, f64)>,
 }
 
 const MAX_READINGS: usize = 40;
@@ -223,6 +225,10 @@ pub struct Frame {
     /// Base64, as Cua gives it.
     pub image: String,
     pub mime: String,
+    /// Cua's cursor, which its pictures leave out: parts of the picture's
+    /// width and height, from its top left.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cursor: Option<(f64, f64)>,
 }
 
 /// How long an answer is kept for a model to collect.
@@ -949,6 +955,7 @@ impl Core {
                 .filter(|text| !text.is_empty())
         };
         let said = result.get("structuredContent").unwrap_or(&Value::Null);
+        let cursor = image.and_then(|_| self.cursor_in(chat, &helper, &id, pid, window));
         Ok(image.and_then(|image| {
             Some(Frame {
                 app: text(said.get("app_name"), 80).unwrap_or_else(|| "An app".into()),
@@ -958,8 +965,52 @@ impl Core {
                     Some("image/png") => "image/png".into(),
                     _ => "image/jpeg".into(),
                 },
+                cursor,
             })
         }))
+    }
+
+    /// Where Cua's cursor is in that window. The agent's own runtime knows
+    /// the cursor, `watcher` knows the window. While the agent's call runs the
+    /// last answer stands, since a look never waits for it.
+    fn cursor_in(
+        &self,
+        chat: &str,
+        helper: &HelperClient,
+        watcher: &str,
+        pid: i64,
+        window: i64,
+    ) -> Option<(f64, f64)> {
+        let runtime = self.lock().runtimes.get(chat)?.id.clone();
+        let said = helper
+            .request("cursor", json!({"runtime": runtime}), RESOLVE_TIMEOUT)
+            .ok()?;
+        let (x, y) = {
+            let mut inner = self.lock();
+            let seen = inner.seen.get_mut(chat)?;
+            let said = &said["cursor"];
+            if said["busy"] != true {
+                seen.cursor = said["x"].as_f64().zip(said["y"].as_f64());
+            }
+            seen.cursor?
+        };
+        let list = helper
+            .request(
+                "call",
+                json!({"runtime": watcher, "name": "list_windows", "arguments": {"pid": pid}}),
+                RESOLVE_TIMEOUT,
+            )
+            .ok()?;
+        let windows = list["result"]["structuredContent"]["windows"].as_array()?;
+        let bounds = &windows
+            .iter()
+            .find(|entry| entry["window_id"].as_i64() == Some(window))?["bounds"];
+        let part = |at: f64, from: &str, size: &str| {
+            let part =
+                (at - bounds[from].as_f64()?) / bounds[size].as_f64().filter(|n| *n > 0.0)?;
+            (0.0..=1.0).contains(&part).then_some(part)
+        };
+        Some((part(x, "x", "width")?, part(y, "y", "height")?))
     }
 
     /// Brings that window to the front, on the person's click.
@@ -1758,6 +1809,15 @@ pub mod tests {
                             json!({"id": id, "ok": true, "pid": pid})
                         }
                         "tools" => json!({"id": id, "ok": true, "tools": [{"name": "click"}]}),
+                        "cursor" => {
+                            json!({"id": id, "ok": true, "cursor": {"x": 150.0, "y": 80.0}})
+                        }
+                        "call" if request["name"] == "list_windows" => {
+                            json!({"id": id, "ok": true, "result": {"structuredContent": {"windows": [
+                                {"window_id": 69, "bounds": {"x": 0, "y": 0, "width": 10, "height": 10}},
+                                {"window_id": 70, "bounds": {"x": 100, "y": 50, "width": 200, "height": 300}}
+                            ]}}})
+                        }
                         "call" if request["name"] == "get_window_state" => {
                             json!({"id": id, "ok": true, "result": {
                                 "content": [{"type": "text", "text": "a tree"}, {"type": "image", "data": "aGk=", "mimeType": "image/jpeg"}],
@@ -1936,11 +1996,15 @@ pub mod tests {
             (frame.app.as_str(), frame.image.as_str()),
             ("Calculator", "aGk=")
         );
+        // Cua leaves its cursor out of the picture, so where it is comes along.
+        assert_eq!(frame.cursor, Some((0.25, 0.1)));
         core.watch("c1").unwrap();
         let requests = log.lock().unwrap().clone();
         let starts: Vec<_> = requests.iter().filter(|r| r["op"] == "start").collect();
         assert_eq!(starts.len(), 2, "one for the agent, one that looks");
         assert_eq!(starts[1]["watch"], true);
+        let asked: Vec<_> = requests.iter().filter(|r| r["op"] == "cursor").collect();
+        assert_eq!(asked[0]["runtime"], starts[0]["runtime"], "the agent's own");
         assert_eq!(requests.last().unwrap()["runtime"], starts[1]["runtime"]);
         core.stop("c1");
         let last = log.lock().unwrap().last().unwrap().clone();

@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { invoke } from "@tauri-apps/api/core";
+import { setChatsRootForTest } from "../../chat-shell/model/chatHome";
 import { resolveProjectLocation } from "../../../platform/tauri/fs";
 import {
   forgetProjectLocation,
@@ -6,6 +8,7 @@ import {
   synchronizeProjectLocation,
 } from "./projectLocation";
 
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("../../../platform/tauri/fs", () => ({
   resolveProjectLocation: vi.fn(),
 }));
@@ -33,6 +36,18 @@ beforeEach(() => {
 });
 
 describe("project location synchronization", () => {
+  it("makes the folder of a chat without a project again when an empty one was cleared", async () => {
+    setChatsRootForTest("/data/chats");
+    vi.mocked(invoke).mockResolvedValue("/data/chats/abc-1f2e");
+    vi.mocked(resolveProjectLocation).mockResolvedValue({ path: "/data/chats/abc-1f2e", identity: "unix:1:3" });
+    await expect(synchronizeProjectLocation("/data/chats/abc-1f2e")).resolves.toMatchObject({ moved: false });
+    expect(invoke).toHaveBeenCalledWith("chat_home", { name: "abc-1f2e" });
+    vi.mocked(invoke).mockClear();
+    await synchronizeProjectLocation("/work/fibril");
+    expect(invoke).not.toHaveBeenCalled();
+    setChatsRootForTest("");
+  });
+
   it("records an identity and uses it to follow a rename", async () => {
     vi.mocked(resolveProjectLocation)
       .mockResolvedValueOnce({ path: "/work/fibril", identity: "unix:1:2" })

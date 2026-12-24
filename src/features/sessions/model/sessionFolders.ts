@@ -22,8 +22,6 @@ export type SessionFolder = {
 export type SessionFolderTarget =
   { kind: "existing"; folderId: string } | { kind: "new"; name: string };
 
-export type SessionListDropTarget =
-  { kind: "folder"; id: string } | { kind: "session"; id: string };
 
 export type SessionListEntry =
   | {
@@ -142,28 +140,6 @@ export function setFolderCollapsed(
   );
 }
 
-export function setFolderCustomColor(
-  folders: SessionFolder[],
-  folderId: string,
-  color: string | null,
-): SessionFolder[] {
-  const folder = folders.find((entry) => entry.id === folderId);
-  if (!folder) return folders;
-  if (color == null) {
-    if (folder.customColor == null) return folders;
-    return folders.map((entry) =>
-      entry.id === folderId ? withoutColors(entry) : entry,
-    );
-  }
-  const hex = parseCustomHex(color);
-  if (hex == null) return folders;
-  if (folder.customColor === hex && folder.colorIndex == null) return folders;
-  return folders.map((entry) =>
-    entry.id === folderId
-      ? { ...withoutColors(entry), customColor: hex }
-      : entry,
-  );
-}
 
 function sanitizeColorIndex(colorIndex: number | null): number | undefined {
   if (
@@ -320,10 +296,6 @@ function parseCustomHex(color: string | null | undefined): string | undefined {
   return color.toLowerCase();
 }
 
-function withoutColors(folder: SessionFolder): SessionFolder {
-  const { colorIndex: _index, customColor: _custom, ...rest } = folder;
-  return rest;
-}
 
 function uniqueIds(ids: string[]): string[] {
   const seen = new Set<string>();

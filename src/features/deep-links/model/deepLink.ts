@@ -5,7 +5,7 @@ import { consumeOperatorCommand } from "../../sessions/model/operatorCommand";
  * the main window. A link never sends anything. Anyone can write a link, on a
  * web page, in an email or in a file, so the text is treated as a stranger's:
  * it is cleaned, bounded, and shown in the composer for you to read first.
- * A prompt that starts with /operator (or /mono, /fibril) is refused: sent,
+ * A prompt that starts with /operator (or /fibril) is refused: sent,
  * it would give that chat app access, so only you may type it.
  *
  * The scheme must match `plugins.deep-link.desktop.schemes` in

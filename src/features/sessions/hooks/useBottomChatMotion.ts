@@ -30,8 +30,6 @@ const SPRING_MAX_LEAD_PX = 32;
 const SPRING_SETTLE_GRACE_MS = 500;
 /** Longest stretch of time one growth sample is spread over. */
 const SPRING_MAX_SAMPLE_FRAMES = 60;
-/** Mono replies can appear together; keep their glide below 1080px/second. */
-const CHAT_FOLLOW_MAX_SPEED = 18;
 
 export type FollowSpring = { velocity: number; growth: number };
 
@@ -50,14 +48,10 @@ export function stepFollowSpring(
   grew: number,
   frames: number,
   sampleFrames = frames,
-  maxSpeed = Infinity,
 ): number {
   if (grew < -1) spring.growth = 0;
   else {
-    const observed = Math.min(
-      maxSpeed,
-      Math.max(0, grew) / Math.max(0.25, sampleFrames),
-    );
+    const observed = Math.max(0, grew) / Math.max(0.25, sampleFrames);
     spring.growth += SPRING_GROWTH_EMA * (observed - spring.growth);
   }
   const lead = Math.min(spring.growth * 9, SPRING_MAX_LEAD_PX);
@@ -70,7 +64,6 @@ export function stepFollowSpring(
       h *
       ((SPRING_DAMPING * velocity + SPRING_STIFFNESS * diff) / SPRING_MASS -
         velocity);
-    velocity = Math.min(velocity, maxSpeed - spring.growth);
     offset = Math.max(0, offset - (velocity + spring.growth) * h);
   }
   spring.velocity = velocity;
@@ -97,30 +90,18 @@ export function useBottomChatMotion(
   enabled: boolean,
   stickToBottom: RefObject<boolean>,
   blocks: readonly Block[],
-  firstSend: boolean,
   animateGrowth = true,
-  historicalBlockIds?: ReadonlySet<string>,
-  /** Animate new messages in, as the window does. */
-  animateEntrances = true,
   /**
    * Until this time a wheel gesture of unknown direction may be scrolling
    * off the main thread; pinning would snap it back to the end.
    */
   holdUntil?: RefObject<number>,
-  /** Preserve the full movement and bound its speed for whole Mono replies. */
-  smoothReveals = false,
   /** Acknowledge native offsets written by the animation, including handoff. */
   onScrollAdjust?: (scroller: HTMLDivElement) => void,
 ) {
-  const latest = useRef({
-    blocks,
-    firstSend,
-    historicalBlockIds,
-    animateEntrances,
-  });
-  latest.current = { blocks, firstSend, historicalBlockIds, animateEntrances };
+  const latest = useRef(blocks);
+  latest.current = blocks;
   const update = useRef<(() => void) | null>(null);
-  const introduced = useRef(false);
   const growthUntil = useRef(animateGrowth ? Infinity : 0);
 
   // Declared before the measuring effect so the reply's end is known first.
@@ -141,22 +122,9 @@ export function useBottomChatMotion(
     const reducedMotion = window.matchMedia?.(
       "(prefers-reduced-motion: reduce)",
     );
-    const seen = new Set(latest.current.blocks.map((block) => block.id));
-    let scannedBlocks = latest.current.blocks;
+    const seen = new Set(latest.current.map((block) => block.id));
+    let scannedBlocks = latest.current;
     let scannedCount = scannedBlocks.length;
-    const entering = new Set<string>();
-    if (!introduced.current && latest.current.firstSend) {
-      for (const block of latest.current.blocks) {
-        if (
-          block.role === "user" &&
-          !block.draft &&
-          !latest.current.historicalBlockIds?.has(block.id)
-        )
-          entering.add(block.id);
-      }
-    }
-    introduced.current = true;
-    const entrances = new Set<Animation>();
     let anchor: HTMLElement | null = null;
     let anchorTop = 0;
     let width = scroller.clientWidth;
@@ -221,7 +189,6 @@ export function useBottomChatMotion(
             SPRING_MAX_SAMPLE_FRAMES,
             Math.max(0, now - lastStep) / SPRING_FRAME_MS,
           ),
-          smoothReveals ? CHAT_FOLLOW_MAX_SPEED : Infinity,
         );
       } else {
         offset *= Math.exp(-elapsed / FOLLOW_TIME_MS);
@@ -242,25 +209,17 @@ export function useBottomChatMotion(
       // inspect message IDs when the blocks change, not on every resize.
       let sentPrompt = false;
       if (
-        latest.current.blocks !== scannedBlocks ||
-        latest.current.blocks.length !== scannedCount
+        latest.current !== scannedBlocks ||
+        latest.current.length !== scannedCount
       ) {
-        scannedBlocks = latest.current.blocks;
+        scannedBlocks = latest.current;
         scannedCount = scannedBlocks.length;
         for (const block of scannedBlocks) {
           if (seen.has(block.id)) continue;
           seen.add(block.id);
-          if (
-            (block.role === "user" || block.role === "assistant") &&
-            !block.draft &&
-            !latest.current.historicalBlockIds?.has(block.id)
-          ) {
-            entering.add(block.id);
-            if (block.role === "user") sentPrompt = true;
-          }
+          if (block.role === "user" && !block.draft) sentPrompt = true;
         }
       }
-      const { animateEntrances } = latest.current;
       const following = stickToBottom.current;
       if (following && performance.now() < (holdUntil?.current ?? 0)) return;
       if (!following) {
@@ -286,22 +245,17 @@ export function useBottomChatMotion(
         wasFollowing = true;
 
         const animated = performance.now() < growthUntil.current;
-        // Without entrances the transcript brings a sent prompt in itself.
+        // The transcript brings a sent prompt in itself.
         if (
           resized ||
           reducedMotion?.matches ||
           !animated ||
-          (!animateEntrances && sentPrompt)
+          sentPrompt
         ) {
           reset();
         } else {
           const limit = Math.max(0, height * 0.75);
-          // Capping a whole reply's offset skips the rest of its movement
-          // immediately. Mono keeps that distance in the bounded glide.
-          offset = Math.max(
-            -limit,
-            smoothReveals ? offset + shift : Math.min(limit, offset + shift),
-          );
+          offset = Math.max(-limit, Math.min(limit, offset + shift));
           grown += shift;
           if (Math.abs(offset) >= SETTLED_PX) {
             content.style.transform = `translateY(${offset}px)`;
@@ -321,47 +275,9 @@ export function useBottomChatMotion(
           }
         }
       }
-
-      if (!following || reducedMotion?.matches || !animateEntrances) {
-        entering.clear();
-        return;
-      }
-      if (!entering.size) return;
-      for (const message of content.querySelectorAll<HTMLElement>(
-        "[data-chat-message]",
-      )) {
-        const id = message.dataset.chatMessage!;
-        if (!entering.delete(id)) continue;
-        if (!message.animate) continue;
-        const user = message.dataset.chatMessageRole === "user";
-        const origin = user ? "100% 100%" : "0% 100%";
-        const animation = message.animate(
-          [
-            {
-              opacity: 0,
-              transform: `translateY(${user ? 16 : 10}px) scale(${user ? 0.94 : 0.985})`,
-              transformOrigin: origin,
-            },
-            {
-              opacity: 1,
-              transform: "translateY(0) scale(1)",
-              transformOrigin: origin,
-            },
-          ],
-          {
-            duration: user ? 360 : 280,
-            easing: "cubic-bezier(0.22, 1, 0.36, 1)",
-          },
-        );
-        entrances.add(animation);
-        animation.onfinish = animation.oncancel = () =>
-          entrances.delete(animation);
-      }
     };
     const stop = () => {
       reset();
-      for (const animation of entrances) animation.cancel();
-      entrances.clear();
     };
     const pause = () => {
       const visibleTop = offset ? scroller.scrollTop - offset : null;
@@ -404,14 +320,7 @@ export function useBottomChatMotion(
       reducedMotion?.removeEventListener?.("change", stop);
       stop();
     };
-  }, [
-    scroller,
-    enabled,
-    stickToBottom,
-    holdUntil,
-    smoothReveals,
-    onScrollAdjust,
-  ]);
+  }, [scroller, enabled, stickToBottom, holdUntil, onScrollAdjust]);
 
   // Run after the transcript's pin/restore effects, before this commit paints.
   useLayoutEffect(() => update.current?.());

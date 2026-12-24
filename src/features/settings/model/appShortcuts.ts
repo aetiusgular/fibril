@@ -16,7 +16,6 @@ const APP_SHORTCUTS: [string, string, boolean][] = [
   ["App: Browse Files", "e", true],
   ["App: Toggle Sidebar", "b", false],
   ["App: Toggle Side Panel", "b", true],
-  ["App: Toggle Mono", "i", false],
   ["App: Go to File", "p", false],
   ["App: Command Palette", "p", true],
   ["View: Reload", "r", true],

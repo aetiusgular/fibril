@@ -9,7 +9,7 @@ import {
   searchMemory,
   supersedeMemoryEntry,
   type MemoryHit,
-} from "../../monos/model/monoMemory";
+} from "./memoryText";
 import {
   editProjectContext,
   readProjectContext,
@@ -20,7 +20,7 @@ import type { PreamblePart } from "../../session-preamble/model/preamble";
 
 /**
  * #36: project memory owned by Fibril. One Markdown file per project in the
- * app's data folder, with dated one-line entries, kept with the Mono memory
+ * app's data folder, with dated one-line entries, kept with the memory
  * code (add, supersede, remove, archive, budget). Each harness keeps memory
  * its own way and loses it on a switch; this one follows the project.
  *

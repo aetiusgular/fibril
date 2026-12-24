@@ -5,28 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { SettingsView } from "./SettingsView";
-import { rememberNotificationProjects } from "../../notifications/model/notificationProjects";
-import {
-  SETTINGS_INDEX,
-  SETTINGS_SECTIONS,
-  type SettingsSectionId,
-} from "../model/settings";
-import {
-  providerAccounts,
-  saveProviderAccount,
-} from "../../providers/model/providerAccounts";
-import {
-  clearCachedRateLimits,
-  setCachedRateLimits,
-} from "../../providers/model/rateLimitsCache";
-import { HARNESSES, HARNESS_TITLE } from "../../sessions/model/session";
-import { saveMaskEmails, saveShowRemainingUsage } from "../model/displayPrefs";
-import {
-  createMono,
-  findMono,
-  monoLook,
-  updateMono,
-} from "../../monos/model/mono";
+import { type SettingsSectionId } from "../model/settings";
+import { clearCachedRateLimits } from "../../providers/model/rateLimitsCache";
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(async () => undefined),

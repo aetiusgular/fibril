@@ -35,6 +35,12 @@ export function isChatHome(path: string | undefined): boolean {
   const base = pathKey(root);
   return key === base || key.startsWith(`${base}/`);
 }
+/** Empty folders of chats are cleared at launch; one that is written in again gets its folder back. */
+export async function keepChatHome(path: string): Promise<void> {
+  if (isRemoteProjectPath(path) || !isChatHome(path) || pathKey(path) === pathKey(root ?? "")) return;
+  const name = path.replace(/[\\/]+$/, "").split(/[\\/]/).pop();
+  await invoke("chat_home", { name });
+}
 /** Tests only. */
 export function setChatsRootForTest(path: string) {
   root = path;

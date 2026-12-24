@@ -281,8 +281,6 @@ export type HarnessSessionInput = {
   runtimeMode: RuntimeMode;
   /** Keep provider context in memory; Fibril owns the saved transcript. */
   ephemeral?: boolean;
-  /** Persist Codex context in Fibril's private Mono store. */
-  codexStore?: "mono";
   intent?: TurnIntent;
   /**
    * This session drives Fibril's control CLI, which reaches the app over

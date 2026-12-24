@@ -5,10 +5,6 @@ import {
 } from "../../../features/sessions/model/session";
 import { planTurnKey } from "../../../features/sessions/model/plan";
 import { sanitizeSessionForPersist } from "../../../features/sessions/data/sessionStore";
-import {
-  acknowledgeMonoMessage,
-  enqueueMonoMessage,
-} from "../../../features/monos/model/monoMessaging";
 import { previewFromTool } from "../providers/claude/claudeProtocol";
 import {
   appendUser,
@@ -740,71 +736,6 @@ describe("status blocks", () => {
       text: " ",
     });
     expect(session.blocks.map((block) => block.role)).toEqual(["user"]);
-  });
-
-  it("keeps the same keyed status across pending and accepted Mono follow-ups", () => {
-    let session = appendUser(newSession("pi", "/tmp"), "go");
-    session = applyHarnessEvent(session, {
-      type: "status",
-      key: "caveman",
-      text: "Working",
-    });
-    const id = session.blocks[1].id;
-    session = enqueueMonoMessage(session, {
-      id: "follow-up",
-      text: "Check the fallback too",
-      attachments: [],
-    });
-    session = applyHarnessEvent(session, {
-      type: "status",
-      key: "caveman",
-      text: "Still working",
-    });
-    expect(session.blocks.filter((block) => block.statusKey === "caveman"))
-      .toEqual([expect.objectContaining({ id, text: "Still working" })]);
-
-    session = acknowledgeMonoMessage(session, session.queuedMessages![0], {
-      mode: "follow-up",
-    });
-    session = applyHarnessEvent(session, {
-      type: "status",
-      key: "caveman",
-      text: "Checking the fallback",
-    });
-    expect(session.blocks.filter((block) => block.statusKey === "caveman"))
-      .toEqual([expect.objectContaining({ id, text: "Checking the fallback" })]);
-
-    session = applyHarnessEvent(session, {
-      type: "status",
-      key: "caveman",
-      text: "",
-    });
-    expect(session.blocks.some((block) => block.statusKey === "caveman"))
-      .toBe(false);
-  });
-
-  it("starts a new keyed status after a queued Mono message starts a new turn", () => {
-    let session = appendUser(newSession("pi", "/tmp"), "go");
-    session = applyHarnessEvent(session, {
-      type: "status",
-      key: "caveman",
-      text: "First turn",
-    });
-    session = enqueueMonoMessage(stopStreaming(session), {
-      id: "next-turn",
-      text: "again",
-      attachments: [],
-    });
-    session = acknowledgeMonoMessage(session, session.queuedMessages![0], {
-      mode: "new-turn",
-    });
-    session = applyHarnessEvent(session, {
-      type: "status",
-      key: "caveman",
-      text: "Next turn",
-    });
-    expect(session.blocks.filter((block) => block.statusKey === "caveman")
-      .map((block) => block.text)).toEqual(["First turn", "Next turn"]);
   });
 
   it("keeps one row per status key", () => {
@@ -1648,5 +1579,17 @@ describe("subagent steps", () => {
 
     expect(session.blocks[0].tool?.status).toBe("completed");
     expect(session.blocks[0].agentRun?.steps).toHaveLength(1);
+  });
+});
+
+describe("a question's answer", () => {
+  it("goes to the newest question of that number, as a harness counts from 1 again after a start", () => {
+    let session = newSession("pi", "/repo");
+    for (const [callId, decision] of [["a", "allow"], ["b", "deny"]] as const) {
+      session = applyHarnessEvent(session, { type: "tool.started", callId, title: callId, kind: "execute", status: "pending" });
+      session = applyHarnessEvent(session, { type: "approval.requested", requestId: 1, callId, title: callId, kind: "execute" });
+      session = applyHarnessEvent(session, { type: "approval.resolved", requestId: 1, decision });
+    }
+    expect(session.blocks.map((block) => block.approval?.decided)).toEqual(["allow", "deny"]);
   });
 });

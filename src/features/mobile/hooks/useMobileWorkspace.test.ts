@@ -31,7 +31,6 @@ function deferred<T>() {
 }
 const catalog = (id: string) => ({
   projects: [],
-  monos: [],
   sessions: [{ id }],
 });
 

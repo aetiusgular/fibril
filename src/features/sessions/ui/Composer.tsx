@@ -802,7 +802,7 @@ export function Composer({
             ...skills.filter(
               (skill) =>
                 !skillsOff.includes(skill.name) &&
-                ![OPERATOR_COMMAND.name, "mono", "fibril"].includes(
+                ![OPERATOR_COMMAND.name, "fibril"].includes(
                   skill.name,
                 ) &&
                 (skill.kind === "native" ||
@@ -2295,7 +2295,6 @@ export function Composer({
                 harness={harness}
                 accountId={providerAccountId}
                 onSelect={onUsageLimitAccountChange}
-                variant="composer"
               />
             ) : undefined
           }

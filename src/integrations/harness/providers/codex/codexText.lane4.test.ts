@@ -15,14 +15,6 @@ let missingResume = false;
 const spawnChild = vi.hoisted(() =>
   vi.fn(async (..._args: unknown[]) => undefined),
 );
-const prepareCodexMonoContext = vi.hoisted(() =>
-  vi.fn(async (_input: unknown) => ({
-    config: { sqlite_home: "/private/mono" },
-    hasThread: true,
-  })),
-);
-vi.mock("./codexStore", () => ({ prepareCodexMonoContext }));
-
 function receive(message: unknown) {
   onLine?.(JSON.stringify(message));
 }
@@ -30,7 +22,6 @@ function receive(message: unknown) {
 vi.mock("../../core/child", () => ({
   resolveCodexBinary: async () => ({ path: "/fake/codex" }),
   spawnChild,
-  restoreCodexMonoAgentState: async () => undefined,
   killChild: async () => undefined,
   unwatchChild: () => undefined,
   watchChild: (_id: string, line: (value: string) => void) => {

@@ -5,7 +5,6 @@ let onLine: ((line: string) => void) | undefined;
 vi.mock("../../core/child", () => ({
   resolveCodexBinary: async () => ({ path: "/fake/codex" }),
   spawnChild: async () => undefined,
-  restoreCodexMonoAgentState: async () => undefined,
   killChild: async () => undefined,
   unwatchChild: () => undefined,
   acquireHarnessBridge: async () => () => undefined,

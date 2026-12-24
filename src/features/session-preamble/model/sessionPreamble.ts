@@ -2,7 +2,7 @@ import { pinnedPart } from "../../chat-shell/model/pinnedFiles";
 import { invoke } from "@tauri-apps/api/core";
 import { harnessCapabilities } from "../../../integrations/harness/core/capabilities";
 import { modelBudgetWindow } from "../../model-traits/model/modelTraits";
-import { memoryDate } from "../../monos/model/monoMemory";
+import { memoryDate } from "../../project-memory/model/memoryText";
 import {
   readGlobalContext,
   readProjectContext,
@@ -73,7 +73,6 @@ import {
  * access, the preview status line) are not instructions: they still reach a
  * running chat when new or changed, in a note that says what it is.
  *
- * Monos keep their own preamble; this is for regular sessions.
  */
 
 export type PreambleSession = LocalitySession &

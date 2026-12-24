@@ -6,7 +6,7 @@ import {
   modelBudgetWindow,
   modelTimeoutFactor,
 } from "../../model-traits/model/modelTraits";
-import { MEMORY_ENTRY_MAX } from "../../monos/model/monoMemory";
+import { MEMORY_ENTRY_MAX } from "./memoryText";
 import { nativeModelId } from "../../sessions/model/models";
 import {
   isLocal,

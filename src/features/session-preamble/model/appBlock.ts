@@ -9,7 +9,7 @@
 export type AppBlockInput = {
   /** The app CLI, already quoted for the agent's shell, ending in ` app`. */
   cli: string;
-  /** App access is part of the thread (a Mono), not switched on by /operator. */
+  /** App access is part of the thread, not switched on by /operator. */
   alwaysEnabled: boolean;
   /** Project memory actions are available to this thread (#36). */
   memory?: boolean;

@@ -80,7 +80,7 @@ import {
 } from "./wordFade";
 import { parseStreamingMarkdown } from "./streamingMarkdown";
 import { HighlightedCodeBlock } from "./HighlightedCodeBlock";
-import { TranscriptPacing, TranscriptVisibility } from "./transcriptVisibility";
+import { TranscriptVisibility } from "./transcriptVisibility";
 import { usePacedReveal } from "../../settings/model/displayPrefs";
 import {
   useStreamPresentation,
@@ -737,9 +737,8 @@ export const AgentMarkdown = memo(function AgentMarkdown({
   );
   const remoteMedia = !!allowRemoteMedia;
   const visible = useContext(TranscriptVisibility);
-  const pace = useContext(TranscriptPacing);
   const pacingEnabled = usePacedReveal();
-  const pacedReveal = pace && pacingEnabled && pacedRevealPreferred();
+  const pacedReveal = pacingEnabled && pacedRevealPreferred();
   // Both hooks keep their identity when the preference changes during a reply.
   const smooth = usePacedText(
     text,

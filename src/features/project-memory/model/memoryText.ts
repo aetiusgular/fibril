@@ -1,4 +1,6 @@
-import { MEMORY_MAX_BYTES, MEMORY_MAX_LINES } from "./monoFiles";
+/** What of a memory file goes along with a chat. */
+const MEMORY_MAX_LINES = 200;
+const MEMORY_MAX_BYTES = 24 * 1024;
 
 /**
  * Edits to the agent's memory files, as text in and text out. The app CLI's
@@ -267,7 +269,7 @@ export function searchMemory(
 }
 
 /** One line of MEMORY.md as the Memory page lists it. */
-export type MemoryLine = {
+type MemoryLine = {
   /** Index of the line in the file, for removing it. */
   index: number;
   /** The fact itself, without its bullet, date or markers. */

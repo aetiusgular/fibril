@@ -16,7 +16,7 @@ vi.mock("@tauri-apps/api/core", () => ({
   }),
 }));
 
-import { MEMORY_ENTRY_MAX } from "../../monos/model/monoMemory";
+import { MEMORY_ENTRY_MAX } from "./memoryText";
 import { REMEMBER_MAX, rememberableText, rememberText } from "./remember";
 
 // Mac 2.8: Remember this saves the whole selection or nothing; it never cuts.

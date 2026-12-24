@@ -1,7 +1,7 @@
 import { ChartBreakoutSquare, File } from "../../../shared/ui/icons";
 import { artifactLabel, type ArtifactCard as Card } from "../artifacts";
 
-export function ArtifactIcon({
+function ArtifactIcon({
   kind,
   className,
 }: {

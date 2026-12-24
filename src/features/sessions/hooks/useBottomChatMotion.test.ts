@@ -25,24 +25,15 @@ let scrollAdjustments: number[];
 const recordAdjustment = (scroller: HTMLDivElement) => {
   scrollAdjustments.push(scroller.scrollTop);
 };
-let entrances: Array<{
-  message: HTMLElement;
-  cancel: ReturnType<typeof vi.fn>;
-}>;
-let originalAnimate: PropertyDescriptor | undefined;
 
 function Harness({
   blocks,
   enabled = true,
   busy = true,
-  historicalBlockIds,
-  smoothReveals = false,
 }: {
   blocks: Block[];
   enabled?: boolean;
   busy?: boolean;
-  historicalBlockIds?: ReadonlySet<string>;
-  smoothReveals?: boolean;
 }) {
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
   useBottomChatMotion(
@@ -50,12 +41,8 @@ function Harness({
     enabled,
     following,
     blocks,
-    false,
     busy,
-    historicalBlockIds,
-    true,
     undefined,
-    smoothReveals,
     recordAdjustment,
   );
   return createElement(
@@ -97,8 +84,6 @@ function render(
   blocks: Block[],
   enabled = true,
   busy = true,
-  historicalBlockIds?: ReadonlySet<string>,
-  smoothReveals = false,
 ) {
   act(() =>
     root.render(
@@ -106,8 +91,6 @@ function render(
         blocks,
         enabled,
         busy,
-        historicalBlockIds,
-        smoothReveals,
       }),
     ),
   );
@@ -153,7 +136,6 @@ beforeEach(() => {
   positions = new Map();
   observers = [];
   frames = new Map();
-  entrances = [];
   now = 0;
   nextFrame = 0;
   reduced = false;
@@ -184,18 +166,6 @@ beforeEach(() => {
       }
     },
   );
-  originalAnimate = Object.getOwnPropertyDescriptor(
-    HTMLElement.prototype,
-    "animate",
-  );
-  Object.defineProperty(HTMLElement.prototype, "animate", {
-    configurable: true,
-    value: function (this: HTMLElement) {
-      const animation = { cancel: vi.fn(), onfinish: null, oncancel: null };
-      entrances.push({ message: this, cancel: animation.cancel });
-      return animation;
-    },
-  });
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -204,51 +174,11 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
-  if (originalAnimate)
-    Object.defineProperty(HTMLElement.prototype, "animate", originalAnimate);
-  else delete (HTMLElement.prototype as { animate?: unknown }).animate;
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
 describe("bottom chat motion", () => {
-  it("glides through a whole Mono reply without skipping most of its height", () => {
-    const blocks: Block[] = [{ id: "user", role: "user", text: "Hello" }];
-    render(blocks, true, true, undefined, true);
-    const view = viewport();
-    scrollHeight += 940;
-    render(blocks, true, false, undefined, true);
-    expect(offset(view.content)).toBe(940);
-
-    // An answer landing in one commit must not be treated as a fast stream.
-    for (let frame = 0; frame < 12; frame++) advance(1000 / 60);
-    expect(offset(view.content)).toBeGreaterThan(600);
-    expect(offset(view.content)).toBeLessThan(940);
-    for (let frame = 0; frame < 120; frame++) advance(1000 / 60);
-    expect(view.content.style.transform).toBe("");
-    expect(top).toBe(940);
-  });
-
-  it("hands off a large Mono reveal at its visible position when scrolling up", () => {
-    scrollHeight = 1000;
-    const blocks: Block[] = [{ id: "user", role: "user", text: "Hello" }];
-    render(blocks, true, true, undefined, true);
-    const view = viewport();
-    scrollHeight += 940;
-    render(blocks, true, false, undefined, true);
-    advance(40);
-    const visibleTop = top - offset(view.content);
-    act(() =>
-      view.scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: -100 })),
-    );
-    expect(top).toBeCloseTo(visibleTop);
-    expect(following.current).toBe(false);
-    expect(view.content.style.transform).toBe("");
-    scrollHeight += 100;
-    view.resize();
-    expect(top).toBeCloseTo(visibleTop);
-    expect(frames.size).toBe(0);
-  });
 
   it.each(["short", "scrolling"])(
     "eases growing %s conversations upward",
@@ -408,13 +338,11 @@ describe("bottom chat motion", () => {
     expect(top).toBe(300);
     expect(scrollWrites).toEqual([]);
     expect(scrollerRect).not.toHaveBeenCalled();
-    expect(entrances).toHaveLength(0);
 
     top = 700;
     following.current = true;
     view.resize();
     expect(view.content.style.transform).toBe("");
-    expect(entrances).toHaveLength(0);
   });
 
   it("does not animate a manual scroll back to the bottom", () => {
@@ -470,29 +398,6 @@ describe("bottom chat motion", () => {
     expect(offset(view.content)).toBeLessThan(40);
   });
 
-  it("animates new messages once without replaying loaded history or streamed tokens", () => {
-    const history: Block[] = [{ id: "old", role: "user", text: "Earlier" }];
-    render(history);
-    viewport();
-    expect(entrances).toHaveLength(0);
-    const sent: Block[] = [
-      ...history,
-      { id: "new", role: "user", text: "Hello" },
-    ];
-    render(sent);
-    render([...sent, { id: "reply", role: "assistant", text: "One" }]);
-    render([...sent, { id: "reply", role: "assistant", text: "One two" }]);
-    expect(entrances.map(({ message }) => message.dataset.chatMessage)).toEqual(
-      ["new", "reply"],
-    );
-    render(sent, false);
-    expect(
-      entrances.every(({ cancel }) => cancel.mock.calls.length === 1),
-    ).toBe(true);
-    render(sent);
-    expect(entrances).toHaveLength(2);
-  });
-
   it("pins directly without animation when reduced motion is requested", () => {
     reduced = true;
     render([{ id: "user", role: "user", text: "Hello" }]);
@@ -506,26 +411,6 @@ describe("bottom chat motion", () => {
     expect(top).toBe(150);
     expect(view.content.style.transform).toBe("");
     expect(frames.size).toBe(0);
-    expect(entrances).toHaveLength(0);
-  });
-
-  it("skips entrances for newly loaded history while animating a live reply", () => {
-    const prompt: Block = { id: "prompt", role: "user", text: "Hello" };
-    render([prompt]);
-    viewport();
-    const history: Block[] = [
-      { id: "old-prompt", role: "user", text: "Earlier question" },
-      { id: "old-answer", role: "assistant", text: "Earlier answer" },
-    ];
-    render(
-      [...history, prompt, { id: "reply", role: "assistant", text: "Hi" }],
-      true,
-      true,
-      new Set(history.map((block) => block.id)),
-    );
-    expect(entrances.map(({ message }) => message.dataset.chatMessage)).toEqual(
-      ["reply"],
-    );
   });
 });
 

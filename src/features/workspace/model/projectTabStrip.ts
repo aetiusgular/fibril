@@ -159,7 +159,7 @@ function stripProjectCount(items: readonly StripItem[]): number {
 
 /**
  * Items with each project's tabs side by side, at the place of its first tab.
- * An app or Mono tab opened between two chats of one project moves past that
+ * An app tab opened between two chats of one project moves past that
  * project, so its group stays one run. One project alone needs no grouping and
  * keeps the order its tabs were opened in.
  */

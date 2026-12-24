@@ -19,7 +19,6 @@ vi.mock("@tauri-apps/api/core", () => ({
   }),
 }));
 
-import { MEMORY_MAX_LINES } from "../../monos/model/monoFiles";
 import {
   addProjectMemory,
   lineAt,
@@ -91,7 +90,7 @@ describe("#36: project memory entries", () => {
     expect(localOnlyCount(memory())).toBe(1);
   });
 
-  it("redacts secrets like Mono memory does (security item 1)", async () => {
+  it("redacts secrets (security item 1)", async () => {
     await addProjectMemory(
       project,
       "token sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789",
@@ -100,13 +99,6 @@ describe("#36: project memory entries", () => {
     expect(memory()).not.toContain(
       "sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789",
     );
-  });
-
-  it("moves the oldest entries to the archive past the budget", async () => {
-    for (let index = 0; index <= MEMORY_MAX_LINES; index++)
-      await addProjectMemory(project, `fact ${index}`, { now });
-    expect(memoryEntries(memory()).length).toBe(MEMORY_MAX_LINES);
-    expect(store.get(`${project}:archive.md`)).toContain("fact 0");
   });
 
   it("supersedes, removes and toggles local by line", async () => {

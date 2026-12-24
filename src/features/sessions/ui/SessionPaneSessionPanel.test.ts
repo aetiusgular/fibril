@@ -7,11 +7,9 @@ import { SessionPane, type SessionPaneProps } from "./SessionPane";
 import type { Session } from "../model/session";
 
 const probes = vi.hoisted(() => ({
-  mono: undefined as { id: string } | undefined,
   runs: [],
 }));
 vi.mock("./Composer", () => ({ Composer: () => null }));
-vi.mock("../../monos/ui/MonoComposer", () => ({ MonoComposer: () => null }));
 vi.mock("./AgentTranscript", () => ({ AgentTranscript: () => null }));
 vi.mock("./SessionReview", () => ({
   SessionReview: () => null,
@@ -27,19 +25,6 @@ vi.mock("../../orchestration/model/orchestration", async (original) => ({
     hydrate: async () => {},
   },
 }));
-vi.mock("../../monos/model/mono", async (original) => ({
-  ...(await original<typeof import("../../monos/model/mono")>()),
-  monoForSession: () =>
-    probes.mono && {
-      ...probes.mono,
-      sessionId: "chat",
-      name: "Captain",
-      mascot: "cat",
-      color: "#6ba",
-      projects: [],
-    },
-}));
-
 let container: HTMLDivElement;
 let root: Root;
 beforeEach(() => {
@@ -63,7 +48,6 @@ beforeEach(() => {
     height: 800,
   } as DOMRect);
   localStorage.clear();
-  probes.mono = undefined;
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -205,13 +189,6 @@ it("keeps the button off the chat: in the title bar, or a split pane's header", 
   // A parked tab stays mounted. It must not leave its button in the bar.
   render({ ...props(), visible: false, focused: false });
   expect(showButton()).toBeNull();
-});
-
-it("has no panel for a Mono's chat", () => {
-  localStorage.setItem("fibril.sessionPanelOpen", "1");
-  probes.mono = { id: "mono" };
-  render(props());
-  expectNoPanel();
 });
 
 it("has no panel for an orchestration worker", () => {

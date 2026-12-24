@@ -56,26 +56,22 @@ describe("sessionHasPanel", () => {
   };
 
   it("gives a regular session with a transcript the panel", () => {
-    expect(sessionHasPanel(started, false)).toBe(true);
+    expect(sessionHasPanel(started)).toBe(true);
   });
 
   it("leaves a blank session without one", () => {
-    expect(sessionHasPanel({ ...started, blocks: [] }, false)).toBe(false);
-  });
-
-  it("leaves out a Mono's chat", () => {
-    expect(sessionHasPanel(started, true)).toBe(false);
+    expect(sessionHasPanel({ ...started, blocks: [] })).toBe(false);
   });
 
   it("leaves out an orchestration worker", () => {
     expect(
-      sessionHasPanel({ ...started, orchestrationLeadId: "lead" }, false),
+      sessionHasPanel({ ...started, orchestrationLeadId: "lead" }),
     ).toBe(false);
   });
 
   it("leaves out an Inbox conversation", () => {
     const inboxAsk = { key: "github:1" } as unknown as Session["inboxAsk"];
-    expect(sessionHasPanel({ ...started, inboxAsk }, false)).toBe(false);
+    expect(sessionHasPanel({ ...started, inboxAsk })).toBe(false);
   });
 });
 
@@ -98,7 +94,7 @@ describe("folded sections", () => {
 
   it("remembers each section on its own", () => {
     saveSectionCollapsed("used", true);
-    saveSectionCollapsed("facts", false);
+    saveSectionCollapsed("facts");
     expect(loadSectionCollapsed("used")).toBe(true);
     expect(loadSectionCollapsed("facts")).toBe(false);
     expect(localStorage.getItem("fibril.sessionPanel.usedCollapsed")).toBe(
@@ -112,7 +108,7 @@ describe("folded sections", () => {
     saveSectionCollapsed("used", true);
     expect(heard).toHaveBeenCalledTimes(1);
     stop();
-    saveSectionCollapsed("used", false);
+    saveSectionCollapsed("used");
     expect(heard).toHaveBeenCalledTimes(1);
   });
 });

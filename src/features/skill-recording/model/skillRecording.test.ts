@@ -40,17 +40,10 @@ describe("finishedTurnCount", () => {
     expect(finishedTurnCount([], false)).toBe(0);
   });
 
-  it("does not count drafts, app-written turns or Mono reports", () => {
+  it("does not count drafts or app-written turns", () => {
     const blocks = [
       user("draft", { draft: true }),
       user("internal", { internal: true }),
-      user("report", {
-        monoSessionCompletion: {
-          sessionId: "s",
-          title: "t",
-          status: "completed",
-        },
-      }),
     ];
     expect(finishedTurnCount(blocks, false)).toBe(0);
   });
@@ -84,7 +77,7 @@ describe("recordSkillMenu", () => {
 
   it("hides for remote sessions and chats the pane marks unavailable", () => {
     expect(menu({ remote: true }).visible).toBe(false);
-    // Monos, Inbox asks and ephemeral chats arrive as `available: false`.
+    // Inbox asks and ephemeral chats arrive as `available: false`.
     expect(menu({ available: false }).visible).toBe(false);
   });
 

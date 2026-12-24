@@ -1,4 +1,4 @@
-import { MEMORY_ENTRY_MAX } from "../../monos/model/monoMemory";
+import { MEMORY_ENTRY_MAX } from "./memoryText";
 import {
   isLocal,
   sessionLocalityNow,

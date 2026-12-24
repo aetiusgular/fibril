@@ -1,14 +1,7 @@
 import {
-  DashboardSquare,
-  Settings,
-} from "../../shared/ui/icons";
-import {
   type ReactNode,
 } from "react";
 import type { HarnessId } from "../../features/sessions/model/session";
-import {
-  type MonoState,
-} from "../../features/monos/model/mono";
 import {
   type AppView,
 } from "../../features/workspace/model/appViewTabs";
@@ -16,8 +9,6 @@ import {
 export type Tab = {
   id: string;
   appView?: AppView;
-  /** A Mono open as a tab; its name is the title. */
-  mono?: { mascot: string; color: string; status: MonoState["status"] };
   /** Project folder name, e.g. `agent-terminal`. */
   project: string;
   /** Focused conversation title; empty for a fresh session. */
@@ -123,48 +114,6 @@ export function IconButton({
     >
       {children}
     </button>
-  );
-}
-
-/** A Mono's overview toggle and settings, beside its conversation. */
-export function MonoViewActions({
-  name,
-  overviewOpen,
-  onToggleOverview,
-  onOpenSettings,
-  className = "",
-}: {
-  name: string;
-  overviewOpen: boolean;
-  onToggleOverview?: () => void;
-  onOpenSettings?: () => void;
-  className?: string;
-}) {
-  return (
-    <div className={`flex items-center gap-1 ${className}`}>
-      {onToggleOverview ? (
-        <button
-          type="button"
-          aria-pressed={overviewOpen}
-          title={overviewOpen ? "Hide overview" : "Show overview"}
-          data-tauri-drag-region="false"
-          onClick={onToggleOverview}
-          className={`flex h-6 items-center gap-1.5 rounded-md px-2 text-[12px] ${
-            overviewOpen
-              ? "bg-content/10 text-content"
-              : "bg-content/5 text-content/70 hover:bg-content/8 hover:text-content"
-          }`}
-        >
-          <DashboardSquare className="size-3.5" strokeWidth={1.75} />
-          Overview
-        </button>
-      ) : null}
-      {onOpenSettings ? (
-        <IconButton label={`${name} settings`} onClick={onOpenSettings}>
-          <Settings className="size-3.5" strokeWidth={1.75} />
-        </IconButton>
-      ) : null}
-    </div>
   );
 }
 

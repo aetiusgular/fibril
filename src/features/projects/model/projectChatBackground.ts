@@ -22,7 +22,7 @@ export type ProjectChatBackground = {
   scope: ChatBackgroundScope;
 };
 
-export type ProjectChatBackgroundSettings = {
+type ProjectChatBackgroundSettings = {
   path: string;
   emptyOpacity: number;
   sessionOpacity: number;

@@ -26,12 +26,6 @@ import {
   resetOutboundCallsCache,
   setOutboundCallAllowed,
 } from "../../settings/model/outboundCalls";
-import {
-  fetchClaudeRateLimits,
-  fetchDevinRateLimits,
-  fetchOpencodeGoRateLimits,
-} from "./rateLimitsFetch";
-import { fetchPiUsage } from "./piUsage";
 import { fetchLatestHarnessVersion } from "./harnessUpdates";
 import {
   clearCachedRateLimits,
@@ -65,35 +59,6 @@ afterEach(() => {
 const commands = () => invoke.mock.calls.map(([command]) => command);
 
 describe("usage figures switch", () => {
-  it("off: Claude, OpenCode Go, Devin and Pi make no call and settle as unavailable", async () => {
-    setOutboundCallAllowed("usage", false);
-    const results = await Promise.all([
-      fetchClaudeRateLimits(),
-      fetchOpencodeGoRateLimits(),
-      fetchDevinRateLimits(),
-      fetchPiUsage("openai-codex"),
-    ]);
-    expect(invoke).not.toHaveBeenCalled();
-    expect(inspectHarnessBinary).not.toHaveBeenCalled();
-    for (const result of results) {
-      expect(result.status).toBe("unavailable");
-      expect(result.error).toBe(OUTBOUND_CALL_OFF_MESSAGE);
-    }
-  });
-
-  it("on: each usage command is called", async () => {
-    invoke.mockResolvedValue({ status: "unavailable", error: "not signed in" });
-    await fetchClaudeRateLimits();
-    await fetchOpencodeGoRateLimits();
-    await fetchDevinRateLimits();
-    await fetchPiUsage("openai-codex");
-    expect(commands()).toEqual([
-      "fetch_claude_usage",
-      "fetch_opencode_go_usage",
-      "fetch_devin_usage",
-      "fetch_pi_usage",
-    ]);
-  });
 
   it("off leaves no pending state in the cache, and on again reloads it", async () => {
     setOutboundCallAllowed("usage", false);

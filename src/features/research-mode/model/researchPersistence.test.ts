@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { newSession, type Session } from "../../sessions/model/session";
 import { canEditLastTurn } from "../../sessions/model/editLastTurn";
-import { canSteerQueuedHead } from "../../sessions/model/messageQueue";
 import type { ResearchRequest } from "./researchPrompt";
 
 const invoke = vi.fn();
@@ -82,12 +81,5 @@ describe("research turns in the queue and edit flows", () => {
     expect(canEditLastTurn(live)).toBe(false);
     live.blocks[0] = { ...live.blocks[0], research: undefined };
     expect(canEditLastTurn(live)).toBe(true);
-  });
-
-  it("waits for the running turn instead of steering it", () => {
-    const busy: Session = { ...session(), busy: true, turnReady: true };
-    expect(canSteerQueuedHead(busy)).toBe(false);
-    busy.queuedMessages = [{ id: "q2", text: "plain", attachments: [] }];
-    expect(canSteerQueuedHead(busy)).toBe(true);
   });
 });

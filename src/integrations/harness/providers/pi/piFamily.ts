@@ -60,6 +60,7 @@ import {
   toolExecutionStartFromEvent,
   toolExecutionUpdateFromEvent,
   toolKindFromName,
+  throughAdapter,
   toolTitle,
   tryParseJsonRecord,
   turnErrorFromEvent,
@@ -84,6 +85,8 @@ type PendingApproval = {
 
 type InFlightTool = {
   id: string;
+  /** As Pi reports it. `name` and `input` are the step itself (`throughAdapter`). */
+  called: { name: string; input: Record<string, unknown> };
   name: string;
   input: Record<string, unknown>;
   partialJson: string;
@@ -989,8 +992,7 @@ function handleFrame(
     // bash); replaying it would flip the finished card back to "running".
     if (tool && !tool.finished) {
       if (Object.keys(execUpdate.input).length > 0) {
-        tool.input = mergeToolInput(tool.input, execUpdate.input);
-        tool.title = toolTitle(tool.name, tool.input);
+        takeInput(tool, execUpdate.input);
       }
       live.onEvent({
         type: "tool.updated",
@@ -1339,22 +1341,24 @@ function upsertTool(
 ): void {
   let tool = live.toolsById.get(id);
   if (!tool) {
+    const called = { name, input };
+    const step = throughAdapter(name, input);
     tool = {
       id,
-      name,
-      input,
+      called,
+      ...step,
       partialJson: "",
-      title: toolTitle(name, input),
+      title: toolTitle(step.name, step.input),
     };
     live.toolsById.set(id, tool);
     live.onEvent({
       type: "tool.started",
       callId: id,
       title: tool.title,
-      kind: toolKindFromName(name),
+      kind: toolKindFromName(tool.name),
       status: "pending",
-      preview: previewFromTool(name, input),
-      ...rawCommand(name, input),
+      preview: previewFromTool(tool.name, tool.input),
+      ...rawCommand(tool.name, tool.input),
     });
     emitTaskListIfNeeded(live, tool);
   } else if (Object.keys(input).length > 0) {
@@ -1363,13 +1367,18 @@ function upsertTool(
   if (index != null && index >= 0) live.toolsByIndex.set(index, tool);
 }
 
+function takeInput(tool: InFlightTool, input: Record<string, unknown>): void {
+  tool.called.input = mergeToolInput(tool.called.input, input);
+  Object.assign(tool, throughAdapter(tool.called.name, tool.called.input));
+  tool.title = toolTitle(tool.name, tool.input);
+}
+
 function updateTool(
   live: Live,
   tool: InFlightTool,
   input: Record<string, unknown>,
 ): void {
-  tool.input = mergeToolInput(tool.input, input);
-  tool.title = toolTitle(tool.name, tool.input);
+  takeInput(tool, input);
   live.onEvent({
     type: "tool.updated",
     callId: tool.id,

@@ -283,16 +283,24 @@ export async function stopComputerUse(chatId: string): Promise<StopReport> {
 }
 
 /** The window an agent works in, as it looks now. */
-export type LiveFrame = { app: string; title?: string; src: string };
+export type LiveFrame = {
+  app: string;
+  title?: string;
+  src: string;
+  /** Cua's cursor, which its pictures leave out: parts of the width and the height. */
+  cursor?: { x: number; y: number };
+};
+const part = (value: unknown): value is number => typeof value === "number" && value >= 0 && value <= 1;
 
 /** One picture, or null while there is no window to see. Throws never. */
 export async function watchApp(chatId: string): Promise<LiveFrame | null> {
   if (!inApp()) return null;
   try {
-    const raw = await invoke<{ app?: unknown; title?: unknown; image?: unknown; mime?: unknown } | null>("computer_use_watch", { chatId });
+    const raw = await invoke<{ app?: unknown; title?: unknown; image?: unknown; mime?: unknown; cursor?: unknown } | null>("computer_use_watch", { chatId });
     if (!raw || typeof raw.image !== "string" || !/^[A-Za-z0-9+/=]+$/.test(raw.image)) return null;
     const title = str(raw.title, 200);
-    return { app: str(raw.app, 80) || "An app", ...(title ? { title } : {}), src: `data:${raw.mime === "image/png" ? "image/png" : "image/jpeg"};base64,${raw.image}` };
+    const [x, y] = Array.isArray(raw.cursor) ? (raw.cursor as unknown[]) : [];
+    return { app: str(raw.app, 80) || "An app", ...(title ? { title } : {}), ...(part(x) && part(y) ? { cursor: { x, y } } : {}), src: `data:${raw.mime === "image/png" ? "image/png" : "image/jpeg"};base64,${raw.image}` };
   } catch {
     return null;
   }

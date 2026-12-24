@@ -17,7 +17,7 @@ export type ApprovalRules = {
 };
 
 /**
- * Null wherever a chat cannot keep per-tool rules: a host session, a Mono, a
+ * Null wherever a chat cannot keep per-tool rules: a host session, a
  * harness that does not name its tools. The card then offers Allow and Deny
  * only.
  */

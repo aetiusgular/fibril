@@ -33,8 +33,12 @@ pub const ALLOWED_TOOLS: &[&str] = &[
 ];
 
 /// Tools the helper calls itself, on its own connection, and never relays.
-pub const HELPER_ONLY_TOOLS: &[&str] =
-    &["start_recording", "stop_recording", "get_recording_state"];
+pub const HELPER_ONLY_TOOLS: &[&str] = &[
+    "start_recording",
+    "stop_recording",
+    "get_recording_state",
+    "get_agent_cursor_state",
+];
 
 /// Relayed tools' arguments that make Cua write a file at a path the caller
 /// names. The recording grant covers the recording folder for the whole

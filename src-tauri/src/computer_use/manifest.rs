@@ -56,10 +56,14 @@ pub const ALLOWED_TOOLS: &[&str] = &[
 ];
 
 /// Tools in the manifest that only the helper calls, on its own connection,
-/// to record the runtime (C7). The facade and the helper refuse them from
+/// to record the runtime (C7) and to see where Cua's cursor is. The facade and the helper refuse them from
 /// Fibril's side, so no agent reaches them.
-pub const HELPER_ONLY_TOOLS: &[&str] =
-    &["start_recording", "stop_recording", "get_recording_state"];
+pub const HELPER_ONLY_TOOLS: &[&str] = &[
+    "start_recording",
+    "stop_recording",
+    "get_recording_state",
+    "get_agent_cursor_state",
+];
 
 /// How long a runtime may live, and sit idle. A runtime that ends is started
 /// again on the next call while the grants hold.

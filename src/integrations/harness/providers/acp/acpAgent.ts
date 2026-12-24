@@ -231,7 +231,6 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
     undefined,
     "acp",
     undefined,
-    undefined,
     agent.command[0],
   );
 

@@ -32,7 +32,6 @@ type ComposerProbe = {
 };
 
 const probes = vi.hoisted(() => ({
-  mono: false,
   runs: [],
   transcript: undefined as unknown,
   composer: undefined as unknown,
@@ -47,7 +46,6 @@ vi.mock("../../sessions/ui/Composer", () => ({
     return null;
   },
 }));
-vi.mock("../../monos/ui/MonoComposer", () => ({ MonoComposer: () => null }));
 vi.mock("../../sessions/ui/AgentTranscript", () => ({
   AgentTranscript: (props: TranscriptProbe) => {
     probes.transcript = props;
@@ -68,21 +66,6 @@ vi.mock("../../orchestration/model/orchestration", async (original) => ({
     hydrate: async () => {},
   },
 }));
-vi.mock("../../monos/model/mono", async (original) => ({
-  ...(await original<typeof import("../../monos/model/mono")>()),
-  monoForSession: () =>
-    probes.mono
-      ? {
-          id: "mono",
-          sessionId: "chat",
-          name: "Captain",
-          mascot: "cat",
-          color: "#6ba",
-          projects: [],
-        }
-      : undefined,
-}));
-
 let container: HTMLDivElement;
 let root: Root;
 let restore: ReturnType<
@@ -107,7 +90,6 @@ beforeEach(() => {
   localStorage.clear();
   clearComposerDraft("chat");
   clearComposerDraft("other");
-  probes.mono = false;
   probes.transcript = undefined;
   probes.composer = undefined;
   restore = vi.fn(() => true);
@@ -275,13 +257,7 @@ describe("Retry in a session pane", () => {
     expect(transcript().onRetryLastTurn).toBeUndefined();
   });
 
-  it("is hidden with the pencil in a Mono's chat and a host session", () => {
-    probes.mono = true;
-    render(pane());
-    expect(transcript().onEditLastTurn).toBeUndefined();
-    expect(transcript().onRetryLastTurn).toBeUndefined();
-
-    probes.mono = false;
+  it("is hidden with the pencil in a host session", () => {
     // A host session is marked by a prop the pane keeps off its public type.
     render({ ...pane(), remoteSession: true } as SessionPaneProps);
     expect(transcript().onEditLastTurn).toBeUndefined();

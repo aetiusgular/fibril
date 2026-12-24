@@ -13,7 +13,7 @@ const fs = vi.hoisted(() => ({
 }));
 vi.mock("../../../platform/tauri/fs", () => fs);
 
-const { keepToolResultImages, skipToolImagesFor, __toolImageStoreTestReset } =
+const { keepToolResultImages, __toolImageStoreTestReset } =
   await import("./toolImageStore");
 
 /** A real one-pixel PNG. */
@@ -237,24 +237,4 @@ describe("keepToolResultImages", () => {
     expect(order).toEqual(["toolu_slow", "toolu_fast"]);
   });
 
-  it("keeps nothing for a session the app has ruled out", async () => {
-    skipToolImagesFor((sessionId) => sessionId === "mono_session");
-    const emit = vi.fn();
-    await keepToolResultImages({
-      sessionId: "mono_session",
-      callId: "toolu_1",
-      images: png(),
-      emit,
-    });
-    expect(fs.saveGeneratedImage).not.toHaveBeenCalled();
-    expect(emit).not.toHaveBeenCalled();
-
-    await keepToolResultImages({
-      sessionId: "s1",
-      callId: "toolu_1",
-      images: png(),
-      emit,
-    });
-    expect(emit).toHaveBeenCalledTimes(1);
-  });
 });

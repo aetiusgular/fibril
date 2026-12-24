@@ -6,7 +6,6 @@ import { SessionPane, type SessionPaneProps } from "./SessionPane";
 
 const probes = vi.hoisted(() => ({
   transcript: vi.fn(),
-  mono: vi.fn(),
   runs: [],
 }));
 vi.mock("./Composer", () => ({ Composer: () => null }));
@@ -27,11 +26,6 @@ vi.mock("../../orchestration/model/orchestration", async (original) => ({
     hydrate: async () => {},
   },
 }));
-vi.mock("../../monos/model/mono", async (original) => ({
-  ...(await original<typeof import("../../monos/model/mono")>()),
-  monoForSession: probes.mono,
-}));
-
 let container: HTMLDivElement;
 let root: Root;
 beforeEach(() => {
@@ -51,7 +45,6 @@ beforeEach(() => {
   vi.stubGlobal("cancelAnimationFrame", vi.fn());
   localStorage.clear();
   probes.transcript.mockClear();
-  probes.mono.mockReset().mockReturnValue(undefined);
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -124,18 +117,6 @@ function documentCards(pane: SessionPaneProps): boolean | undefined {
 
 it("cards documents in a regular local session", () => {
   expect(documentCards(props())).toBe(true);
-});
-
-it("leaves document cards out of a Mono's chat", () => {
-  probes.mono.mockReturnValue({
-    id: "mono",
-    sessionId: "chat",
-    name: "Captain",
-    mascot: "cat",
-    color: "#6ba",
-    projects: [],
-  });
-  expect(documentCards(props())).toBe(false);
 });
 
 it("leaves document cards out of an Inbox conversation", () => {

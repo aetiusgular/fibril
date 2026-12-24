@@ -1184,61 +1184,6 @@ function controlClass(variant: Variant, open = false): string {
       }`;
 }
 
-/**
- * Each model setting as its own labelled row, for property lists like a
- * details panel. `row` lays out one label and its control.
- */
-export function ModelSettingRows({
-  harness,
-  model,
-  values,
-  side = "top",
-  onSettingsChange,
-  row,
-}: Pick<Props, "harness" | "model" | "values" | "side" | "onSettingsChange"> & {
-  row: (setting: {
-    id: string;
-    label: string;
-    control: ReactNode;
-  }) => ReactNode;
-}) {
-  const catalogVersion = useSyncExternalStore(
-    subscribeModels,
-    getModelSnapshot,
-    getModelSnapshot,
-  );
-  void catalogVersion;
-  const current = useModelSource().resolve(harness, model);
-  return (
-    <>
-      {pillSettings(current).map((setting) => (
-        <Fragment key={setting.id}>
-          {row({
-            id: setting.id,
-            label: settingLabel(setting),
-            control:
-              setting.kind === "toggle" ? (
-                <TogglePill
-                  setting={setting}
-                  values={values}
-                  variant="plain"
-                  onSettingsChange={onSettingsChange}
-                />
-              ) : (
-                <SelectPill
-                  setting={setting}
-                  values={values}
-                  variant="plain"
-                  side={side}
-                  onSettingsChange={onSettingsChange}
-                />
-              ),
-          })}
-        </Fragment>
-      ))}
-    </>
-  );
-}
 
 function TogglePill({
   setting,
