@@ -81,6 +81,14 @@ describe("what an agent asks for", () => {
     expect(askFor(two, "codex", "/repo")).toEqual({ title: "Codex wants to change 2 files", detail: "a" });
   });
 
+  it("does not take a look at its own tools for work", () => {
+    const look = tool("search", "ToolSearch");
+    const click = () => tool("browser", "Clicked Work");
+    expect(groupTitle([look], true)).toBe("Looking for a tool");
+    expect(groupTitle([look, click(), click()], false)).toBe("Used the browser, 2 steps");
+    expect(groupTitle([look, run("npm test"), click()], false)).toBe("Ran a command, used the browser");
+  });
+
   it("says once which site it wants, and more only where there is more", () => {
     const site = { server: "Pi", host: "news.example" };
     const ask = (text: string) => askFor({ ...tool("browser", text), approval: { requestId: 1, status: "pending", site } } as unknown as Block, "pi");

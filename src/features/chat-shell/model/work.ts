@@ -105,13 +105,21 @@ function sameJob(steps: readonly Block[], block: Block): boolean {
   return !tool || (isScreenTool(tool) === isScreenTool(block) && isSubagentBlock(tool) === isSubagentBlock(block));
 }
 
+/** Claude Code and Codex look up a tool's instructions before they first use it. */
+const looksForTool = (block: Block) => isToolBlock(block) && /^(?:ToolSearch|tool_search)\b/.test(block.tool?.title || block.text);
+
 /** "Used the browser, 9 steps", or what the calls add up to. */
-export function groupTitle(steps: readonly Block[], live: boolean): string {
+export function groupTitle(all: readonly Block[], live: boolean): string {
+  // An agent that looks up how one of its tools is called has done nothing yet.
+  const steps = all.filter((step) => !looksForTool(step));
+  if (steps.length < all.length && !steps.some(isToolBlock)) return live ? "Looking for a tool" : "Looked for a tool";
   const tools = steps.filter(isToolBlock);
-  if (tools.length > 0 && tools.every(isScreenTool)) {
-    const computer = tools.every((block) => /computer/i.test(`${block.tool?.title} ${block.text}`));
+  const onScreen = tools.filter((step) => isScreenTool(step) && !step.approval?.decided);
+  if (onScreen.length > 0) {
+    const computer = onScreen.every((block) => /computer/i.test(`${block.tool?.title} ${block.text}`));
     const what = computer ? "the computer" : "the browser";
-    return live ? `Using ${what}` : `Used ${what}, ${tools.length} ${tools.length === 1 ? "step" : "steps"}`;
+    if (onScreen.length === tools.length) return live ? `Using ${what}` : `Used ${what}, ${tools.length} ${tools.length === 1 ? "step" : "steps"}`;
+    if (!live) return `${groupTitle(steps.filter((step) => !onScreen.includes(step)), false)}, used ${what}`;
   }
   // Reads as a sentence: "Edited 3 files, ran 2 commands". What you declined did not happen.
   const declined = steps.filter((step) => step.approval?.decided === "deny").length;

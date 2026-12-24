@@ -76,7 +76,7 @@ function AgentLine({ agent, size, onStop, onFill }: { agent: PageAgent | null; s
     <div data-page-agent={agent?.phase ?? "none"} className="@container flex min-h-9 shrink-0 items-center gap-2 border-b border-cs-line py-1 pl-4 pr-2.5 text-[13px]">
       {agent ? <span aria-hidden className={`mr-0.5 size-2 shrink-0 rounded-full ${yours ? "bg-cs-wait" : "bg-cs-local"}`} /> : null}
       <p role="status" className="flex min-w-0 flex-1 items-baseline gap-2.5">
-        {agent ? <span className="min-w-0 shrink-[0.01] truncate font-medium">{yours ? "You have the page" : <>{agent.who}<span className="hidden @[420px]:inline"> is using this page</span></>}</span> : null}
+        {agent ? <span className="max-w-[70%] shrink-0 truncate font-medium">{yours ? "You have the page" : <>{agent.who}<span className="hidden @[420px]:inline"> is using this page</span></>}</span> : null}
         {agent ? <span className="min-w-0 truncate text-cs-muted">{yours ? `${agent.who} waits` : agent.last}</span> : null}
         {size && !agent ? <span className="min-w-0 truncate text-cs-muted">Shown as {size.width} by {size.height}</span> : null}
       </p>
