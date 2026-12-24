@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { IS_MAC } from "../../../platform/tauri/platform";
+import { IS_LINUX, IS_MAC } from "../../../platform/tauri/platform";
 import { LAYER } from "../../../shared/lib/layers";
 import { fuzzyMatch } from "../../../shared/lib/fuzzy";
 import { InDialog } from "../../../shared/ui/Popover";
@@ -54,6 +54,7 @@ export const OWN_SETTINGS: [SettingsSectionId, string, string][] = [
   ["chat", "Visuals in replies", "charts diagrams mermaid"],
   ["chat", "Web search", "exa internet"],
   ["chat", "Browser", "pages sites agent"],
+  ...(IS_MAC || IS_LINUX ? [["chat", "Computer use", "apps screen control"], ["chat", "Show the app while an agent uses it", "live picture feed computer use watch"]] as [SettingsSectionId, string, string][] : []),
   ["chat", "Project memory", "remember"],
   ["chat", "Search past chats", "history"],
   ["inbox", "A chat needs me", "alert notification approval"],

@@ -77,6 +77,7 @@ function Body({ session, visible, onOpenFile, onOpenDiff, onOpenArtifact, onShow
   const started = session.blocks.length > 0;
   return (
     <div data-session-tab className="cs-scroll cs-session-tab min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-3">
+      {live ? <LiveApp chatId={session.id} frame={live} /> : null}
       {workers.length > 1 ? (
         <PanelBlock title="Who worked on this chat">
           {workers.map((worker) => {
@@ -95,7 +96,7 @@ function Body({ session, visible, onOpenFile, onOpenDiff, onOpenArtifact, onShow
           })}
         </PanelBlock>
       ) : null}
-      {live ? <LiveApp chatId={session.id} frame={live} /> : <PreviewSection blocks={session.blocks} cwd={cwd} />}
+      {live ? null : <PreviewSection blocks={session.blocks} cwd={cwd} />}
       <AllowedApps chatId={session.id} />
       <PanelBlock title="Progress">
         {tasks ? (

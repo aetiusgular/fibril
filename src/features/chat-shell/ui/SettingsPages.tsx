@@ -152,7 +152,7 @@ const CAPABILITY_ROWS: [Capability, string, string][] = [
 ];
 
 export function CapabilitySettings() {
-  const { access, off } = useShellSettings();
+  const { access, off, live } = useShellSettings();
   return (
     <>
       <p className="pb-4 text-sm text-cs-muted">What agents may do in new chats. You can change it in each chat.</p>
@@ -162,6 +162,11 @@ export function CapabilitySettings() {
       {CAPABILITY_ROWS.filter(([id]) => id !== "computerUse" || IS_MAC || IS_LINUX).map(([id, title, note]) => (
         <SettingRow key={id} title={title} note={note}><Switch label={title} on={!off.includes(id)} onChange={(on) => setCapability(id, on)} /></SettingRow>
       ))}
+      {IS_MAC || IS_LINUX ? (
+        <SettingRow title="Show the app while an agent uses it" note="Opens the side panel with a live picture. Close it and it stays closed until your next message.">
+          <Switch label="Show the app while an agent uses it" on={live} onChange={(on) => saveShellSettings({ live: on })} />
+        </SettingRow>
+      ) : null}
     </>
   );
 }

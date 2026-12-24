@@ -517,6 +517,7 @@ import { titleTabClosable } from "./shell/TabParts";
 import { useDeck, useLastSeen, useShellProjects } from "../features/chat-shell/hooks";
 import { ShellContext, type ShellContextValue } from "../features/chat-shell/ui/ShellContext";
 import { ChatSidebar, HeadButton, type ShellPage } from "../features/chat-shell/ui/ChatSidebar";
+import { useShowLiveApp } from "../features/computer-use/hooks/useShowLiveApp";
 import { bringDeckTab, deckPanes, focusedPane, tabAfterClose, paneOfTab, showAgentPage, showDeckTabBeside, splitDeckTab, visibleDeckTabs, type DeckEdge } from "../features/chat-shell/model/deck";
 import { answerPageQuestion, handlePageCall } from "../features/page-agent/model/pageAgent";
 import { usePageAgents } from "../features/page-agent/usePageAgents";
@@ -1639,6 +1640,7 @@ function Workspace({
     },
     [showRightPanel],
   );
+  const showLiveApp = useCallback(() => showPanelTab("session"), [showPanelTab]);
   const setRightPanelPane = rightPanelResize.setPaneRef;
   const setRightPanelRef = useCallback(
     (el: HTMLDivElement | null) => {
@@ -15307,6 +15309,7 @@ sidebarOpener
   // Beside a page, a file or a terminal, the panel stays with the chat you came from.
   const panelChat = active ?? sessions.find((session) => session.id === lastChatRef.current);
   const panelCwd = active ? sessionWorkCwd(active) : gitCwd;
+  useShowLiveApp(panelChat, showLiveApp);
   const panelHasProject = looksLikeProject(sidebarCwd);
   const sidePanel = (
     <SidePanel
