@@ -1,11 +1,12 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { readBinaryFile, REMOTE_PATH_PREFIX } from "../../../platform/tauri/fs";
+import { basename, openPathWithDefaultApp, readBinaryFile, REMOTE_PATH_PREFIX } from "../../../platform/tauri/fs";
 import {
   isImagePath,
   sniffImageMime,
   videoMimeForPath,
 } from "../../files/model/filePreview";
+import { beingWritten, useUnfinishedFile } from "../../files/model/useUnfinishedFile";
 
 /** Whether a path names a file `LocalMedia` can show. */
 export function isLocalMediaPath(path: string): boolean {
@@ -22,7 +23,8 @@ type Media = { url: string; kind: "image" | "video" };
  * machine, are read whole within the preview limit. Images are sniffed and
  * videos take only an explicit video MIME, as in the file viewer, so neither
  * can become a document. Anything unreadable falls back to the link it
- * replaced.
+ * replaced, or to a line that says so. One that is still being written shows
+ * as soon as it is done.
  */
 export function LocalMedia({
   path,
@@ -39,6 +41,8 @@ export function LocalMedia({
   const [near, setNear] = useState(false);
   const [media, setMedia] = useState<Media | null>(null);
   const [failed, setFailed] = useState(false);
+  const [tries, setTries] = useState(0);
+  const unfinished = useUnfinishedFile(path, failed, () => setTries((now) => now + 1));
 
   useEffect(() => {
     const box = boxRef.current;
@@ -67,10 +71,14 @@ export function LocalMedia({
       if (!cancelled) setFailed(true);
     };
     if (videoMimeForPath(path) && !path.startsWith(REMOTE_PATH_PREFIX)) {
-      invoke<string>("allow_video_stream", { path }).then((allowed) => {
-        if (!cancelled)
-          setMedia({ url: convertFileSrc(allowed), kind: "video" });
-      }, fail);
+      void beingWritten(path).then((writing) => {
+        if (cancelled) return;
+        if (writing) return fail();
+        invoke<string>("allow_video_stream", { path }).then((allowed) => {
+          if (!cancelled)
+            setMedia({ url: convertFileSrc(allowed), kind: "video" });
+        }, fail);
+      });
       return () => {
         cancelled = true;
       };
@@ -90,9 +98,40 @@ export function LocalMedia({
       cancelled = true;
       if (created) URL.revokeObjectURL(created);
     };
-  }, [near, path]);
+  }, [near, path, tries]);
 
-  if (failed) return <>{fallback}</>;
+  if (failed) {
+    if (fallback && unfinished !== "writing") return <>{fallback}</>;
+    const name = basename(path);
+    const video = videoMimeForPath(path) !== null;
+    return (
+      <span
+        role="status"
+        data-local-media-note={unfinished ?? ""}
+        className="my-2 flex w-80 max-w-full items-center gap-2.5 rounded-xl border border-content/10 bg-content/5 px-3 py-2.5 font-sans text-[13px] leading-5 text-content/60"
+      >
+        <span className="min-w-0 flex-1 break-words">
+          <span className="text-content/85">{name}</span>{" "}
+          {unfinished === "writing"
+            ? "is still being written. It shows here once it is done."
+            : unfinished === "missing"
+              ? "is not there yet."
+              : video
+                ? "cannot be played here."
+                : "cannot be shown here."}
+        </span>
+        {unfinished === "still" && !path.startsWith(REMOTE_PATH_PREFIX) ? (
+          <button
+            type="button"
+            onClick={() => void openPathWithDefaultApp(path).catch(() => undefined)}
+            className="shrink-0 rounded-lg border border-content/15 px-2.5 py-1 text-[12px] text-content/85 hover:bg-content/8"
+          >
+            Open outside
+          </button>
+        ) : null}
+      </span>
+    );
+  }
   // One fixed 16:9 box from placeholder to playback, so loading never moves
   // the chat; media fits inside it, letterboxed.
   return (

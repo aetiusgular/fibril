@@ -82,7 +82,9 @@ fn say(out: &Out, value: &Value) {
         Ok(out) => out,
         Err(poisoned) => poisoned.into_inner(),
     };
-    let _ = writeln!(out, "{value}").and_then(|()| out.flush());
+    // One write, so that a reader never gets half an answer.
+    let line = format!("{value}\n");
+    let _ = out.write_all(line.as_bytes()).and_then(|()| out.flush());
 }
 
 fn result(id: Value, result: Value) -> Value {

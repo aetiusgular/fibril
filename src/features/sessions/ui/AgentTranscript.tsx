@@ -133,7 +133,7 @@ import { useTranscriptAnchor } from "../hooks/useTranscriptAnchor";
 import { useBottomChatMotion } from "../hooks/useBottomChatMotion";
 import { useTranscriptSelection } from "../hooks/useTranscriptSelection";
 import type { TranscriptLayout } from "../../settings/model/appearance";
-import { AgentMarkdown } from "./AgentMarkdown";
+import { AgentMarkdown, type LocalMediaShown } from "./AgentMarkdown";
 import { MonoWorkTicker } from "./MonoWorkTicker";
 import { monoWorkStatus } from "../model/monoWorkStatus";
 import { isEmojiOnlyMessage } from "../model/emojiMessage";
@@ -1643,7 +1643,7 @@ function AgentTranscriptComponent({
                 }
                 layout={transcriptLayout}
                 bubbleTail={!!agentMascot}
-                localMedia={isMonoChat}
+                localMedia={isMonoChat || (!!shell && "embedded")}
                 compactFollowUp={isCompactFollowUp(item, itemIndex)}
                 stackedOnPrevious={
                   itemIndex === 0
@@ -2704,8 +2704,8 @@ const TranscriptBlock = memo(function TranscriptBlock({
   /** True when the parent surface already provides the horizontal gutter. */
   embedded?: boolean;
   cwd?: string;
-  /** Show local images and videos a reply links to, as Mono chats do. */
-  localMedia?: boolean;
+  /** Show local images and videos of a reply in it. */
+  localMedia?: LocalMediaShown;
   onApproval?: (
     requestId: number,
     decision: ApprovalDecision,

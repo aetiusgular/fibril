@@ -62,6 +62,7 @@ import { isNoteImagePath } from "../../notes";
 import { IS_MAC, IS_WIN } from "../../../platform/tauri/platform";
 import { InboxMedia } from "../../inbox/ui/InboxMedia";
 import { DocumentImage, ImageAltText } from "./DocumentImage";
+import { videoMimeForPath } from "../../files/model/filePreview";
 import { isLocalMediaPath, LocalMedia } from "./LocalMedia";
 import {
   rehypeHoldImageSources,
@@ -125,8 +126,8 @@ const MARKDOWN_REHYPE_PLUGINS: PluggableList = [
   MARKDOWN_HARDEN,
 ];
 
-// A project document keeps its image paths as written for MarkdownImage, which
-// resolves them and keeps them inside the project.
+// A project document, and a reply that may show local files, keep their image
+// paths as written for MarkdownImage, which resolves them and decides which show.
 const DOCUMENT_REHYPE_PLUGINS: PluggableList = [
   defaultRehypePlugins.raw,
   defaultRehypePlugins.sanitize,
@@ -190,7 +191,13 @@ const FileOpenContext = createContext<{
 
 const RemoteMediaContext = createContext(false);
 /** Show local images and videos a reply links to, rather than the links. */
-const LocalMediaContext = createContext(false);
+/**
+ * `embedded`: what the text shows as a picture, and links to a video. A link to
+ * a picture stays a link. `true`: those links too.
+ */
+export type LocalMediaShown = boolean | "embedded";
+const LocalMediaContext = createContext<LocalMediaShown>(false);
+
 
 const REVEAL_LABEL = IS_MAC
   ? "Reveal in Finder"
@@ -338,7 +345,7 @@ function MarkdownLink({
       {children}
     </a>
   );
-  if (localMedia && file && isLocalMediaPath(file.path)) {
+  if (localMedia && file && isLocalMediaPath(file.path) && (localMedia === true || videoMimeForPath(file.path))) {
     return (
       <LocalMedia
         path={file.path}
@@ -692,7 +699,7 @@ export const AgentMarkdown = memo(function AgentMarkdown({
   onOpenFile?: OpenFileFn;
   allowRemoteMedia?: boolean;
   /** Show local images and videos the text links to, in place of the links. */
-  localMedia?: boolean;
+  localMedia?: LocalMediaShown;
   /** Show a newline inside a block as a line break, as a document does (#591). */
   hardBreaks?: boolean;
   /**
@@ -781,7 +788,8 @@ export const AgentMarkdown = memo(function AgentMarkdown({
   // element. Dropping one mid-fade would remount it and fade it again. Once
   // the fade is over they come off, or a finished reply would keep a span per
   // word for as long as this transcript stays mounted.
-  const isDocument = !!fileOpen.documentImages;
+  // A reply that shows local files has paths of its project in it, too.
+  const isDocument = !!fileOpen.documentImages || !!localMedia;
   const baseRehypePlugins = fading
     ? remoteMedia
       ? FADING_INBOX_MEDIA_REHYPE_PLUGINS
@@ -840,7 +848,7 @@ export const AgentMarkdown = memo(function AgentMarkdown({
 
   return (
     <RemoteMediaContext.Provider value={remoteMedia}>
-      <LocalMediaContext.Provider value={!!localMedia}>
+      <LocalMediaContext.Provider value={localMedia ?? false}>
         <FileOpenContext.Provider value={fileOpen}>
           <>
             {/* Streamdown takes no style; a contents box passes the fade timing down. */}

@@ -24,6 +24,7 @@ import {
   videoMimeForPath,
 } from "../model/filePreview";
 import { watchFile } from "../model/fileWatch";
+import { useUnfinishedFile } from "../model/useUnfinishedFile";
 import {
   basename,
   copyFileToClipboard,
@@ -238,13 +239,14 @@ function VideoView({
     };
   }, [url, failed]);
 
+  const writing = useUnfinishedFile(path, failed, onRetry) === "writing";
   if (failed) {
     return (
       <FileCard
         path={path}
         cwd={cwd}
-        title={`Couldn’t play ${basename(path)}`}
-        detail="This video’s format or codec is unsupported, or the file is damaged."
+        title={writing ? `${basename(path)} is still being written` : `Couldn’t play ${basename(path)}`}
+        detail={writing ? "It opens here once it is done." : "This video’s format or codec is unsupported, or the file is damaged."}
         icon={<AlertCircle className="mx-auto mb-3 size-5 text-red-400" />}
         onRetry={onRetry}
         offerOpen

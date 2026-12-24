@@ -17,6 +17,7 @@ Fibril runs the coding agents you already have, with your own sign-ins or your o
 - **Any agent, same chat.** Start with Pi on a local model and go on with Claude Code. The next agent gets a written handoff, or the full history if you want.
 - **Approvals you can read.** The full command or the full change, with every line. Allow it once or for the whole chat, or set the chat to Never ask and let the agent work. Pi has no approvals of its own, so Fibril adds them.
 - **Tabs next to the chat.** Terminal, browser, Markdown, files, and an Android phone or iOS simulator. Drag a tab to split. Two projects can share a split.
+- **Pictures and videos in an answer.** They show in the chat, and a video that is still being written opens once it is done. On Linux, videos need the GStreamer plugins of your system (on Debian and Ubuntu `gstreamer1.0-plugins-good` and `gstreamer1.0-libav`).
 - **Agents in the browser tab.** Claude Code, Codex, Pi and OpenCode can open a page in a tab and click, type and take pictures there while you watch. They ask before each new site, except for servers on this computer. Take the page over, give it back or stop them at any time. Chats on another machine do not have this yet.
 - **Projects.** Each has its chats, instructions, scheduled tasks and files.
 - **Your other machines.** Let a chat run on a desktop or a server that stays on, over SSH, with the models and sign-ins that are there. It goes on when you close Fibril ([how it works](docs/remote-access.md)).

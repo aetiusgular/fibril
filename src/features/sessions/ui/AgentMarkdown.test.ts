@@ -202,6 +202,25 @@ describe("AgentMarkdown local media", () => {
     expect(markup).toContain(">the notes</a>");
   });
 
+  it("shows what a chat's answer embeds, and leaves a link to a picture a link", () => {
+    const markup = renderToStaticMarkup(
+      createElement(AgentMarkdown, { text: `${text}\n\n![Chart](/Users/me/chart.png) [the film](/Users/me/film.webm)`, localMedia: "embedded" }),
+    );
+    for (const shown of ["My Clips/demo.mp4", "chart.png", "film.webm"]) expect(markup).toContain(`data-local-media="/Users/me/${shown}"`);
+    expect(markup).not.toContain('data-local-media="/Users/me/shot.png"');
+    expect(markup).toContain(">Open the screenshot</a>");
+  });
+
+  it("finds a picture by its path in the project, and still loads nothing from the web", () => {
+    const show = (source: string, cwd = "/repo") => renderToStaticMarkup(createElement(AgentMarkdown, { text: `![it](${source})`, localMedia: "embedded", cwd }));
+    expect(show("out/clip.mp4")).toContain('data-local-media="/repo/out/clip.mp4"');
+    expect(show("./out/my%20chart.png")).toContain('data-local-media="/repo/out/my chart.png"');
+    expect(show("chart.png", "remote://box/home/ada/kit")).toContain('data-local-media="remote://box/home/ada/kit/chart.png"');
+    for (const far of ["https://example.com/a.png", "//example.com/a.png", "javascript:alert(1)", "data:text/html,x", "notes.md"]) {
+      expect(show(far)).not.toMatch(/<img|<video|data-local-media/);
+    }
+  });
+
   it("keeps links and drops local images elsewhere", () => {
     const markup = renderToStaticMarkup(createElement(AgentMarkdown, { text }));
 
