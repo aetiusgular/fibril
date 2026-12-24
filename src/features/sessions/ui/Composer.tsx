@@ -3238,7 +3238,11 @@ export function Composer({
                   onClose={() => ref.current?.focus()}
                 />
               ) : null}
-              <VoiceInputButton textareaRef={ref} disabled={disabled} />
+              <VoiceInputButton
+                textareaRef={ref}
+                disabled={disabled}
+                onSetUp={() => window.dispatchEvent(new Event("fibril:open-voice-settings"))}
+              />
               <ComposerAction
                 busy={busy}
                 disabled={disabled}

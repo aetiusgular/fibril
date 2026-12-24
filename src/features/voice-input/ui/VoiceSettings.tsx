@@ -147,7 +147,7 @@ export function VoiceSettings({
             {shortcut ? ` or ${shortcut}` : ""}.
           </>
         ) : (
-          "Install whisper-cli and download the model to show the mic button in the composer."
+          "The mic button works once whisper-cli and the model are both here."
         )}
       </p>
       {error ? (

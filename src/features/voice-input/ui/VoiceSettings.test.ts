@@ -67,7 +67,7 @@ describe("VoiceSettings", () => {
   it("shows what is missing and how to install it", async () => {
     await render();
     expect(text()).toContain(
-      "Install whisper-cli and download the model to show the mic button in the composer.",
+      "The mic button works once whisper-cli and the model are both here.",
     );
     expect(text()).toContain("Not found");
     expect(text()).toContain("brew install whisper-cpp");

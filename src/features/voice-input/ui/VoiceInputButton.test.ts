@@ -43,7 +43,7 @@ const open = vi.fn(async (): Promise<AudioCapture> => ({
 
 async function render(
   status: VoiceStatus | null,
-  props: { supported?: boolean; disabled?: boolean } = {},
+  props: { supported?: boolean; disabled?: boolean; onSetUp?: () => void } = {},
 ) {
   __setVoiceStatusReader(async () => status);
   const ref = createRef<HTMLTextAreaElement>();
@@ -60,6 +60,7 @@ async function render(
         createElement(VoiceInputButton, {
           textareaRef: ref,
           disabled: props.disabled,
+          onSetUp: props.onSetUp,
           deps: { supported: props.supported ?? true, open, transcribe },
         }),
       ),
@@ -112,6 +113,26 @@ describe("VoiceInputButton", () => {
     root = createRoot(container);
     await render({ ...READY, modelBytes: null });
     expect(button()).toBeNull();
+  });
+
+  it("shows the way to setup, where there is one, instead of hiding", async () => {
+    const onSetUp = vi.fn();
+    await render({ ...READY, modelBytes: null }, { onSetUp });
+    const setUp = container.querySelector<HTMLButtonElement>("[data-voice-setup]")!;
+    expect(setUp.title).toContain("speech model");
+    await act(async () => setUp.click());
+    expect(onSetUp).toHaveBeenCalledOnce();
+    expect(open).not.toHaveBeenCalled();
+    // Not before the app has answered, and not once voice input works.
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await render(null, { onSetUp });
+    expect(container.querySelector("[data-voice-setup]")).toBeNull();
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await render(READY, { onSetUp });
+    expect(container.querySelector("[data-voice-setup]")).toBeNull();
+    expect(button()).not.toBeNull();
   });
 
   it("is hidden off macOS and never asks the app there", async () => {

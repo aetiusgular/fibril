@@ -11194,6 +11194,13 @@ function Workspace({
       window.removeEventListener("fibril:open-mcp-settings", onOpenMcp);
   }, [openSettings]);
 
+  useEffect(() => {
+    const onOpenVoice = () => openSettings("voice");
+    window.addEventListener("fibril:open-voice-settings", onOpenVoice);
+    return () =>
+      window.removeEventListener("fibril:open-voice-settings", onOpenVoice);
+  }, [openSettings]);
+
   // Docker gateway connectors: the Connectors page, and the list sessions
   // start with, asked of Docker once soon after the app opens.
   useEffect(() => {

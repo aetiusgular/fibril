@@ -41,8 +41,9 @@ export function formatElapsed(ms: number): string {
 }
 
 /**
- * The composer's mic button. Hidden off macOS, and hidden until whisper-cli
- * and the model are both installed (Settings, Voice). Click or ⌘⇧M starts
+ * The composer's mic button. Hidden off macOS. Until whisper-cli and the model
+ * are both installed it opens their setup (Settings, Voice), or is hidden where
+ * there is no way there. Click or ⌘⇧M starts
  * recording; click or ⌘⇧M again stops and transcribes on this Mac; Escape
  * cancels. The text lands at the caret and is not sent.
  */
@@ -50,6 +51,7 @@ export function VoiceInputButton({
   textareaRef,
   disabled = false,
   releaseSignal,
+  onSetUp,
   deps,
 }: {
   textareaRef: RefObject<HTMLTextAreaElement | null>;
@@ -60,12 +62,29 @@ export function VoiceInputButton({
    * it hides or loses focus, so the microphone never stays on out of sight.
    */
   releaseSignal?: number;
+  /** Opens the setup of voice input. */
+  onSetUp?: () => void;
   /** Tests and browser fixtures pass fakes. */
   deps?: Partial<VoiceInputDeps>;
 }) {
   const supported = deps?.supported ?? voiceSupported();
   const { status } = useVoiceStatus(supported);
-  if (!supported || !voiceReady(status)) return null;
+  if (!supported || !status) return null;
+  if (!voiceReady(status)) {
+    if (!onSetUp) return null;
+    return (
+      <button
+        type="button"
+        data-voice-setup
+        aria-label="Set up voice input"
+        title={`Voice input still needs ${status.whisperCli ? "its speech model" : "whisper-cli"}. Click to set it up.`}
+        onClick={onSetUp}
+        className="grid size-6.5 shrink-0 place-items-center rounded-md text-content/55 transition-colors hover:bg-content/10 hover:text-content focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+      >
+        <Mic className="size-3.5" strokeWidth={1.75} />
+      </button>
+    );
+  }
   return (
     <VoiceInputControl
       textareaRef={textareaRef}
