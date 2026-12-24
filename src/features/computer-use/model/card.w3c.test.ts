@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cardText, oneLine, screenLeavesMac } from "./card";
+import { cardText, HERE, oneLine, screenLeavesMac } from "./card";
 
 const hostedSession = { harness: "claude" as const, model: "claude-opus" };
 
@@ -18,7 +18,7 @@ describe("the approval card", () => {
     expect(card.app).toBe("Calculator (com.apple.calculator)");
     expect(card.scope).toMatch(/outside the chat's sandbox/);
     expect(card.scope).toMatch(/folders, network and permission mode do not change/);
-    expect(card.screen).toMatch(/not on this computer/);
+    expect(card.screen).toContain(`not on ${HERE}`);
     expect(card.warning).toBeUndefined();
     expect(card.vision).toBeUndefined();
     expect(card.reason).toBe("to add the numbers");

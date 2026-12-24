@@ -20,7 +20,18 @@ const READS = new Set(["read", "grep", "find", "ls", "tool_search"]);
 // about one by one, and through `models`, which can spend money.
 const harmlessScript = (name: string, input: unknown) => name === "codemode" && !/\bmodels\b/.test(JSON.stringify(input ?? ""));
 
+const SCREEN = "fibril_computer_use";
+// Pi shows a server's tools only to its scripts unless told otherwise. The app's own are used step by step.
+const DIRECT = new Set(["fibril_browser", SCREEN]);
+
 export default function (pi: ExtensionAPI) {
+  // Where computer use answers this chat. Taken out of the environment, so that the commands Pi runs do not get it.
+  const screen: Record<string, string> = {};
+  for (const key of ["FIBRIL_CU_ENDPOINT", "FIBRIL_CU_TOKEN"]) {
+    const value = process.env[key];
+    if (value) screen[key] = value;
+    delete process.env[key];
+  }
   const builtin = (name: string) => {
     const tool = pi.getAllTools().find((entry: { name: string }) => entry.name === name) as
       | { sourceInfo?: { source?: string } }
@@ -34,8 +45,12 @@ export default function (pi: ExtensionAPI) {
     if (typeof raw !== "string" || !raw) return;
     for (const { name, command, args } of JSON.parse(raw) as { name: string; command: string; args: string[] }[]) {
       try {
-        // Pi shows a server's tools only to its scripts unless told otherwise. The app's browser is small and is used step by step.
-        pi.registerMcpServer(name, { command, args, ...(name === "fibril_browser" ? { exposure: "direct" as const } : {}) });
+        pi.registerMcpServer(name, {
+          command,
+          args,
+          ...(DIRECT.has(name) ? { exposure: "direct" as const } : {}),
+          ...(name === SCREEN ? { env: screen } : {}),
+        });
       } catch (error) {
         ctx.ui.notify(`${name} could not be connected: ${error instanceof Error ? error.message : String(error)}`, "warning");
       }

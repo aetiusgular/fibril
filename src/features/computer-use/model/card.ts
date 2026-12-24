@@ -6,7 +6,7 @@ import {
 import { IS_MAC } from "../../../platform/tauri/platform";
 import type { AppInfo, AppWarning } from "./client";
 
-const HERE = IS_MAC ? "this Mac" : "this computer";
+export const HERE = IS_MAC ? "this Mac" : "this computer";
 
 /**
  * What the approval card for one app says (C2, C5). Plain strings: the card

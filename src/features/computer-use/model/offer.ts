@@ -20,7 +20,7 @@ export type OfferSession = Pick<Session, "harness"> &
   Partial<Pick<Session, "id" | "model" | "modelProvider" | "providerAccountId">>;
 
 export type OfferBlock =
-  /** Computer use runs only on macOS. */
+  /** Computer use runs on macOS and Linux. */
   | "platform"
   /** The harness takes no MCP servers from Fibril at start (F1 `mcpInject`). */
   | "harness"
@@ -58,7 +58,8 @@ export function computerUseBlock(
   sw: ChatSwitch = (context.switchFor ?? chatSwitch)(session.id),
 ): OfferBlock | undefined {
   if (!context.supported) return "platform";
-  if (!harnessCan(session.harness, "mcpInject")) return "harness";
+  // An agent added by its command has no way to get the bridge's address yet.
+  if (!harnessCan(session.harness, "mcpInject") || session.harness === "acp") return "harness";
   const reads =
     context.readsImages ??
     ((id: string) => sessionModelReadsImages(session, id));

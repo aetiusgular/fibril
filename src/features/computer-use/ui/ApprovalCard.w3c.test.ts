@@ -1,6 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { HERE } from "../model/card";
 import { ApprovalCard } from "./ApprovalCard";
 
 const session = { harness: "claude" as const, model: "claude:opus-5-5" };
@@ -47,7 +48,7 @@ describe("ApprovalCard", () => {
       }),
     );
     expect(html).toContain("runs commands as you");
-    expect(html).toContain("not on this computer");
+    expect(html).toContain(`not on ${HERE}`);
   });
 
   it("offers only Deny when the app cannot be granted", () => {

@@ -34,9 +34,8 @@ describe("when computer use is offered", () => {
   });
 
   it("never to a harness Fibril passes no servers to (corner case 11)", () => {
-    expect(
-      computerUseBlock({ harness: "opencode", model: "claude-opus" }, context()),
-    ).toBe("harness");
+    for (const harness of ["opencode", "acp"] as const)
+      expect(computerUseBlock({ harness, model: "claude-opus" }, context()), harness).toBe("harness");
   });
 
   it("not to a model that does not read images, unless the chat says so (corner case 4)", () => {

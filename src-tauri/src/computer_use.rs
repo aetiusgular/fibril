@@ -308,9 +308,18 @@ const SERVER_NAME: &str = "fibril_computer_use";
 
 /// Whether a program is started for the computer-use server: Claude Code gets
 /// it right after its start, so `FIBRIL_COMPUTER_USE` in the `env` of its
-/// `--settings` says so. Codex has `-c mcp_servers.fibril_computer_use.<key>=...`.
+/// `--settings` says so. Codex has `-c mcp_servers.fibril_computer_use.<key>=...`,
+/// Pi a list in `--fibril-mcp`, for the app's own extension.
 fn names_server(args: &[String]) -> bool {
-    names_codex_server(args) || names_claude_server(args)
+    names_codex_server(args) || names_claude_server(args) || names_pi_server(args)
+}
+
+fn names_pi_server(args: &[String]) -> bool {
+    args.windows(2).any(|pair| {
+        pair[0] == "--fibril-mcp"
+            && serde_json::from_str::<Vec<serde_json::Value>>(&pair[1])
+                .is_ok_and(|servers| servers.iter().any(|server| server["name"] == SERVER_NAME))
+    })
 }
 
 fn names_codex_server(args: &[String]) -> bool {
@@ -709,6 +718,28 @@ mod tests {
         state.core.set_chat("c1", false);
         assert!(state.core.token("c1").is_some());
         assert!(state.child_env("c1", &strings(&["app-server"])).is_none());
+    }
+
+    #[test]
+    fn a_pi_child_with_the_server_gets_the_token() {
+        let state = with_endpoint();
+        state.core.set_chat("c1", true);
+        let with = strings(&[
+            "--mode",
+            "rpc",
+            "--fibril-mcp",
+            r#"[{"name":"fibril_browser","command":"x"},{"name":"fibril_computer_use","command":"x"}]"#,
+        ]);
+        assert!(state.child_env("c1", &with).is_some());
+        for without in [
+            r#"[{"name":"fibril_browser","command":"x"}]"#,
+            r#"[{"name":"clock","command":"fibril_computer_use"}]"#,
+            "no json",
+        ] {
+            assert!(state
+                .child_env("c1", &strings(&["--fibril-mcp", without]))
+                .is_none());
+        }
     }
 
     #[test]
