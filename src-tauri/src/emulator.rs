@@ -7,8 +7,12 @@
 
 use serde::Serialize;
 use serde_json::Value;
+use std::collections::BTreeMap;
+use std::io::{Read, Write};
+use std::net::TcpStream;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 /// The version Orca ships; a newer one is taken on purpose, not by chance.
@@ -29,8 +33,143 @@ pub struct Live {
     id: String,
     /// Moving pictures, when the device has them. Else ask for one at a time.
     stream_url: Option<String>,
-    /// Where touches go, for the same devices.
+    /// Where touches go, for the same devices. serve-sim refuses a page from
+    /// another address, so they go through `emulator_touch`.
     ws_url: Option<String>,
+    /// Lies on its side already.
+    wide: bool,
+}
+
+#[derive(Debug, Clone, serde::Deserialize, Serialize)]
+pub struct Touch {
+    #[serde(rename = "type")]
+    kind: TouchKind,
+    /// From 0 to 1, from the top left.
+    x: f64,
+    y: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    edge: Option<u8>,
+}
+
+#[derive(Debug, Clone, Copy, serde::Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum TouchKind {
+    Begin,
+    Move,
+    End,
+}
+
+/// Where each started simulator takes touches, and the open line to it.
+static LINES: Mutex<BTreeMap<String, (String, Option<TcpStream>)>> = Mutex::new(BTreeMap::new());
+
+fn lines() -> std::sync::MutexGuard<'static, BTreeMap<String, (String, Option<TcpStream>)>> {
+    LINES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// One WebSocket message with a touch: the byte 3 and then JSON.
+fn touch_frame(touch: &Touch, mask: [u8; 4]) -> Result<Vec<u8>, String> {
+    let mut payload = vec![3u8];
+    let mut touch = touch.clone();
+    (touch.x, touch.y) = (touch.x.clamp(0.0, 1.0), touch.y.clamp(0.0, 1.0));
+    serde_json::to_writer(&mut payload, &touch).map_err(|e| e.to_string())?;
+    let length = u8::try_from(payload.len())
+        .ok()
+        .filter(|length| *length < 126)
+        .ok_or("Not a touch.")?;
+    let mut frame = vec![0x82, 0x80 | length];
+    frame.extend(mask);
+    frame.extend(payload.iter().zip(mask.iter().cycle()).map(|(b, m)| b ^ m));
+    Ok(frame)
+}
+
+fn open_line(ws_url: &str) -> Result<TcpStream, String> {
+    let url = url::Url::parse(ws_url).map_err(|e| e.to_string())?;
+    let port = url.port_or_known_default().ok_or("No port.")?;
+    let mut line = TcpStream::connect_timeout(
+        &std::net::SocketAddr::from(([127, 0, 0, 1], port)),
+        Duration::from_secs(3),
+    )
+    .map_err(|e| format!("The simulator takes no touches: {e}"))?;
+    let _ = line.set_nodelay(true);
+    let _ = line.set_write_timeout(Some(Duration::from_secs(3)));
+    let _ = line.set_read_timeout(Some(Duration::from_secs(3)));
+    let key = base64::Engine::encode(
+        &base64::engine::general_purpose::STANDARD,
+        uuid::Uuid::new_v4().as_bytes(),
+    );
+    // Whole, not in pieces: a quick answer would cut the rest off.
+    let hello = format!(
+        "GET {} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n",
+        url.path()
+    );
+    line.write_all(hello.as_bytes())
+        .map_err(|e| e.to_string())?;
+    let mut head = Vec::new();
+    let mut byte = [0u8];
+    while !head.ends_with(b"\r\n\r\n") && head.len() < 8192 {
+        line.read_exact(&mut byte).map_err(|e| e.to_string())?;
+        head.push(byte[0]);
+    }
+    if !head.starts_with(b"HTTP/1.1 101") {
+        return Err("The simulator takes no touches from here.".into());
+    }
+    // What it says back is not needed, and must not pile up.
+    if let Ok(mut back) = line.try_clone() {
+        let _ = back.set_read_timeout(None);
+        std::thread::spawn(move || {
+            let mut rest = [0u8; 4096];
+            while matches!(back.read(&mut rest), Ok(n) if n > 0) {}
+        });
+    }
+    Ok(line)
+}
+
+/// Whether serve-sim turned this phone earlier. It answers beside the touches.
+fn lies_wide(ws_url: &str) -> bool {
+    let ask = || {
+        let url = url::Url::parse(ws_url).ok()?;
+        let port = url.port_or_known_default()?;
+        let to = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+        let mut line = TcpStream::connect_timeout(&to, Duration::from_secs(2)).ok()?;
+        line.set_read_timeout(Some(Duration::from_secs(2))).ok()?;
+        let path = url.path().strip_suffix("/ws")?;
+        line.write_all(
+            format!("GET {path}/config HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\n\r\n").as_bytes(),
+        )
+        .ok()?;
+        let mut answer = String::new();
+        line.take(8192).read_to_string(&mut answer).ok()?;
+        let json: Value = serde_json::from_str(answer.split_once("\r\n\r\n")?.1).ok()?;
+        Some(json["orientation"] == "landscape_left")
+    };
+    ask().unwrap_or(false)
+}
+
+/// Touches for a simulator, in their order.
+#[tauri::command(async)]
+pub fn emulator_touch(id: String, touches: Vec<Touch>) -> Result<(), String> {
+    let mut lines = lines();
+    let (ws_url, line) = lines.get_mut(&id).ok_or("This phone is not connected.")?;
+    let mask = || {
+        let id = uuid::Uuid::new_v4();
+        let b = id.as_bytes();
+        [b[0], b[1], b[2], b[3]]
+    };
+    for touch in touches.iter().take(200) {
+        let frame = touch_frame(touch, mask())?;
+        let sent = match line {
+            Some(open) => open.write_all(&frame).is_ok(),
+            None => false,
+        };
+        if !sent {
+            let mut fresh = open_line(ws_url)?;
+            fresh.write_all(&frame).map_err(|e| e.to_string())?;
+            *line = Some(fresh);
+        }
+    }
+    Ok(())
 }
 
 enum Phone<'a> {
@@ -290,6 +429,7 @@ fn parse_stream(raw: &[u8], id: &str) -> Result<Live, String> {
             id: id.into(),
             stream_url: Some(stream),
             ws_url: Some(ws),
+            wide: false,
         }),
         _ => Err("serve-sim did not say where the picture is.".into()),
     }
@@ -307,7 +447,12 @@ pub fn emulator_start(id: String) -> Result<Live, String> {
                 }
             }
             simctl(&["bootstatus", udid], 180)?;
-            parse_stream(&serve_sim(&["--detach", "-q", udid], 180)?, &id)
+            let mut live = parse_stream(&serve_sim(&["--detach", "-q", udid], 180)?, &id)?;
+            if let Some(ws_url) = &live.ws_url {
+                live.wide = lies_wide(ws_url);
+                lines().insert(id, (ws_url.clone(), None));
+            }
+            Ok(live)
         }
         Phone::Android(_) => Ok(Live {
             id,
@@ -367,6 +512,7 @@ pub fn emulator_do(id: String, action: String) -> Result<(), String> {
     let (verb, rest) = action.split_once(':').unwrap_or((&action, ""));
     let done = match (phone, verb) {
         (Phone::Ios(udid), "off") => {
+            lines().remove(&id);
             let _ = serve_sim(&["--kill", udid], 30);
             simctl(&["shutdown", udid], 60)
         }
@@ -507,6 +653,90 @@ mod tests {
             r"'it'\''s%s$(a)%sb'"
         );
         assert!(android("text", "a\nb").is_err() && android("reboot", "").is_err());
+    }
+
+    #[test]
+    fn a_phone_that_was_turned_earlier_is_known() {
+        for (way, wide) in [("landscape_left", true), ("portrait", false)] {
+            let server = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+            let port = server.local_addr().unwrap().port();
+            let asked = std::thread::spawn(move || {
+                let (mut line, _) = server.accept().unwrap();
+                let mut head = [0u8; 512];
+                let n = line.read(&mut head).unwrap();
+                write!(
+                    line,
+                    "HTTP/1.1 200 OK\r\n\r\n{{\"width\":1,\"height\":2,\"orientation\":\"{way}\"}}"
+                )
+                .unwrap();
+                String::from_utf8_lossy(&head[..n]).into_owned()
+            });
+            assert_eq!(
+                lies_wide(&format!("ws://127.0.0.1:{port}/helper/T/ws")),
+                wide
+            );
+            assert!(asked.join().unwrap().starts_with("GET /helper/T/config "));
+        }
+        assert!(!lies_wide("ws://127.0.0.1:1/helper/T/ws"));
+    }
+
+    #[test]
+    fn touches_arrive_in_order_over_one_line() {
+        let server = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = server.local_addr().unwrap().port();
+        let heard = std::thread::spawn(move || {
+            let (mut line, _) = server.accept().unwrap();
+            let mut head = Vec::new();
+            let mut byte = [0u8];
+            while !head.ends_with(b"\r\n\r\n") {
+                line.read_exact(&mut byte).unwrap();
+                head.push(byte[0]);
+            }
+            line.write_all(b"HTTP/1.1 101 Switching Protocols\r\n\r\n")
+                .unwrap();
+            let mut said = Vec::new();
+            for _ in 0..3 {
+                let mut start = [0u8; 6];
+                line.read_exact(&mut start).unwrap();
+                assert_eq!((start[0], start[1] & 0x80), (0x82, 0x80));
+                let mut body = vec![0u8; usize::from(start[1] & 0x7f)];
+                line.read_exact(&mut body).unwrap();
+                for (n, b) in body.iter_mut().enumerate() {
+                    *b ^= start[2 + n % 4];
+                }
+                assert_eq!(body[0], 3);
+                said.push(serde_json::from_slice::<Value>(&body[1..]).unwrap());
+            }
+            (String::from_utf8(head).unwrap(), said)
+        });
+        lines().insert(
+            "ios:T".into(),
+            (format!("ws://127.0.0.1:{port}/helper/T/ws"), None),
+        );
+        let touch = |kind, x| Touch {
+            kind,
+            x,
+            y: 0.5,
+            edge: None,
+        };
+        emulator_touch("ios:T".into(), vec![touch(TouchKind::Begin, 0.25)]).unwrap();
+        emulator_touch(
+            "ios:T".into(),
+            vec![touch(TouchKind::Move, 0.5), touch(TouchKind::End, 7.0)],
+        )
+        .unwrap();
+        let (head, said) = heard.join().unwrap();
+        assert!(head.starts_with("GET /helper/T/ws HTTP/1.1"), "{head}");
+        assert!(!head.to_lowercase().contains("origin:"), "{head}");
+        assert_eq!(
+            said,
+            [
+                serde_json::json!({"type": "begin", "x": 0.25, "y": 0.5}),
+                serde_json::json!({"type": "move", "x": 0.5, "y": 0.5}),
+                serde_json::json!({"type": "end", "x": 1.0, "y": 0.5})
+            ]
+        );
+        assert!(emulator_touch("ios:other".into(), vec![]).is_err());
     }
 
     #[test]

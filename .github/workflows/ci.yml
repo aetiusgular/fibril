@@ -43,7 +43,16 @@ jobs:
       # rust-toolchain.toml names the toolchain; rustup installs it on first use.
       - run: cargo fmt --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo test --workspace
+      - run: cargo test --workspace --no-fail-fast 2>&1 | tee cargo-test.log
+        shell: bash
+      - name: Name the failed tests
+        if: failure()
+        shell: bash
+        run: |
+          [ -f cargo-test.log ] || exit 0
+          awk '/^---- .* stdout ----$/ { if (n) print ""; printf "::error::%s", $2; n = 1; left = 8; next }
+               left > 0 { gsub(/%/, "%25"); printf "%%0A%s", $0; left-- }
+               END { if (n) print "" }' cargo-test.log | head -10
 
   browser:
     name: interface in Chromium

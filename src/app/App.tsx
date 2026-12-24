@@ -4026,7 +4026,9 @@ function Workspace({
   );
 
   const onNewTerminalTab = useCallback(() => {
-    onOpenTerminal(terminalCwd, true);
+    // As the + menu does it. "New Terminal" is the panel at the bottom.
+    if (loadChatLayout()) startFromRef.current("terminal", null);
+    else onOpenTerminal(terminalCwd, true);
   }, [terminalCwd, onOpenTerminal]);
 
   const onCloseTab = useCallback(

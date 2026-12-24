@@ -694,6 +694,7 @@ pub fn run() {
             emulator::emulator_start,
             emulator::emulator_picture,
             emulator::emulator_do,
+            emulator::emulator_touch,
             browser_tab::browser_tab_open,
             browser_tab::browser_tab_place,
             browser_tab::browser_tab_go,

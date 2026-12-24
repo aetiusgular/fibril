@@ -22,6 +22,8 @@ import { controlView } from "../model/control";
 import { computerUseBlock } from "../model/offer";
 import { ApprovalCard } from "./ApprovalCard";
 
+/** In a narrow pane the words would push Send out of the composer. The icons stay. */
+const NARROW = "@max-[400px]:hidden";
 const SELF = "[data-computer-use-control]";
 
 /**
@@ -91,7 +93,7 @@ export function ComputerUseControl({
           className="flex h-6.5 items-center gap-1 rounded-md border border-red-400/40 px-2 text-[11px] font-medium text-red-400 hover:bg-red-400/10"
         >
           <Square className="size-3" />
-          <span>Stop</span>
+          <span className={NARROW}>Stop</span>
         </button>
       ) : null}
       <button
@@ -112,7 +114,7 @@ export function ComputerUseControl({
       >
         <CursorMagicSelection className="size-3.5" />
         {view.tone === "on" || view.tone === "running" ? (
-          <span>{view.label}</span>
+          <span className={`whitespace-nowrap ${NARROW}`}>{view.label}</span>
         ) : null}
       </button>
       {open ? (
