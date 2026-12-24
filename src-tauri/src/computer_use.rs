@@ -274,9 +274,9 @@ impl ComputerUse {
 /// The MCP server name Fibril gives the chat's bridge (`offer.ts`).
 const SERVER_NAME: &str = "fibril_computer_use";
 
-/// Whether spawn arguments add the computer-use server: Claude Code's
-/// `--mcp-config <json>` with it under `mcpServers`, or Codex's
-/// `-c mcp_servers.fibril_computer_use.<key>=...`.
+/// Whether a program is started for the computer-use server: Claude Code gets
+/// it right after its start, so `FIBRIL_COMPUTER_USE` in the `env` of its
+/// `--settings` says so. Codex has `-c mcp_servers.fibril_computer_use.<key>=...`.
 fn names_server(args: &[String]) -> bool {
     names_codex_server(args) || names_claude_server(args)
 }
@@ -288,19 +288,10 @@ fn names_codex_server(args: &[String]) -> bool {
 }
 
 fn names_claude_server(args: &[String]) -> bool {
-    args.iter().enumerate().any(|(at, arg)| {
-        let next = args.get(at + 1).map(String::as_str);
-        let config = match arg.strip_prefix("--mcp-config=") {
-            Some(value) => Some(value),
-            None if arg == "--mcp-config" => next,
-            None => None,
-        };
-        config.is_some_and(|config| {
-            serde_json::from_str::<serde_json::Value>(config)
-                .ok()
-                .and_then(|value| value.get("mcpServers")?.get(SERVER_NAME).cloned())
-                .is_some()
-        })
+    args.windows(2).any(|pair| {
+        pair[0] == "--settings"
+            && serde_json::from_str::<serde_json::Value>(&pair[1])
+                .is_ok_and(|settings| settings["env"]["FIBRIL_COMPUTER_USE"] == "1")
     })
 }
 
@@ -549,9 +540,9 @@ mod tests {
         // spawn arguments come from the webview.
         let claude = strings(&[
             "-p",
-            "--mcp-config",
-            r#"{"mcpServers":{"fibril_computer_use":{"type":"stdio","command":"/A/Fibril","args":["computer-use-mcp"]}}}"#,
             "--setting-sources=user",
+            "--settings",
+            r#"{"env":{"FIBRIL_COMPUTER_USE":"1"}}"#,
         ]);
         let state = with_endpoint();
         let (endpoint, token) = state.child_env("c1", &claude).expect("env for c1");
@@ -599,11 +590,8 @@ mod tests {
         let state = with_endpoint();
         for args in [
             strings(&["-p"]),
-            strings(&["--mcp-config", r#"{"mcpServers":{}}"#]),
-            strings(&[
-                "--mcp-config",
-                r#"{"mcpServers":{"other":{"command":"x"}}}"#,
-            ]),
+            strings(&["--settings", r#"{"env":{}}"#]),
+            strings(&["--settings", r#"{"env":{"FIBRIL_COMPUTER_USE":"0"}}"#]),
             // The name inside some other value is not the server.
             strings(&["--append-system-prompt", "fibril_computer_use"]),
             strings(&["-c", "mcp_servers.fibril_computer_use_x.command=\"x\""]),

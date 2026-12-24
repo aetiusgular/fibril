@@ -128,16 +128,17 @@ async function claudeEnvCheck({ claudePath }) {
   const out = path.join(dirs.root, "seen.json");
   writeFileSync(probe, PROBE);
   const fake = await startFakeMessages({ script: () => [textBlock("ok")] });
-  // The --mcp-config Fibril builds (claudeGatewayMcpConfig).
-  const config = JSON.stringify({ mcpServers: { [SERVER]: { type: "stdio", command: process.execPath, args: [probe, out] } } });
+  // Added after the start, as Fibril does it (claudeMcpServers).
+  const servers = { [SERVER]: { type: "stdio", command: process.execPath, args: [probe, out] } };
   const s = new ClaudeSession({
     claudePath,
     dirs,
     baseUrl: fake.baseUrl,
-    args: ["--mcp-config", config],
     env: { [ENDPOINT]: FAKE_ENDPOINT, [TOKEN]: FAKE_TOKEN },
   });
   try {
+    s.write({ type: "control_request", request_id: "init", request: { subtype: "initialize" } });
+    s.write({ type: "control_request", request_id: "servers", request: { subtype: "mcp_set_servers", servers } });
     let seen = await waitForFile(out, 8000);
     if (!seen) {
       await s.send("hello", 60000);
@@ -147,7 +148,7 @@ async function claudeEnvCheck({ claudePath }) {
     return {
       status: reached ? "pass" : "fail",
       finding: seen
-        ? `A --mcp-config stdio server saw endpoint ${seen.endpoint ? "yes" : "no"} and token ${seen.token ?? "no"}: Claude Code ${reached ? "passes" : "does not pass"} its environment on.`
+        ? `A stdio server added with mcp_set_servers saw endpoint ${seen.endpoint ? "yes" : "no"} and token ${seen.token ?? "no"}: Claude Code ${reached ? "passes" : "does not pass"} its environment on.`
         : `The probe server never started. Stderr: ${s.stderr.slice(-300)}`,
       seen,
     };

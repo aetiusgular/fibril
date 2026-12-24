@@ -402,8 +402,8 @@ export function buildClaudeSpawnArgs(input: {
   /** MCP servers whose tools are all denied, added to `disallowedTools`. */
   disabledMcpServers?: string[];
   /**
-   * Docker gateway connectors, passed with `--mcp-config` beside the user's
-   * own servers. Never with `--strict-mcp-config`. Ignored when isolated.
+   * The servers Fibril brings. They are added once the program runs
+   * (`claudeMcpServers`), not here. Ignored when isolated.
    */
   gatewayConnectors?: HarnessLaunchMcpServer[];
   /** With `resume`: copy the conversation into a new one (`--fork-session`). */
@@ -445,9 +445,6 @@ export function buildClaudeSpawnArgs(input: {
     args.push("--mcp-config", JSON.stringify({ mcpServers: {} }));
     args.push("--settings", JSON.stringify(settings));
   } else {
-    const gateway = claudeGatewayMcpConfig(input.gatewayConnectors);
-    // `--mcp-config` is variadic too: the flag after it ends its list.
-    if (gateway) args.push("--mcp-config", gateway);
     // [w3-a] mcp-config
     // [w3-b] mcp-config
     // [w3-c] mcp-config
@@ -458,6 +455,9 @@ export function buildClaudeSpawnArgs(input: {
         ...settings,
         env: {
           ...CLAUDE_SESSION_ENV,
+          ...(input.gatewayConnectors?.some((server) => server.name === COMPUTER_USE_SERVER)
+            ? { [COMPUTER_USE_MARK]: "1" }
+            : {}),
           ...(input.toolLoading
             ? {
                 ENABLE_TOOL_SEARCH:
@@ -509,16 +509,24 @@ export function buildClaudeSpawnArgs(input: {
   return args;
 }
 
+const COMPUTER_USE_SERVER = "fibril_computer_use";
+/** Tells the Rust side that this process gets the computer-use server (`names_claude_server`). */
+const COMPUTER_USE_MARK = "FIBRIL_COMPUTER_USE";
+
 const MCP_SERVER_NAME = /^[A-Za-z0-9_-]{1,100}$/;
 
 /**
- * The `--mcp-config` JSON for Docker gateway connectors: one stdio server per
- * connector. Claude Code adds these to the servers it already loads. Null
- * when there are none.
+ * The servers Fibril brings, for a `mcp_set_servers` request: one stdio server
+ * each, beside the ones Claude Code loads by itself. Null when there are none.
+ *
+ * Not with `--mcp-config`: since 2.1.221 that flag makes the first turn wait
+ * for every server the person has, up to 30 seconds
+ * (code.claude.com/docs/en/cli-reference). Added this way, a server is
+ * connected in half a second and nothing waits for the others.
  */
-export function claudeGatewayMcpConfig(
+export function claudeMcpServers(
   servers: readonly HarnessLaunchMcpServer[] | undefined,
-): string | null {
+): Record<string, { type: "stdio"; command: string; args: string[] }> | null {
   const mcpServers: Record<
     string,
     { type: "stdio"; command: string; args: string[] }
@@ -532,9 +540,7 @@ export function claudeGatewayMcpConfig(
       args: [...server.args],
     };
   }
-  return Object.keys(mcpServers).length > 0
-    ? JSON.stringify({ mcpServers })
-    : null;
+  return Object.keys(mcpServers).length > 0 ? mcpServers : null;
 }
 
 export function buildControlRequest(
@@ -1443,7 +1449,7 @@ export function claudeSettingsKey(input: {
   disabledSkills?: string[];
   /** Plugins switched off for the chat, a launch-time `--settings` key. */
   disabledPlugins?: string[];
-  /** Docker gateway connectors, a launch-time `--mcp-config`. */
+  /** The servers Fibril brings, added when the program starts. */
   gatewayConnectors?: HarnessLaunchMcpServer[];
   /** #42: connector tool loading, a launch-time `--settings` env value. */
   toolLoading?: "auto" | "upfront";
@@ -1477,7 +1483,7 @@ export function claudeSettingsKey(input: {
     ...(pluginsOff ? [`plugins-off:${JSON.stringify(pluginsOff)}`] : []),
     ...(input.gatewayConnectors?.length
       ? [
-          `gateway:${claudeGatewayMcpConfig(sortedByName(input.gatewayConnectors))}`,
+          `gateway:${JSON.stringify(claudeMcpServers(sortedByName(input.gatewayConnectors)))}`,
         ]
       : []),
     ...(input.toolLoading ? [`tool-loading:${input.toolLoading}`] : []),

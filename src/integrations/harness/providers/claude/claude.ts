@@ -34,6 +34,7 @@ import {
   buildClaudeSpawnArgs,
   buildClaudeUserMessage,
   buildControlRequest,
+  claudeMcpServers,
   buildControlResponse,
   claudeBlockedToolMessage,
   claudeSettingsKey,
@@ -974,6 +975,14 @@ async function ensureLive(
       input.sessionId,
       buildControlRequest(nextControlId(live), { subtype: "initialize" }),
     );
+    // Before the first message, so its turn has them.
+    const servers = claudeMcpServers(launch.gatewayConnectors);
+    if (servers) {
+      await writeJson(
+        input.sessionId,
+        buildControlRequest(nextControlId(live), { subtype: "mcp_set_servers", servers }),
+      );
+    }
     await waitForInit(live, initTimeoutMs);
     if (live.lost) throw new LostConversation();
     live.onEvent({

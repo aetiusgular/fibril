@@ -1028,7 +1028,7 @@ describe("claude connector switches", () => {
 });
 
 describe("claude Docker gateway connectors", () => {
-  it("restarts with --mcp-config when a gateway connector is added, resuming the conversation", async () => {
+  it("restarts when a gateway connector is added, resuming the conversation, and adds it before the prompt", async () => {
     const first = await startTurn("s1");
     expect(spawned[0]).not.toContain("--mcp-config");
     emit({ type: "result", subtype: "success", session_id: "sess_1" });
@@ -1056,14 +1056,13 @@ describe("claude Docker gateway connectors", () => {
       onEvent: () => undefined,
     });
     await waitFor(() => spawned.length === 2, "replacement Claude process");
-    const flag = spawned[1].indexOf("--mcp-config");
-    expect(JSON.parse(spawned[1][flag + 1])).toEqual({
-      mcpServers: {
-        "notion-remote": {
-          type: "stdio",
-          command: "/usr/local/bin/docker",
-          args: gatewayConnectors[0].args,
-        },
+    expect(spawned[1]).not.toContain("--mcp-config");
+    const added = () => parse().findIndex((message) => (message.request as { subtype?: string } | undefined)?.subtype === "mcp_set_servers");
+    await waitFor(() => added() >= 0, "the request that adds the connector");
+    expect(parse()[added()].request).toEqual({
+      subtype: "mcp_set_servers",
+      servers: {
+        "notion-remote": { type: "stdio", command: "/usr/local/bin/docker", args: gatewayConnectors[0].args },
       },
     });
     expect(spawned[1]).not.toContain("--strict-mcp-config");

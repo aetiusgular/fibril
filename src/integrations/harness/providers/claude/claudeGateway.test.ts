@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildClaudeSpawnArgs,
-  claudeGatewayMcpConfig,
+  claudeMcpServers,
   claudeSettingsKey,
 } from "./claudeProtocol";
 
@@ -18,7 +18,7 @@ const hf = {
 
 describe("Docker gateway connectors for Claude Code", () => {
   it("builds one stdio server per connector", () => {
-    expect(JSON.parse(claudeGatewayMcpConfig([notion, hf])!)).toEqual({
+    expect({ mcpServers: claudeMcpServers([notion, hf]) }).toEqual({
       mcpServers: {
         "notion-remote": {
           type: "stdio",
@@ -38,24 +38,26 @@ describe("Docker gateway connectors for Claude Code", () => {
         },
       },
     });
-    expect(claudeGatewayMcpConfig([])).toBeNull();
+    expect(claudeMcpServers([])).toBeNull();
     expect(
-      claudeGatewayMcpConfig([{ ...notion, name: "claude.ai Notion" }]),
+      claudeMcpServers([{ ...notion, name: "claude.ai Notion" }]),
     ).toBeNull();
   });
 
-  it("adds them with --mcp-config beside the user's servers", () => {
-    const args = buildClaudeSpawnArgs({
-      sessionId: "s1",
-      gatewayConnectors: [notion],
-    });
-    const at = args.indexOf("--mcp-config");
-    expect(at).toBeGreaterThan(-1);
-    expect(JSON.parse(args[at + 1]).mcpServers).toHaveProperty("notion-remote");
-    // A variadic flag: the next argument is another flag.
-    expect(args[at + 2]).toMatch(/^--/);
+  it("does not start with them, because --mcp-config waits for every server the person has", () => {
+    const args = buildClaudeSpawnArgs({ sessionId: "s1", gatewayConnectors: [notion] });
+    expect(args).not.toContain("--mcp-config");
     expect(args).not.toContain("--strict-mcp-config");
-    expect(args.filter((arg) => arg === "--mcp-config")).toHaveLength(1);
+    expect(args.join(" ")).not.toContain("notion-remote");
+  });
+
+  it("marks a start that gets the computer-use server, for the Rust side", () => {
+    const env = (name: string) => {
+      const args = buildClaudeSpawnArgs({ sessionId: "s1", gatewayConnectors: [{ ...notion, name }] });
+      return JSON.parse(args[args.indexOf("--settings") + 1]).env.FIBRIL_COMPUTER_USE;
+    };
+    expect(env("fibril_computer_use")).toBe("1");
+    expect(env("notion-remote")).toBeUndefined();
   });
 
   it("leaves them out of isolated helper calls and plain sessions", () => {
