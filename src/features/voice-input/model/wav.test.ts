@@ -6,7 +6,7 @@ import {
   recordingToWav,
   resample,
   toPcm16,
-  WHISPER_SAMPLE_RATE,
+  SPEECH_SAMPLE_RATE,
 } from "./wav";
 
 function header(bytes: Uint8Array) {
@@ -135,7 +135,7 @@ describe("resample", () => {
 
   it("copies when the rate already matches and rejects bad rates", () => {
     const input = new Float32Array([0.1]);
-    const out = resample(input, WHISPER_SAMPLE_RATE);
+    const out = resample(input, SPEECH_SAMPLE_RATE);
     expect(out).not.toBe(input);
     expect(Array.from(out)).toEqual(Array.from(input));
     expect(() => resample(input, 0)).toThrow();

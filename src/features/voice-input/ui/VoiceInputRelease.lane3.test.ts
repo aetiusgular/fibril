@@ -14,20 +14,13 @@ vi.mock("../../../platform/tauri/platform", async (importOriginal) => ({
 
 import { VoiceInputButton } from "./VoiceInputButton";
 import { __setVoiceStatusReader } from "../model/voiceStatus";
-import type { VoiceStatus } from "../model/voiceCommands";
+import { readyVoiceStatus } from "../model/voiceFixture";
 import type { AudioCapture } from "../model/recorder";
 
 // #49: the quick entry panel bumps `releaseSignal` when it hides or loses
 // focus. The microphone must not stay on out of sight.
 
-const READY: VoiceStatus = {
-  whisperCli: "/opt/homebrew/bin/whisper-cli",
-  modelPath: "/data/voice/ggml-base.en.bin",
-  modelBytes: 10,
-  expectedModelBytes: 10,
-  modelUrl: "https://example.invalid/model.bin",
-  modelSha256: "0".repeat(64),
-};
+const READY = readyVoiceStatus();
 
 let container: HTMLDivElement;
 let root: Root;
@@ -65,7 +58,12 @@ async function render(releaseSignal: number) {
         createElement(VoiceInputButton, {
           textareaRef: ref,
           releaseSignal,
-          deps: { supported: true, open, transcribe },
+          deps: {
+            supported: true,
+            open,
+            transcribe,
+            prepare: async () => undefined,
+          },
         }),
       ),
     ),

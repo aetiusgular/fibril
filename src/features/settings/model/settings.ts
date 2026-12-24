@@ -102,8 +102,8 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     group: "app",
     label: "Voice",
     description:
-      "Dictate into the composer. whisper.cpp transcribes on this Mac and the audio never leaves it.",
-    keywords: "microphone mic dictation speech whisper transcribe audio",
+      "Dictate into the composer. A model on this Mac turns speech into text and the audio never leaves it.",
+    keywords: "microphone mic dictation speech whisper parakeet transcribe words audio",
     macOnly: true,
   },
   {

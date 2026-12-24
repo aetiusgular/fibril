@@ -15,7 +15,6 @@ import {
   bytesToBase64,
   parseVoiceStatus,
   transcribeWav,
-  type VoiceStatus,
 } from "./voiceCommands";
 import {
   __setVoiceStatusReader,
@@ -23,6 +22,7 @@ import {
   manualDownloadCommands,
   modelState,
   refreshVoiceStatus,
+  selectedModel,
   voiceReady,
   voiceStatusSnapshot,
   voiceSupported,
@@ -30,17 +30,9 @@ import {
 import { testMicrophone } from "./micTest";
 import { VOICE_INPUT_COMMAND, voiceShortcutPressed } from "./shortcut";
 
-const STATUS: VoiceStatus = {
-  whisperCli: "/opt/homebrew/bin/whisper-cli",
-  modelPath:
-    "/Users/sam/Library/Application Support/com.opone111.fibril/voice/ggml-base.en.bin",
-  modelBytes: 147_964_211,
-  expectedModelBytes: 147_964_211,
-  modelUrl:
-    "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin",
-  modelSha256:
-    "a03779c86df3323075f5e796cb2ce5029f00ec8869eee3fdfb897afe36c6d002",
-};
+import { readyVoiceStatus, voiceModel, voiceStatus } from "./voiceFixture";
+
+const STATUS = readyVoiceStatus();
 
 afterEach(() => {
   __setVoiceStatusReader(null);
@@ -49,19 +41,20 @@ afterEach(() => {
 });
 
 describe("voice status", () => {
-  it("is ready only with whisper-cli and a model of the expected size", () => {
+  it("is ready only when the chosen model is whole and there is an engine", () => {
     expect(voiceReady(STATUS)).toBe(true);
-    expect(voiceReady({ ...STATUS, whisperCli: null })).toBe(false);
-    expect(voiceReady({ ...STATUS, modelBytes: null })).toBe(false);
-    expect(voiceReady({ ...STATUS, modelBytes: 1_000 })).toBe(false);
+    expect(voiceReady({ ...STATUS, available: false })).toBe(false);
+    expect(voiceReady({ ...STATUS, selected: "parakeet-v2-en" })).toBe(false);
+    expect(voiceReady({ ...STATUS, selected: "gone" })).toBe(false);
+    expect(voiceReady(voiceStatus())).toBe(false);
     expect(voiceReady(null)).toBe(false);
+    expect(selectedModel(STATUS)?.name).toBe("Parakeet Unified");
   });
 
-  it("names the model state", () => {
-    expect(modelState(STATUS)).toBe("ready");
-    expect(modelState({ ...STATUS, modelBytes: null })).toBe("missing");
-    expect(modelState({ ...STATUS, modelBytes: 12 })).toBe("wrong-size");
-    expect(modelState(null)).toBe("missing");
+  it("names the state of a model", () => {
+    expect(modelState(STATUS.models[0])).toBe("ready");
+    expect(modelState(voiceModel())).toBe("missing");
+    expect(modelState(voiceModel({ bytesOnDisk: 12 }))).toBe("wrong-size");
   });
 
   it("is a macOS feature", () => {
@@ -71,11 +64,17 @@ describe("voice status", () => {
 
   it("parses the app's answer and rejects anything else", () => {
     expect(parseVoiceStatus(STATUS)).toEqual(STATUS);
-    expect(parseVoiceStatus({ ...STATUS, whisperCli: null })?.whisperCli).toBe(
-      null,
-    );
     expect(parseVoiceStatus(undefined)).toBeNull();
-    expect(parseVoiceStatus({ ...STATUS, modelPath: 4 })).toBeNull();
+    expect(parseVoiceStatus({ ...STATUS, models: [] })).toBeNull();
+    expect(
+      parseVoiceStatus({
+        ...STATUS,
+        models: [{ ...STATUS.models[0], path: 4 }],
+      }),
+    ).toBeNull();
+    expect(parseVoiceStatus({ ...STATUS, words: ["a", 1] })?.words).toEqual([
+      "a",
+    ]);
   });
 
   it("shares one request and publishes the result", async () => {
@@ -109,14 +108,17 @@ describe("voice status", () => {
   });
 
   it("gives copyable commands to fetch and check the model by hand", () => {
-    expect(manualDownloadCommands(STATUS)).toEqual([
+    const path =
+      "/Users/sam/Library/Application Support/com.opone111.fibril/voice/m.gguf";
+    const url = "https://example.invalid/m.gguf";
+    expect(manualDownloadCommands(voiceModel({ path, url }))).toEqual([
       "mkdir -p '/Users/sam/Library/Application Support/com.opone111.fibril/voice'",
-      "curl -L --fail -o '/Users/sam/Library/Application Support/com.opone111.fibril/voice/ggml-base.en.bin' https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin",
-      "shasum -a 256 '/Users/sam/Library/Application Support/com.opone111.fibril/voice/ggml-base.en.bin'",
+      `curl -L --fail -o '${path}' ${url}`,
+      `shasum -a 256 '${path}'`,
     ]);
-    expect(
-      manualDownloadCommands({ ...STATUS, modelPath: "/a'b/m.bin" })[2],
-    ).toBe("shasum -a 256 '/a'\\''b/m.bin'");
+    expect(manualDownloadCommands(voiceModel({ path: "/a'b/m.bin" }))[2]).toBe(
+      "shasum -a 256 '/a'\\''b/m.bin'",
+    );
   });
 
   it("formats sizes", () => {

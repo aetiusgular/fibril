@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { Check, Loader } from "../../../shared/ui/icons";
 import { SecondaryButton } from "../../../shared/ui/SecondaryButton";
 import { keybindingShortcutLabel } from "../../settings/model/settings";
@@ -6,11 +7,17 @@ import { testMicrophone, type MicTestResult } from "../model/micTest";
 import { microphoneError, type OpenCapture } from "../model/recorder";
 import { VOICE_INPUT_COMMAND } from "../model/shortcut";
 import {
-  cancelVoiceModelDownload,
-  downloadVoiceModel,
-  onModelProgress,
-  type ModelProgress,
+  deleteVoiceModel,
+  selectVoiceModel,
+  setVoiceWords,
+  type VoiceModel,
 } from "../model/voiceCommands";
+import {
+  cancelVoiceDownload,
+  startVoiceDownload,
+  useVoiceDownload,
+  type VoiceDownload,
+} from "../model/voiceDownload";
 import {
   formatBytes,
   manualDownloadCommands,
@@ -19,34 +26,26 @@ import {
   useVoiceStatus,
   voiceReady,
   voiceSupported,
-  WHISPER_INSTALL_COMMAND,
 } from "../model/voiceStatus";
 import { webAudioCapture } from "../model/webAudioCapture";
 
 export type VoiceSettingsDeps = {
   supported: boolean;
-  download: () => Promise<void>;
-  cancelDownload: () => Promise<void>;
-  onProgress: (
-    handler: (progress: ModelProgress) => void,
-  ) => Promise<() => void>;
+  select: (id: string) => Promise<void>;
+  remove: (id: string) => Promise<void>;
+  saveWords: (words: string[]) => Promise<void>;
   open: OpenCapture;
   micTestSeconds: number;
 };
 
 const DEFAULT_DEPS: VoiceSettingsDeps = {
   supported: voiceSupported(),
-  download: downloadVoiceModel,
-  cancelDownload: cancelVoiceModelDownload,
-  onProgress: onModelProgress,
+  select: selectVoiceModel,
+  remove: deleteVoiceModel,
+  saveWords: setVoiceWords,
   open: webAudioCapture(),
   micTestSeconds: 2,
 };
-
-type Download =
-  | { kind: "idle" }
-  | { kind: "running"; received: number; total: number }
-  | { kind: "failed"; message: string };
 
 type MicTest =
   | { kind: "idle" }
@@ -59,10 +58,7 @@ function errorText(error: unknown): string {
   return typeof error === "string" && error ? error : "Something went wrong.";
 }
 
-/**
- * Settings, Voice: whether whisper-cli is installed, the model download, and
- * a microphone check. Only listed on macOS.
- */
+/** Settings, Voice: the models, the user's own words, and a microphone check. */
 export function VoiceSettings({
   deps: overrides,
 }: {
@@ -70,11 +66,11 @@ export function VoiceSettings({
 }) {
   const deps = { ...DEFAULT_DEPS, ...overrides };
   const { status, checking, error } = useVoiceStatus(deps.supported);
-  const [download, setDownload] = useState<Download>({ kind: "idle" });
+  const download = useVoiceDownload();
+  const [failure, setFailure] = useState<string | null>(null);
   const [mic, setMic] = useState<MicTest>({ kind: "idle" });
   const mounted = useRef(true);
-  // Set on every mount: StrictMode unmounts and mounts again once, and a
-  // flag left false kept the row on "Starting…" after the download (0.14).
+  // Set on every mount: StrictMode unmounts and mounts again once.
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -90,21 +86,13 @@ export function VoiceSettings({
     );
   }
 
-  const startDownload = async () => {
-    setDownload({ kind: "running", received: 0, total: 0 });
-    let stop: (() => void) | null = null;
+  const change = async (work: Promise<void>) => {
+    setFailure(null);
     try {
-      stop = await deps.onProgress((progress) => {
-        if (mounted.current) setDownload({ kind: "running", ...progress });
-      });
-      await deps.download();
-      if (mounted.current) setDownload({ kind: "idle" });
-    } catch (failure) {
-      if (mounted.current) {
-        setDownload({ kind: "failed", message: errorText(failure) });
-      }
+      await work;
+    } catch (problem) {
+      if (mounted.current) setFailure(errorText(problem));
     } finally {
-      stop?.();
       void refreshVoiceStatus();
     }
   };
@@ -114,20 +102,16 @@ export function VoiceSettings({
     try {
       const result = await testMicrophone(deps.open, deps.micTestSeconds);
       if (mounted.current) setMic({ kind: "done", result });
-    } catch (failure) {
+    } catch (problem) {
       if (mounted.current) {
-        setMic({ kind: "failed", message: microphoneError(failure) });
+        setMic({ kind: "failed", message: microphoneError(problem) });
       }
     }
   };
 
-  const model = modelState(status);
   const ready = voiceReady(status);
   const shortcut = keybindingShortcutLabel(VOICE_INPUT_COMMAND, "⌘⇧M");
-  const percent =
-    download.kind === "running" && download.total > 0
-      ? Math.min(100, Math.floor((download.received / download.total) * 100))
-      : 0;
+  const problem = failure ?? error;
 
   return (
     <div data-voice-settings>
@@ -146,148 +130,50 @@ export function VoiceSettings({
             Ready. Use the mic button in the composer
             {shortcut ? ` or ${shortcut}` : ""}.
           </>
+        ) : status && !status.available ? (
+          "This build of Fibril has no voice input."
         ) : (
-          "The mic button works once whisper-cli and the model are both here."
+          "Download a model to use the mic button."
         )}
       </p>
-      {error ? (
+      {problem ? (
         <p role="alert" className="mb-4 text-[12px] text-red-400">
-          {error}
+          {problem}
         </p>
       ) : null}
 
-      <Card
-        title="whisper.cpp"
-        description="Speech to text that runs on this Mac. Audio is never sent anywhere."
-      >
-        <SettingRow
-          label="whisper-cli"
-          description={
-            status?.whisperCli
-              ? undefined
-              : "Not installed. Install it with Homebrew, then check again."
-          }
-          detail={
-            status?.whisperCli ? (
-              <code className="break-all font-mono text-[11px] text-content/55">
-                {status.whisperCli}
-              </code>
-            ) : (
-              <Command text={WHISPER_INSTALL_COMMAND} />
-            )
-          }
+      {status ? (
+        <Card
+          title="Model"
+          description="Turns speech into text on this Mac. Audio is never sent anywhere. Each file is checked against its published SHA-256 before use."
         >
-          <span
-            className={`text-[12px] ${status?.whisperCli ? "text-emerald-400" : "text-content/45"}`}
-          >
-            {status?.whisperCli ? "Installed" : "Not found"}
-          </span>
-          <SecondaryButton
-            disabled={checking}
-            onClick={() => void refreshVoiceStatus()}
-          >
-            Check again
-          </SecondaryButton>
-        </SettingRow>
-      </Card>
-
-      <Card
-        title="Model"
-        description="ggml-base.en, English only, from the whisper.cpp repository on Hugging Face. Checked against its published SHA-256 before use."
-      >
-        <SettingRow
-          label="ggml-base.en.bin"
-          description={
-            model === "ready"
-              ? `Downloaded, ${formatBytes(status!.expectedModelBytes)}.`
-              : model === "wrong-size"
-                ? `The file is ${formatBytes(status!.modelBytes ?? 0)}, not ${formatBytes(status!.expectedModelBytes)}. Download it again.`
-                : status
-                  ? `Not downloaded. ${formatBytes(status.expectedModelBytes)}.`
-                  : undefined
-          }
-          detail={
-            status ? (
-              <code className="break-all font-mono text-[11px] text-content/45">
-                {status.modelPath}
-              </code>
-            ) : null
-          }
-        >
-          {download.kind === "running" ? (
-            <>
-              <span className="text-[12px] tabular-nums text-content/55">
-                {download.total ? `${percent}%` : "Starting…"}
-              </span>
-              <SecondaryButton
-                onClick={() => void deps.cancelDownload().catch(() => {})}
-              >
-                Cancel
-              </SecondaryButton>
-            </>
-          ) : model === "ready" ? (
-            <span className="flex items-center gap-1 text-[12px] text-emerald-400">
-              <Check className="size-3.5" />
-              Downloaded
-            </span>
-          ) : (
-            <SecondaryButton
-              disabled={!status}
-              onClick={() => void startDownload()}
-            >
-              {model === "wrong-size" ? "Download again" : "Download model"}
-            </SecondaryButton>
-          )}
-        </SettingRow>
-        {download.kind === "running" ? (
-          <div className="px-4 pb-3.5">
-            <div
-              role="progressbar"
-              aria-label="Model download"
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={percent}
-              className="h-1 overflow-hidden rounded-full bg-content/10"
-            >
-              <div
-                className="h-full rounded-full bg-accent transition-[width]"
-                style={{ width: `${percent}%` }}
+          <div role="radiogroup" aria-label="Voice model">
+            {status.models.map((model) => (
+              <ModelRow
+                key={model.id}
+                model={model}
+                selected={model.id === status.selected}
+                download={download}
+                onSelect={() => void change(deps.select(model.id))}
+                onRemove={() => void change(deps.remove(model.id))}
               />
-            </div>
-            {download.total ? (
-              <p className="mt-1.5 text-[11px] tabular-nums text-content/45">
-                {formatBytes(download.received)} of{" "}
-                {formatBytes(download.total)}
-              </p>
-            ) : null}
+            ))}
           </div>
-        ) : null}
-        {download.kind === "failed" ? (
-          <p role="alert" className="px-4 pb-3.5 text-[12px] text-red-400">
-            {download.message}
-          </p>
-        ) : null}
-        {status && model !== "ready" ? (
-          <details className="border-t border-content/5 px-4 py-3 text-[12px] text-content/55">
-            <summary className="cursor-default select-none">
-              Download it yourself
-            </summary>
-            <div className="mt-2 flex flex-col gap-1.5">
-              {manualDownloadCommands(status).map((line) => (
-                <Command key={line} text={line} />
-              ))}
-              <p className="text-[11px] text-content/45">
-                The SHA-256 must be{" "}
-                <code className="break-all font-mono">
-                  {status.modelSha256}
-                </code>{" "}
-                and the size {status.expectedModelBytes.toLocaleString("en-US")}{" "}
-                bytes.
-              </p>
-            </div>
-          </details>
-        ) : null}
-      </Card>
+        </Card>
+      ) : null}
+
+      {status ? (
+        <Card
+          title="Your words"
+          description="Names and terms the model should prefer, such as projects, tools and people. One on each line. Fewer works better."
+        >
+          <WordsField
+            key={status.words.join("\n")}
+            words={status.words}
+            onSave={(words) => change(deps.saveWords(words))}
+          />
+        </Card>
+      ) : null}
 
       <Card title="Microphone">
         <SettingRow
@@ -303,6 +189,169 @@ export function VoiceSettings({
           </SecondaryButton>
         </SettingRow>
       </Card>
+    </div>
+  );
+}
+
+function ModelRow({
+  model,
+  selected,
+  download,
+  onSelect,
+  onRemove,
+}: {
+  model: VoiceModel;
+  selected: boolean;
+  download: VoiceDownload;
+  onSelect: () => void;
+  onRemove: () => void;
+}) {
+  const state = modelState(model);
+  const mine = download.kind !== "idle" && download.id === model.id;
+  const running = mine && download.kind === "running" ? download : null;
+  const percent =
+    running && running.total > 0
+      ? Math.min(100, Math.floor((running.received / running.total) * 100))
+      : 0;
+  return (
+    <div
+      data-voice-model={model.id}
+      className="border-b border-content/5 last:border-b-0"
+    >
+      <div className="flex items-start gap-3 px-4 py-3.5">
+        <button
+          type="button"
+          role="radio"
+          aria-checked={selected && state === "ready"}
+          aria-label={`Use ${model.name}`}
+          disabled={state !== "ready"}
+          onClick={onSelect}
+          className="mt-0.5 grid size-4 shrink-0 place-items-center rounded-full border border-content/30 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-40"
+        >
+          {selected && state === "ready" ? (
+            <span className="size-2 rounded-full bg-accent" />
+          ) : null}
+        </button>
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <div className="text-[13px] font-medium text-content">
+            {model.name}
+          </div>
+          <p className="text-[12px] leading-relaxed text-content/55">
+            {model.about}
+          </p>
+          <p className="text-[12px] text-content/45">
+            {model.languages}. {formatBytes(model.bytes)}.{" "}
+            <button
+              type="button"
+              onClick={() => void openUrl(model.licenseUrl).catch(() => {})}
+              className="underline decoration-content/25 underline-offset-2 hover:text-content"
+            >
+              {model.license}
+            </button>
+          </p>
+          {state === "wrong-size" ? (
+            <p className="text-[12px] text-red-400">
+              The file is {formatBytes(model.bytesOnDisk ?? 0)}, not{" "}
+              {formatBytes(model.bytes)}. Download it again.
+            </p>
+          ) : null}
+        </div>
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+          {running ? (
+            <>
+              <span className="text-[12px] tabular-nums text-content/55">
+                {running.total ? `${percent}%` : "Starting…"}
+              </span>
+              <SecondaryButton onClick={cancelVoiceDownload}>
+                Cancel
+              </SecondaryButton>
+            </>
+          ) : state === "ready" ? (
+            <SecondaryButton onClick={onRemove}>Delete</SecondaryButton>
+          ) : (
+            <SecondaryButton
+              disabled={download.kind === "running"}
+              onClick={() => void startVoiceDownload(model.id)}
+            >
+              {state === "wrong-size" ? "Download again" : "Download"}
+            </SecondaryButton>
+          )}
+        </div>
+      </div>
+      {running ? (
+        <div className="pb-3.5 pl-11 pr-4">
+          <div
+            role="progressbar"
+            aria-label="Model download"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={percent}
+            className="h-1 overflow-hidden rounded-full bg-content/10"
+          >
+            <div
+              className="h-full rounded-full bg-accent transition-[width]"
+              style={{ width: `${percent}%` }}
+            />
+          </div>
+          {running.total ? (
+            <p className="mt-1.5 text-[11px] tabular-nums text-content/45">
+              {formatBytes(running.received)} of {formatBytes(running.total)}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+      {mine && download.kind === "failed" ? (
+        <div className="pb-3.5 pl-11 pr-4 text-[12px]">
+          <p role="alert" className="text-red-400">
+            {download.message}
+          </p>
+          <details className="mt-2 text-content/55">
+            <summary className="cursor-default select-none">
+              Download it yourself
+            </summary>
+            <div className="mt-2 flex flex-col gap-1.5">
+              {manualDownloadCommands(model).map((line) => (
+                <Command key={line} text={line} />
+              ))}
+              <p className="text-[11px] text-content/45">
+                The SHA-256 must be{" "}
+                <code className="break-all font-mono">{model.sha256}</code> and
+                the size {model.bytes.toLocaleString("en-US")} bytes.
+              </p>
+            </div>
+          </details>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function WordsField({
+  words,
+  onSave,
+}: {
+  words: string[];
+  onSave: (words: string[]) => Promise<void>;
+}) {
+  const saved = words.join("\n");
+  const [text, setText] = useState(saved);
+  return (
+    <div className="flex flex-col items-end gap-2 px-4 py-3.5">
+      <textarea
+        aria-label="Your words"
+        rows={5}
+        value={text}
+        spellCheck={false}
+        placeholder={"Fibril\nllama-swap"}
+        onChange={(event) => setText(event.target.value)}
+        className="w-full resize-y rounded-md border border-content/10 bg-content/3 px-2.5 py-2 text-[13px] text-content outline-none placeholder:text-content/30 focus-visible:border-accent"
+      />
+      <SecondaryButton
+        disabled={text === saved}
+        onClick={() => void onSave(text.split("\n"))}
+      >
+        Save words
+      </SecondaryButton>
     </div>
   );
 }

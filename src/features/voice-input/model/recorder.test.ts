@@ -191,7 +191,7 @@ describe("VoiceRecorder", () => {
 
     const failing = setup({
       transcribe: vi.fn(async () => {
-        throw "whisper-cli not found. Install it with: brew install whisper-cpp";
+        throw "Voice model not downloaded. Open Settings, Voice.";
       }),
     });
     await failing.recorder.start();
@@ -199,8 +199,7 @@ describe("VoiceRecorder", () => {
     await failing.recorder.stop();
     expect(failing.recorder.state).toEqual({
       kind: "error",
-      message:
-        "whisper-cli not found. Install it with: brew install whisper-cpp",
+      message: "Voice model not downloaded. Open Settings, Voice.",
     });
   });
 

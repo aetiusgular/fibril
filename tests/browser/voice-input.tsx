@@ -3,11 +3,16 @@ import { createRoot } from "react-dom/client";
 import { VoiceInputButton } from "../../src/features/voice-input/ui/VoiceInputButton";
 import { VoiceSettings } from "../../src/features/voice-input/ui/VoiceSettings";
 import type { AudioCapture } from "../../src/features/voice-input/model/recorder";
+import {
+  readyVoiceStatus,
+  voiceStatus,
+} from "../../src/features/voice-input/model/voiceFixture";
+import { __setVoiceDownloadApi } from "../../src/features/voice-input/model/voiceDownload";
 import type { ModelProgress } from "../../src/features/voice-input/model/voiceCommands";
 import "../../src/styles/index.css";
 
 const PARAMS = new URLSearchParams(location.search);
-/** `?setup=missing`: whisper-cli and the model are not installed. */
+/** `?setup=missing`: no model is downloaded. */
 const MISSING = PARAMS.get("setup") === "missing";
 /** `?page=settings`: Settings, Voice instead of the composer. */
 const SETTINGS = PARAMS.get("page") === "settings";
@@ -34,7 +39,7 @@ const probe: Probe = {
 };
 (window as unknown as { __voice: Probe }).__voice = probe;
 
-let modelBytes: number | null = MISSING ? null : 147_964_211;
+let status = MISSING ? voiceStatus() : readyVoiceStatus();
 
 /** The app's two voice commands, answered in memory. */
 (
@@ -48,19 +53,8 @@ let modelBytes: number | null = MISSING ? null : 147_964_211;
   }
 ).__TAURI_INTERNALS__ = {
   invoke: async (command, args) => {
-    if (command === "voice_status") {
-      return {
-        whisperCli: MISSING ? null : "/opt/homebrew/bin/whisper-cli",
-        modelPath:
-          "/Users/sam/Library/Application Support/com.opone111.fibril/voice/ggml-base.en.bin",
-        modelBytes,
-        expectedModelBytes: 147_964_211,
-        modelUrl:
-          "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin",
-        modelSha256:
-          "a03779c86df3323075f5e796cb2ce5029f00ec8869eee3fdfb897afe36c6d002",
-      };
-    }
+    if (command === "voice_status") return status;
+    if (command === "voice_prepare") return undefined;
     if (command === "voice_transcribe") {
       probe.transcribed.push(atob(String(args?.wavBase64)).length);
       return new Promise<string>((resolve) => {
@@ -120,6 +114,23 @@ function ComposerFixture() {
   );
 }
 
+__setVoiceDownloadApi({
+  onProgress: async (handler) => {
+    probe.reportProgress = handler;
+    return () => {
+      probe.reportProgress = null;
+    };
+  },
+  download: () =>
+    new Promise<void>((resolve) => {
+      probe.finishDownload = () => {
+        status = readyVoiceStatus();
+        resolve();
+      };
+    }),
+  cancel: async () => undefined,
+});
+
 function SettingsFixture() {
   return (
     <div className="@container/settings h-full overflow-y-auto bg-background-base">
@@ -129,20 +140,6 @@ function SettingsFixture() {
             supported: true,
             open,
             micTestSeconds: 1,
-            onProgress: async (handler) => {
-              probe.reportProgress = handler;
-              return () => {
-                probe.reportProgress = null;
-              };
-            },
-            download: () =>
-              new Promise<void>((resolve) => {
-                probe.finishDownload = () => {
-                  modelBytes = 147_964_211;
-                  resolve();
-                };
-              }),
-            cancelDownload: async () => undefined,
           }}
         />
       </div>

@@ -97,7 +97,7 @@ test("Escape cancels a recording and the shortcut toggles it", async ({
   ).toBeVisible();
 });
 
-test("the mic button is hidden until whisper-cli and the model are installed", async ({
+test("the mic button is hidden until a model is downloaded, where setup is out of reach", async ({
   page,
 }) => {
   await page.goto(`${FIXTURE}?setup=missing`);
@@ -110,9 +110,13 @@ test("Settings, Voice shows what is missing and downloads the model with progres
   page,
 }) => {
   await page.goto(`${FIXTURE}?page=settings&setup=missing`);
-  await expect(page.getByText("brew install whisper-cpp")).toBeVisible();
-  await expect(page.getByText("Not found")).toBeVisible();
-  await page.getByRole("button", { name: "Download model" }).click();
+  await expect(
+    page.getByText("Download a model to use the mic button."),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: "Download", exact: true })
+    .first()
+    .click();
   await page.evaluate(() =>
     (
       window as unknown as {
@@ -120,7 +124,7 @@ test("Settings, Voice shows what is missing and downloads the model with progres
           reportProgress: (p: { received: number; total: number }) => void;
         };
       }
-    ).__voice.reportProgress({ received: 36_991_053, total: 147_964_211 }),
+    ).__voice.reportProgress({ received: 182_839_392, total: 731_357_568 }),
   );
   await expect(page.getByRole("progressbar")).toHaveAttribute(
     "aria-valuenow",
@@ -132,7 +136,7 @@ test("Settings, Voice shows what is missing and downloads the model with progres
       window as unknown as { __voice: { finishDownload: () => void } }
     ).__voice.finishDownload(),
   );
-  await expect(page.getByText("Downloaded, 141.1 MB.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Delete" })).toBeVisible();
   await expect(page.getByRole("progressbar")).toHaveCount(0);
   expect(
     await page.evaluate(

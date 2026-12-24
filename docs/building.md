@@ -6,7 +6,7 @@ Fibril is a [Tauri](https://tauri.app) app: a TypeScript interface and a Rust pr
 
 - **Ubuntu and Debian:** `npm run setup:linux:deb` installs the build packages. It uses `sudo`.
 - **Fedora and Enterprise Linux 10:** `npm run setup:linux:fedora` does the same. On Enterprise Linux it also turns on EPEL and CRB.
-- **macOS:** Xcode or its command line tools (`xcode-select --install`).
+- **macOS:** Xcode or its command line tools (`xcode-select --install`), and [CMake](https://cmake.org) (`brew install cmake`) for the speech engine.
 - **Windows:** the MSVC toolchain (`stable-x86_64-pc-windows-msvc`). Nobody has built Fibril there yet.
 
 ## Run it

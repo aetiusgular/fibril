@@ -630,9 +630,13 @@ pub fn run() {
             mcp::mcp_discover,
             docker_mcp::docker_mcp,
             voice_input::voice_status,
+            voice_input::voice_prepare,
             voice_input::voice_transcribe,
             voice_input::voice_download_model,
             voice_input::voice_cancel_download,
+            voice_input::voice_select_model,
+            voice_input::voice_delete_model,
+            voice_input::voice_set_words,
             claude_plugin::claude_plugin,
             mcp::mcp_add,
             harness::claude_mcp_add,
@@ -917,6 +921,7 @@ pub fn run() {
             handle.state::<remote::RemoteConnections>().shutdown();
             reap_harness_children(handle);
             otel_receiver::remove_helpers();
+            voice_input::close();
         }
         _ => {}
     });

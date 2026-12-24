@@ -19,6 +19,7 @@ serde_json.workspace = true
 
 [dependencies]
 fibril-mobile-link = { path = "../crates/mobile-link" }
+fibril-voice = { path = "../crates/voice" }
 quinn = { version = "0.11", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
 tokio = { version = "1", features = ["sync", "time"] }
 if-addrs = "0.15"
@@ -67,6 +68,8 @@ tauri-winrt-notification = "0.8"
 windows = { version = "0.62", features = ["UI_Notifications"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+# Voice input is offered on macOS, so only that build carries the engine.
+fibril-voice = { path = "../crates/voice", features = ["engine"] }
 keyring = { version = "3.6", default-features = false, features = ["apple-native"] }
 tauri = { version = "2", features = ["tray-icon"] }
 block2 = "0.6.2"

@@ -85,6 +85,14 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
+Speech to text
+--------------
+Voice input runs on transcribe.cpp (https://github.com/handy-computer/transcribe.cpp)
+and ggml (https://github.com/ggml-org/ggml), both MIT licensed, built from their
+published crate. The models are not part of Fibril. The user downloads them, each
+under its own license, which Settings, Voice links to. For Parakeet Unified:
+Licensed by NVIDIA Corporation under the NVIDIA Open Model License.
+
 portable-pty
 ------------
 vendor/portable-pty is a changed copy of portable-pty

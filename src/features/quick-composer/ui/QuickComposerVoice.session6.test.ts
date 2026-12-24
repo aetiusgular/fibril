@@ -68,19 +68,16 @@ import { QuickComposer } from "./QuickComposer";
 import { __setVoiceStatusReader } from "../../voice-input/model/voiceStatus";
 import type { VoiceStatus } from "../../voice-input/model/voiceCommands";
 import {
+  readyVoiceStatus,
+  voiceStatus,
+} from "../../voice-input/model/voiceFixture";
+import {
   QUICK_COMPOSER_CATALOG_EVENT,
   QUICK_COMPOSER_SHOWN_EVENT,
 } from "../model/quickComposer";
 
-const MISSING: VoiceStatus = {
-  whisperCli: "/opt/homebrew/bin/whisper-cli",
-  modelPath: "/data/voice/ggml-base.en.bin",
-  modelBytes: null,
-  expectedModelBytes: 10,
-  modelUrl: "https://example.invalid/model.bin",
-  modelSha256: "0".repeat(64),
-};
-const READY: VoiceStatus = { ...MISSING, modelBytes: 10 };
+const MISSING = voiceStatus();
+const READY = readyVoiceStatus();
 
 let root: Root;
 let container: HTMLDivElement;

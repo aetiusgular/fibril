@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
-import { act, createElement } from "react";
+import { act, createElement, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn() }));
+vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn() }));
 vi.mock("../../../platform/tauri/platform", async (importOriginal) => ({
   ...(await importOriginal<
     typeof import("../../../platform/tauri/platform")
@@ -14,45 +15,48 @@ vi.mock("../../../platform/tauri/platform", async (importOriginal) => ({
 
 import { VoiceSettings, type VoiceSettingsDeps } from "./VoiceSettings";
 import { __setVoiceStatusReader } from "../model/voiceStatus";
+import { __setVoiceDownloadApi } from "../model/voiceDownload";
+import { readyVoiceStatus, voiceStatus } from "../model/voiceFixture";
 import type { ModelProgress, VoiceStatus } from "../model/voiceCommands";
-
-const STATUS: VoiceStatus = {
-  whisperCli: null,
-  modelPath: "/data/voice/ggml-base.en.bin",
-  modelBytes: null,
-  expectedModelBytes: 147_964_211,
-  modelUrl:
-    "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin",
-  modelSha256:
-    "a03779c86df3323075f5e796cb2ce5029f00ec8869eee3fdfb897afe36c6d002",
-};
 
 let container: HTMLDivElement;
 let root: Root;
 let status: VoiceStatus | null;
 
+// StrictMode, as in the app: its extra unmount once left a row on "Starting…".
 async function render(deps: Partial<VoiceSettingsDeps> = {}) {
   await act(async () =>
     root.render(
-      createElement(VoiceSettings, {
-        deps: { supported: true, micTestSeconds: 1, ...deps },
-      }),
+      createElement(
+        StrictMode,
+        null,
+        createElement(VoiceSettings, {
+          deps: { supported: true, micTestSeconds: 1, ...deps },
+        }),
+      ),
     ),
   );
 }
 
 const text = () => container.textContent ?? "";
-const buttonNamed = (name: string) =>
-  Array.from(container.querySelectorAll("button")).find(
+const row = (id: string) =>
+  container.querySelector<HTMLElement>(`[data-voice-model="${id}"]`)!;
+const buttonIn = (parent: HTMLElement, name: string) =>
+  Array.from(parent.querySelectorAll("button")).find(
     (button) => button.textContent?.trim() === name,
   );
+const radio = (id: string) =>
+  row(id).querySelector<HTMLButtonElement>('[role="radio"]')!;
+
+const FIRST = "parakeet-unified-en";
+const SECOND = "parakeet-v2-en";
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
-  status = { ...STATUS };
+  status = voiceStatus();
   __setVoiceStatusReader(async () => status);
 });
 
@@ -60,100 +64,160 @@ afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
   __setVoiceStatusReader(null);
+  __setVoiceDownloadApi(null);
   vi.unstubAllGlobals();
 });
 
 describe("VoiceSettings", () => {
-  it("shows what is missing and how to install it", async () => {
+  it("lists the models with size and license, and asks for a download", async () => {
     await render();
-    expect(text()).toContain(
-      "The mic button works once whisper-cli and the model are both here.",
-    );
-    expect(text()).toContain("Not found");
-    expect(text()).toContain("brew install whisper-cpp");
-    expect(text()).toContain("Not downloaded. 141.1 MB.");
-    expect(text()).toContain("/data/voice/ggml-base.en.bin");
-    expect(buttonNamed("Download model")).toBeDefined();
-    // The manual route: the exact commands, the hash and the size.
-    expect(text()).toContain(
-      "curl -L --fail -o '/data/voice/ggml-base.en.bin' https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin",
-    );
-    expect(text()).toContain(STATUS.modelSha256);
-    expect(text()).toContain("147,964,211 bytes");
+    expect(text()).toContain("Download a model to use the mic button.");
+    expect(row(FIRST).textContent).toContain("Parakeet Unified");
+    expect(row(FIRST).textContent).toContain("English. 697.5 MB.");
+    expect(row(FIRST).textContent).toContain("NVIDIA Open Model License");
+    expect(buttonIn(row(FIRST), "Download")).toBeDefined();
+    expect(radio(FIRST).disabled).toBe(true);
   });
 
-  it("reads ready when both are installed", async () => {
-    status = {
-      ...STATUS,
-      whisperCli: "/opt/homebrew/bin/whisper-cli",
-      modelBytes: STATUS.expectedModelBytes,
-    };
-    await render();
+  it("reads ready, and swaps to another downloaded model", async () => {
+    status = readyVoiceStatus();
+    status.models[1].bytesOnDisk = status.models[1].bytes;
+    const select = vi.fn(async (id: string) => {
+      status = { ...status!, selected: id };
+    });
+    await render({ select });
     expect(text()).toContain("Ready. Use the mic button in the composer");
-    expect(text()).toContain("/opt/homebrew/bin/whisper-cli");
-    expect(text()).toContain("Installed");
-    expect(text()).toContain("Downloaded, 141.1 MB.");
-    expect(buttonNamed("Download model")).toBeUndefined();
-    expect(text()).not.toContain("Download it yourself");
+    expect(radio(FIRST).getAttribute("aria-checked")).toBe("true");
+    await act(async () => radio(SECOND).click());
+    expect(select).toHaveBeenCalledWith(SECOND);
+    expect(radio(FIRST).getAttribute("aria-checked")).toBe("false");
+    expect(radio(SECOND).getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("deletes a downloaded model", async () => {
+    status = readyVoiceStatus();
+    const remove = vi.fn(async () => {
+      status = voiceStatus();
+    });
+    await render({ remove });
+    await act(async () => buttonIn(row(FIRST), "Delete")!.click());
+    expect(remove).toHaveBeenCalledWith(FIRST);
+    expect(text()).toContain("Download a model to use the mic button.");
   });
 
   it("offers to download again when the file is the wrong size", async () => {
-    status = { ...STATUS, modelBytes: 1_048_576 };
+    status!.models[0].bytesOnDisk = 1_048_576;
     await render();
-    expect(text()).toContain("The file is 1.0 MB, not 141.1 MB.");
-    expect(buttonNamed("Download again")).toBeDefined();
+    expect(text()).toContain("The file is 1.0 MB, not 697.5 MB.");
+    expect(buttonIn(row(FIRST), "Download again")).toBeDefined();
   });
 
-  it("finds whisper-cli after Check again", async () => {
-    await render();
-    status = { ...STATUS, whisperCli: "/usr/local/bin/whisper-cli" };
-    await act(async () => buttonNamed("Check again")!.click());
-    expect(text()).toContain("/usr/local/bin/whisper-cli");
-  });
-
-  it("downloads with progress, can cancel, and checks the status after", async () => {
+  it("shows a download's progress, also after Settings was closed", async () => {
     let report!: (progress: ModelProgress) => void;
     let finish!: () => void;
     const stopListening = vi.fn();
     const download = vi.fn(
-      () => new Promise<void>((resolve) => (finish = resolve)),
+      (_id: string) => new Promise<void>((resolve) => (finish = resolve)),
     );
-    const cancelDownload = vi.fn(async () => undefined);
-    await render({
+    __setVoiceDownloadApi({
       download,
-      cancelDownload,
       onProgress: async (handler) => {
         report = handler;
         return stopListening;
       },
     });
-    await act(async () => buttonNamed("Download model")!.click());
-    expect(download).toHaveBeenCalled();
-    await act(async () => report({ received: 73_982_105, total: 147_964_211 }));
+    await render();
+    await act(async () => buttonIn(row(FIRST), "Download")!.click());
+    expect(download).toHaveBeenCalledWith(FIRST);
+    expect(text()).toContain("Starting…");
+    // One at a time.
+    expect(buttonIn(row(SECOND), "Download")!.disabled).toBe(true);
+    await act(async () =>
+      report({ received: 365_678_784, total: 731_357_568 }),
+    );
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await render();
     expect(
       container
         .querySelector('[role="progressbar"]')
         ?.getAttribute("aria-valuenow"),
-    ).toBe("49");
-    expect(text()).toContain("70.6 MB of 141.1 MB");
-    await act(async () => buttonNamed("Cancel")!.click());
-    expect(cancelDownload).toHaveBeenCalled();
-    status = { ...STATUS, modelBytes: STATUS.expectedModelBytes };
+    ).toBe("50");
+    expect(text()).toContain("348.7 MB of 697.5 MB");
+    status = readyVoiceStatus();
     await act(async () => finish());
     expect(stopListening).toHaveBeenCalled();
-    expect(text()).toContain("Downloaded, 141.1 MB.");
+    expect(text()).toContain("Ready.");
+    expect(text()).not.toContain("Starting…");
+    expect(container.querySelector('[role="progressbar"]')).toBeNull();
   });
 
-  it("shows a failed download, such as a hash mismatch", async () => {
-    await render({
+  it("says nothing went wrong after Cancel", async () => {
+    let fail!: (reason: string) => void;
+    const cancel = vi.fn(async () => fail("Download canceled."));
+    __setVoiceDownloadApi({
+      download: () => new Promise<void>((_, reject) => (fail = reject)),
+      cancel,
+      onProgress: async () => () => {},
+    });
+    await render();
+    await act(async () => buttonIn(row(FIRST), "Download")!.click());
+    await act(async () => buttonIn(row(FIRST), "Cancel")!.click());
+    expect(cancel).toHaveBeenCalled();
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(buttonIn(row(FIRST), "Download")).toBeDefined();
+  });
+
+  it("shows a failed download with the way to do it by hand", async () => {
+    __setVoiceDownloadApi({
       download: async () => {
         throw "Downloaded model does not match its published SHA-256.";
       },
       onProgress: async () => () => {},
     });
-    await act(async () => buttonNamed("Download model")!.click());
+    await render();
+    await act(async () => buttonIn(row(FIRST), "Download")!.click());
     expect(container.querySelector('[role="alert"]')?.textContent).toBe(
       "Downloaded model does not match its published SHA-256.",
+    );
+    expect(text()).toContain("curl -L --fail -o");
+    expect(text()).toContain(status!.models[0].sha256);
+    expect(text()).toContain("731,357,568 bytes");
+    expect(buttonIn(row(FIRST), "Cancel")).toBeUndefined();
+  });
+
+  it("saves the user's words, one on each line", async () => {
+    const saveWords = vi.fn(async (words: string[]) => {
+      status = { ...status!, words };
+    });
+    status!.words = ["Fibril"];
+    await render({ saveWords });
+    const field = container.querySelector("textarea")!;
+    expect(field.value).toBe("Fibril");
+    const save = () => buttonIn(container, "Save words")!;
+    expect(save().disabled).toBe(true);
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        "value",
+      )!.set!.call(field, "Fibril\nllama-swap");
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => save().click());
+    expect(saveWords).toHaveBeenCalledWith(["Fibril", "llama-swap"]);
+    expect(save().disabled).toBe(true);
+  });
+
+  it("shows why a change did not work", async () => {
+    status = readyVoiceStatus();
+    await render({
+      remove: async () => {
+        throw "Permission denied";
+      },
+    });
+    await act(async () => buttonIn(row(FIRST), "Delete")!.click());
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+      "Permission denied",
     );
   });
 
@@ -168,8 +232,8 @@ describe("VoiceSettings", () => {
       cancel,
     }));
     await render({ open });
-    await act(async () => buttonNamed("Test microphone")!.click());
-    expect(buttonNamed("Listening…")?.disabled).toBe(true);
+    await act(async () => buttonIn(container, "Test microphone")!.click());
+    expect(buttonIn(container, "Listening…")?.disabled).toBe(true);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1_000);
     });

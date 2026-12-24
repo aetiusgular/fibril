@@ -1,46 +1,76 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
+/** One model of the list in `crates/voice/src/catalog.rs`. */
+export type VoiceModel = {
+  id: string;
+  name: string;
+  about: string;
+  languages: string;
+  license: string;
+  licenseUrl: string;
+  url: string;
+  sha256: string;
+  path: string;
+  bytes: number;
+  /** Size of the file on disk, or null when there is none. */
+  bytesOnDisk: number | null;
+};
+
 /** What `voice_status` in `src-tauri/src/voice_input.rs` reports. */
 export type VoiceStatus = {
-  /** The whisper-cli that would run, or null when it is not installed. */
-  whisperCli: string | null;
-  modelPath: string;
-  /** Size of the model file on disk, or null when there is none. */
-  modelBytes: number | null;
-  expectedModelBytes: number;
-  modelUrl: string;
-  modelSha256: string;
+  /** Whether this build can turn speech into text at all. */
+  available: boolean;
+  /** The id of the chosen model. */
+  selected: string;
+  /** The user's own names and terms. */
+  words: string[];
+  models: VoiceModel[];
 };
 
 export type ModelProgress = { received: number; total: number };
 
 const PROGRESS_EVENT = "fibril:voice-model-progress";
 
+const MODEL_TEXTS = [
+  "id",
+  "name",
+  "about",
+  "languages",
+  "license",
+  "licenseUrl",
+  "url",
+  "sha256",
+  "path",
+] as const;
+
+function parseModel(value: unknown): VoiceModel | null {
+  if (!value || typeof value !== "object") return null;
+  const raw = value as Record<string, unknown>;
+  if (!MODEL_TEXTS.every((key) => typeof raw[key] === "string")) return null;
+  if (typeof raw.bytes !== "number" || !(raw.bytes > 0)) return null;
+  return {
+    ...(raw as VoiceModel),
+    bytesOnDisk: typeof raw.bytesOnDisk === "number" ? raw.bytesOnDisk : null,
+  };
+}
+
 /** Null when the answer is not a status, for example outside the app. */
 export function parseVoiceStatus(value: unknown): VoiceStatus | null {
   if (!value || typeof value !== "object") return null;
   const raw = value as Record<string, unknown>;
-  const text = (key: string) =>
-    typeof raw[key] === "string" ? (raw[key] as string) : null;
-  const count = (key: string) =>
-    typeof raw[key] === "number" && Number.isFinite(raw[key])
-      ? (raw[key] as number)
-      : null;
-  const modelPath = text("modelPath");
-  const expectedModelBytes = count("expectedModelBytes");
-  const modelUrl = text("modelUrl");
-  const modelSha256 = text("modelSha256");
-  if (!modelPath || !expectedModelBytes || !modelUrl || !modelSha256) {
+  if (!Array.isArray(raw.models) || typeof raw.selected !== "string") {
     return null;
   }
+  const models = raw.models.map(parseModel);
+  if (!models.length || models.some((model) => !model)) return null;
   return {
-    whisperCli: text("whisperCli"),
-    modelPath,
-    modelBytes: count("modelBytes"),
-    expectedModelBytes,
-    modelUrl,
-    modelSha256,
+    available: raw.available === true,
+    selected: raw.selected,
+    words: Array.isArray(raw.words)
+      ? raw.words.filter((word): word is string => typeof word === "string")
+      : [],
+    models: models as VoiceModel[],
   };
 }
 
@@ -48,17 +78,34 @@ export async function readVoiceStatus(): Promise<VoiceStatus | null> {
   return parseVoiceStatus(await invoke<unknown>("voice_status"));
 }
 
-/** Runs whisper-cli on this machine. The audio is not sent anywhere. */
+/** Loads the chosen model ahead of the end of a recording. */
+export function prepareVoice(): Promise<void> {
+  return invoke<void>("voice_prepare");
+}
+
+/** Runs the chosen model on this machine. The audio is not sent anywhere. */
 export function transcribeWav(wav: Uint8Array): Promise<string> {
   return invoke<string>("voice_transcribe", { wavBase64: bytesToBase64(wav) });
 }
 
-export function downloadVoiceModel(): Promise<void> {
-  return invoke<void>("voice_download_model");
+export function downloadVoiceModel(id: string): Promise<void> {
+  return invoke<void>("voice_download_model", { id });
 }
 
 export function cancelVoiceModelDownload(): Promise<void> {
   return invoke<void>("voice_cancel_download");
+}
+
+export function selectVoiceModel(id: string): Promise<void> {
+  return invoke<void>("voice_select_model", { id });
+}
+
+export function deleteVoiceModel(id: string): Promise<void> {
+  return invoke<void>("voice_delete_model", { id });
+}
+
+export function setVoiceWords(words: string[]): Promise<void> {
+  return invoke<void>("voice_set_words", { words });
 }
 
 export function onModelProgress(

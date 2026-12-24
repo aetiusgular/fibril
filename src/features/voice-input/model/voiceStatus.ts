@@ -1,6 +1,10 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { IS_MAC } from "../../../platform/tauri/platform";
-import { readVoiceStatus, type VoiceStatus } from "./voiceCommands";
+import {
+  readVoiceStatus,
+  type VoiceModel,
+  type VoiceStatus,
+} from "./voiceCommands";
 
 export type VoiceStatusSnapshot = {
   status: VoiceStatus | null;
@@ -9,37 +13,35 @@ export type VoiceStatusSnapshot = {
   error: string | null;
 };
 
-/** whisper.cpp's Homebrew formula. It installs the `whisper-cli` binary. */
-export const WHISPER_INSTALL_COMMAND = "brew install whisper-cpp";
-
-/** Voice input is built for macOS: whisper-cli from Homebrew, WKWebView. */
+/** Voice input is built for macOS: the engine is only in that build. */
 export function voiceSupported(isMac: boolean = IS_MAC): boolean {
   return isMac;
 }
 
-export function modelReady(status: VoiceStatus | null): boolean {
-  return !!status && status.modelBytes === status.expectedModelBytes;
-}
-
-/** Both pieces are in place: the composer shows its mic button. */
-export function voiceReady(status: VoiceStatus | null): boolean {
-  return !!status?.whisperCli && modelReady(status);
-}
-
 export type ModelState = "missing" | "ready" | "wrong-size";
 
-export function modelState(status: VoiceStatus | null): ModelState {
-  if (!status || status.modelBytes == null) return "missing";
-  return modelReady(status) ? "ready" : "wrong-size";
+export function modelState(model: VoiceModel): ModelState {
+  if (model.bytesOnDisk == null) return "missing";
+  return model.bytesOnDisk === model.bytes ? "ready" : "wrong-size";
 }
 
-/** What to run by hand to fetch and check the model without the app. */
-export function manualDownloadCommands(status: VoiceStatus): string[] {
-  const path = shellQuote(status.modelPath);
-  const dir = shellQuote(status.modelPath.replace(/\/[^/]*$/, ""));
+export function selectedModel(status: VoiceStatus | null): VoiceModel | null {
+  return status?.models.find((model) => model.id === status.selected) ?? null;
+}
+
+/** The chosen model is on disk: the mic button records. */
+export function voiceReady(status: VoiceStatus | null): boolean {
+  const model = selectedModel(status);
+  return !!status?.available && !!model && modelState(model) === "ready";
+}
+
+/** What to run by hand to fetch and check a model without the app. */
+export function manualDownloadCommands(model: VoiceModel): string[] {
+  const path = shellQuote(model.path);
+  const dir = shellQuote(model.path.replace(/\/[^/]*$/, ""));
   return [
     `mkdir -p ${dir}`,
-    `curl -L --fail -o ${path} ${status.modelUrl}`,
+    `curl -L --fail -o ${path} ${model.url}`,
     `shasum -a 256 ${path}`,
   ];
 }

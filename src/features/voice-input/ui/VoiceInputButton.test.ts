@@ -15,22 +15,18 @@ vi.mock("../../../platform/tauri/platform", async (importOriginal) => ({
 import { formatElapsed, VoiceInputButton } from "./VoiceInputButton";
 import { __setVoiceStatusReader } from "../model/voiceStatus";
 import type { VoiceStatus } from "../model/voiceCommands";
+import { readyVoiceStatus, voiceStatus } from "../model/voiceFixture";
 import type { AudioCapture } from "../model/recorder";
 
-const READY: VoiceStatus = {
-  whisperCli: "/opt/homebrew/bin/whisper-cli",
-  modelPath: "/data/voice/ggml-base.en.bin",
-  modelBytes: 10,
-  expectedModelBytes: 10,
-  modelUrl: "https://example.invalid/model.bin",
-  modelSha256: "0".repeat(64),
-};
+const READY = readyVoiceStatus();
+const MISSING = voiceStatus();
 
 let container: HTMLDivElement;
 let root: Root;
 let textarea: HTMLTextAreaElement;
 let canceled = 0;
 const transcribe = vi.fn(async (_wav: Uint8Array) => "dictated text");
+const prepare = vi.fn(async () => undefined);
 const open = vi.fn(async (): Promise<AudioCapture> => ({
   finish: () => ({
     chunks: [new Float32Array(16_000)],
@@ -61,7 +57,12 @@ async function render(
           textareaRef: ref,
           disabled: props.disabled,
           onSetUp: props.onSetUp,
-          deps: { supported: props.supported ?? true, open, transcribe },
+          deps: {
+            supported: props.supported ?? true,
+            open,
+            transcribe,
+            prepare,
+          },
         }),
       ),
     ),
@@ -95,6 +96,7 @@ beforeEach(() => {
   canceled = 0;
   transcribe.mockClear();
   open.mockClear();
+  prepare.mockClear();
 });
 
 afterEach(async () => {
@@ -106,19 +108,20 @@ afterEach(async () => {
 });
 
 describe("VoiceInputButton", () => {
-  it("is hidden until whisper-cli and the model are both present", async () => {
-    await render({ ...READY, whisperCli: null });
+  it("is hidden without a model, and in a build without an engine", async () => {
+    await render(MISSING);
     expect(button()).toBeNull();
     await act(async () => root.unmount());
     root = createRoot(container);
-    await render({ ...READY, modelBytes: null });
-    expect(button()).toBeNull();
+    await render({ ...READY, available: false }, { onSetUp: vi.fn() });
+    expect(container.querySelector("button")).toBeNull();
   });
 
   it("shows the way to setup, where there is one, instead of hiding", async () => {
     const onSetUp = vi.fn();
-    await render({ ...READY, modelBytes: null }, { onSetUp });
-    const setUp = container.querySelector<HTMLButtonElement>("[data-voice-setup]")!;
+    await render(MISSING, { onSetUp });
+    const setUp =
+      container.querySelector<HTMLButtonElement>("[data-voice-setup]")!;
     expect(setUp.title).toContain("speech model");
     await act(async () => setUp.click());
     expect(onSetUp).toHaveBeenCalledOnce();
@@ -158,6 +161,7 @@ describe("VoiceInputButton", () => {
     textarea.focus();
     textarea.setSelectionRange(4, 4);
     await click();
+    expect(prepare).toHaveBeenCalledOnce();
     expect(phase()).toBe("recording");
     expect(button()!.getAttribute("aria-label")).toBe("Stop and transcribe");
     expect(button()!.getAttribute("aria-pressed")).toBe("true");

@@ -1,5 +1,5 @@
-/** whisper.cpp reads 16 kHz mono 16-bit PCM WAV without converting it. */
-export const WHISPER_SAMPLE_RATE = 16_000;
+/** The engine takes 16 kHz mono 16-bit PCM WAV. */
+export const SPEECH_SAMPLE_RATE = 16_000;
 
 const WAV_HEADER_BYTES = 44;
 
@@ -38,7 +38,7 @@ export function mixToMono(channels: readonly Float32Array[]): Float32Array {
 export function resample(
   samples: Float32Array,
   fromRate: number,
-  toRate: number = WHISPER_SAMPLE_RATE,
+  toRate: number = SPEECH_SAMPLE_RATE,
 ): Float32Array {
   if (!(fromRate > 0) || !(toRate > 0)) {
     throw new Error("Sample rates must be positive.");
@@ -83,7 +83,7 @@ export function toPcm16(samples: Float32Array): Int16Array {
 /** A mono 16-bit PCM WAV file: a 44 byte RIFF header, then little-endian samples. */
 export function encodeWav(
   samples: Float32Array,
-  sampleRate: number = WHISPER_SAMPLE_RATE,
+  sampleRate: number = SPEECH_SAMPLE_RATE,
 ): Uint8Array {
   const pcm = toPcm16(samples);
   const dataBytes = pcm.length * 2;
@@ -113,7 +113,7 @@ export function encodeWav(
   return bytes;
 }
 
-/** Captured mono chunks at the device rate, to the WAV whisper.cpp wants. */
+/** Captured mono chunks at the device rate, to the WAV the engine wants. */
 export function recordingToWav(
   chunks: readonly Float32Array[],
   sampleRate: number,

@@ -244,8 +244,8 @@ export function QuickComposer({ onShown }: { onShown: () => void }) {
       onShown();
       const nextProjects = loadQuickProjects();
       const nextChoice = initialQuickChoice(availableRef.current);
-      // The panel is built ahead of time, so whisper-cli or the model may
-      // have been installed since it first asked. Ask again on every show.
+      // The panel is built ahead of time, so a model may have
+      // been downloaded since it first asked. Ask again on every show.
       if (voiceSupported()) void refreshVoiceStatus();
       setProjects(nextProjects);
       setProjectAppearance(loadQuickProjectAppearance());

@@ -19,7 +19,7 @@ import {
   type OpenCapture,
 } from "../model/recorder";
 import { VOICE_INPUT_COMMAND, voiceShortcutPressed } from "../model/shortcut";
-import { transcribeWav } from "../model/voiceCommands";
+import { prepareVoice, transcribeWav } from "../model/voiceCommands";
 import {
   useVoiceStatus,
   voiceReady,
@@ -31,6 +31,8 @@ export type VoiceInputDeps = {
   supported: boolean;
   open: OpenCapture;
   transcribe: (wav: Uint8Array) => Promise<string>;
+  /** Called when a recording starts, so the model is loaded by its end. */
+  prepare: () => Promise<void>;
 };
 
 const ERROR_MS = 8000;
@@ -41,9 +43,9 @@ export function formatElapsed(ms: number): string {
 }
 
 /**
- * The composer's mic button. Hidden off macOS. Until whisper-cli and the model
- * are both installed it opens their setup (Settings, Voice), or is hidden where
- * there is no way there. Click or ⌘⇧M starts
+ * The composer's mic button. Hidden off macOS. Until a model is
+ * downloaded it opens the setup (Settings, Voice), or is hidden where there is
+ * no way there. Click or ⌘⇧M starts
  * recording; click or ⌘⇧M again stops and transcribes on this Mac; Escape
  * cancels. The text lands at the caret and is not sent.
  */
@@ -69,7 +71,7 @@ export function VoiceInputButton({
 }) {
   const supported = deps?.supported ?? voiceSupported();
   const { status } = useVoiceStatus(supported);
-  if (!supported || !status) return null;
+  if (!supported || !status?.available) return null;
   if (!voiceReady(status)) {
     if (!onSetUp) return null;
     return (
@@ -77,7 +79,7 @@ export function VoiceInputButton({
         type="button"
         data-voice-setup
         aria-label="Set up voice input"
-        title={`Voice input still needs ${status.whisperCli ? "its speech model" : "whisper-cli"}. Click to set it up.`}
+        title="Voice input still needs its speech model. Click to set it up."
         onClick={onSetUp}
         className="grid size-6.5 shrink-0 place-items-center rounded-md text-content/55 transition-colors hover:bg-content/10 hover:text-content focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
       >
@@ -92,6 +94,7 @@ export function VoiceInputButton({
       releaseSignal={releaseSignal}
       open={deps?.open}
       transcribe={deps?.transcribe}
+      prepare={deps?.prepare}
     />
   );
 }
@@ -102,12 +105,14 @@ function VoiceInputControl({
   releaseSignal,
   open,
   transcribe,
+  prepare = prepareVoice,
 }: {
   textareaRef: RefObject<HTMLTextAreaElement | null>;
   disabled: boolean;
   releaseSignal?: number;
   open?: OpenCapture;
   transcribe?: (wav: Uint8Array) => Promise<string>;
+  prepare?: () => Promise<void>;
 }) {
   const caret = useRef<CaretSnapshot | null>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -161,6 +166,8 @@ function VoiceInputControl({
     if (!recorder.active) {
       const field = textareaRef.current;
       caret.current = field ? caretSnapshot(field) : null;
+      // A failure shows when the recording is transcribed.
+      void prepare().catch(() => {});
     }
     recorder.toggle();
   };
