@@ -37,6 +37,7 @@ import {
 } from "../model/__fixtures__/fakeClaudePlugin";
 import { __resetChatPluginLists } from "../model/chatPluginList";
 import { OPEN_PLUGINS_SETTINGS_EVENT } from "../model/chatPlugins";
+import { plusMenuRow } from "../../sessions/ui/plusMenuTesting";
 
 let container: HTMLDivElement;
 let root: Root;
@@ -101,16 +102,11 @@ async function renderComposer(options: Options) {
 }
 
 async function plusMenuEntry() {
-  await act(async () =>
-    container
-      .querySelector<HTMLButtonElement>(
-        '[aria-label="Add files or choose a mode"]',
-      )!
-      .click(),
-  );
-  return Array.from(
-    document.querySelectorAll<HTMLButtonElement>("[data-composer-plus] button"),
-  ).find((button) => button.textContent?.includes("Plugins"));
+  if (!document.querySelector("[data-plus-menu]"))
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[aria-label="Add files or choose a mode"]')!.click(),
+    );
+  return plusMenuRow("Plugins");
 }
 
 const popover = () =>
@@ -137,9 +133,7 @@ describe("Plugins in the composer plus menu", () => {
   it("is offered for Claude Code chats only", async () => {
     fakeClaudePlugin(runClaudePlugin);
     await renderComposer({ onDisabledPluginsChange: vi.fn() });
-    expect((await plusMenuEntry())?.textContent).toContain(
-      "Turn Claude Code plugins off for this chat",
-    );
+    expect((await plusMenuEntry())?.title).toBe("Turn Claude Code plugins off for this chat");
     for (const harness of ["codex", "cursor", "opencode", "pi"] as const) {
       await renderComposer({ harness, onDisabledPluginsChange: vi.fn() });
       expect(await plusMenuEntry()).toBeUndefined();

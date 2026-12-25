@@ -37,6 +37,7 @@ import {
   SKILLS_CHANGE_EVENT,
 } from "../../skills/model/skills";
 import { RECORD_SKILL_PROMPT_LEAD } from "../model/sessionOutline";
+import { plusMenuRow } from "../../sessions/ui/plusMenuTesting";
 
 const CATALOG: DiscoveredSkill[] = [
   {
@@ -130,9 +131,7 @@ async function recordEntry() {
       )!
       .click(),
   );
-  return Array.from(
-    document.querySelectorAll<HTMLButtonElement>("[data-composer-plus] button"),
-  ).find((button) => button.textContent?.includes("Record a skill"));
+  return plusMenuRow("Record a skill");
 }
 
 const dialog = () =>
@@ -175,9 +174,7 @@ describe("Record a skill in the composer plus menu", () => {
       await renderComposer({ harness });
       const entry = await recordEntry();
       expect(entry?.disabled).toBe(false);
-      expect(entry?.textContent).toContain(
-        "Save what this chat did as a skill",
-      );
+      expect(entry?.title).toBe("Save what this chat did as a skill");
     },
   );
 

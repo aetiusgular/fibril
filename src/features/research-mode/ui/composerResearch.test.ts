@@ -170,9 +170,7 @@ describe("Research in the composer plus menu", () => {
     await renderComposer();
     await openPlus();
     const entry = researchEntry()!;
-    expect(entry.textContent).toContain(
-      "Search the web and write a cited report",
-    );
+    expect(entry.title).toBe("Search the web and write a cited report");
     expect(entry.getAttribute("aria-pressed")).toBe("false");
     expect(chip()).toBeNull();
 
@@ -242,7 +240,7 @@ describe("Research in the composer plus menu", () => {
     await renderComposer({ harness: "codex" });
     await openPlus();
     const entry = researchEntry()!;
-    expect(entry.textContent).toContain("No search tool in this chat");
+    expect(entry.title).toContain("No search tool in this chat");
     expect(entry.hasAttribute("aria-pressed")).toBe(false);
     await act(async () => entry.click());
     expect(takeRequestedConnectorsTab()).toBe("discover");
@@ -303,9 +301,7 @@ describe("Research in the composer plus menu", () => {
       toolAccess: { WebSearch: "never", WebFetch: "never" },
     });
     await act(async () => {});
-    expect(researchEntry()!.textContent).toContain(
-      "Search the web and write a cited report",
-    );
+    expect(researchEntry()!.title).toBe("Search the web and write a cited report");
     await act(async () => researchEntry()!.click());
     await typeAndSend("Brave only");
     expect(onSubmit.mock.calls[0][2].research).toMatchObject({

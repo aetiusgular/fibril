@@ -1,5 +1,6 @@
 import { pickFolders } from "../../../platform/tauri/fs";
 import { FolderPlus } from "../../../shared/ui/icons";
+import { PlusRow } from "../../sessions/ui/PlusMenu";
 
 /** Plus-menu row that opens the folder picker. */
 export function AddFolderMenuItem({
@@ -12,22 +13,14 @@ export function AddFolderMenuItem({
   onPicked: (dirs: string[]) => void;
 }) {
   return (
-    <button
-      type="button"
-      onMouseDown={(event) => event.preventDefault()}
+    <PlusRow
+      icon={<FolderPlus />}
+      label="Add folder"
+      hint="Give the agent another folder to work in"
       onClick={() => {
         onOpen();
         void pickFolders("Add folders", { action: "Add" }).then(onPicked, () => onPicked([]));
       }}
-      className="flex w-full items-start gap-2.5 rounded-lg px-2 py-2 text-left text-content hover:bg-content/10"
-    >
-      <FolderPlus className="mt-0.5 size-4 shrink-0" />
-      <span className="min-w-0">
-        <span className="block text-[13px]">Add folder</span>
-        <span className="block truncate whitespace-nowrap text-[11px] leading-4 text-content/45">
-          Give the agent another folder to work in
-        </span>
-      </span>
-    </button>
+    />
   );
 }

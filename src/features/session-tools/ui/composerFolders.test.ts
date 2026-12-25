@@ -94,9 +94,7 @@ describe("Add folder in the composer plus menu", () => {
     async (harness) => {
       await renderComposer({ harness, onExtraDirsChange: vi.fn() });
       const entry = addFolderEntry(await openPlusMenu());
-      expect(entry?.textContent).toContain(
-        "Give the agent another folder to work in",
-      );
+      expect(entry?.title).toBe("Give the agent another folder to work in");
     },
   );
 

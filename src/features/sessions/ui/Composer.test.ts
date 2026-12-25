@@ -46,6 +46,7 @@ import {
   setComposerDraft,
 } from "../model/draftCache";
 import type { UserQuestionPrompt } from "../model/userQuestion";
+import { plusMenuRow } from "./plusMenuTesting";
 
 function renderAction(
   busy: boolean,
@@ -977,6 +978,7 @@ describe("Composer question focus", () => {
         )!
         .click(),
     );
+    await plusMenuRow("Operator");
     const options = Array.from(
       document.querySelectorAll<HTMLButtonElement>(
         "[data-composer-plus] button",
@@ -1345,9 +1347,7 @@ describe("Composer question focus", () => {
         )!
         .click(),
     );
-    const draftMode = [
-      ...document.querySelectorAll<HTMLButtonElement>("button"),
-    ].find((button) => button.textContent?.includes("Save this message"));
+    const draftMode = (await plusMenuRow("Draft"));
     expect(draftMode).toBeDefined();
     await act(async () => draftMode!.click());
 
@@ -1719,9 +1719,7 @@ describe("Composer question focus", () => {
           )!
           .click(),
       );
-      const draftMode = [
-        ...document.querySelectorAll<HTMLButtonElement>("button"),
-      ].find((button) => button.textContent?.includes("Save this message"))!;
+      const draftMode = (await plusMenuRow("Draft"))!;
       await act(async () => draftMode.click());
       const textarea = container.querySelector("textarea")!;
       await act(async () => {

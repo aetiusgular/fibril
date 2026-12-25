@@ -1,4 +1,5 @@
-import { ChevronRight, Globe } from "../../../shared/ui/icons";
+import { Globe } from "../../../shared/ui/icons";
+import { PlusRow } from "../../sessions/ui/PlusMenu";
 
 /** Plus-menu row that opens the per-chat connector switches. */
 export function ConnectorsMenuItem({
@@ -10,27 +11,13 @@ export function ConnectorsMenuItem({
   onOpen: () => void;
 }) {
   return (
-    <button
-      type="button"
-      aria-haspopup="dialog"
-      onMouseDown={(event) => event.preventDefault()}
+    <PlusRow
+      icon={<Globe />}
+      label="Connectors"
+      hint="Turn MCP servers off for this chat"
+      end={offCount > 0 ? `${offCount} off` : undefined}
+      opens
       onClick={onOpen}
-      className="flex w-full items-start gap-2.5 rounded-lg px-2 py-2 text-left text-content hover:bg-content/10"
-    >
-      <Globe className="mt-0.5 size-4 shrink-0" />
-      <span className="min-w-0 flex-1">
-        <span className="block text-[13px]">Connectors</span>
-        <span className="block truncate whitespace-nowrap text-[11px] leading-4 text-content/45">
-          Turn MCP servers off for this chat
-        </span>
-      </span>
-      {offCount > 0 ? (
-        <span className="mt-0.5 shrink-0 text-[11px] leading-4 text-content/45">
-          {offCount} off
-        </span>
-      ) : (
-        <ChevronRight className="mt-0.5 size-3.5 shrink-0 text-content/40" />
-      )}
-    </button>
+    />
   );
 }

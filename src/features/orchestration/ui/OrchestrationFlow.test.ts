@@ -67,6 +67,7 @@ import {
 } from "../../sessions/model/models";
 import type { OrchestrationProposal } from "../model/orchestrationPlan";
 import { invoke } from "@tauri-apps/api/core";
+import { plusMenuRow } from "../../sessions/ui/plusMenuTesting";
 
 const emptyRuns: OrchestrationRun[] = [];
 let container: HTMLDivElement;
@@ -195,7 +196,7 @@ describe("orchestration composer and card", () => {
       )!,
     );
     expect(button("Plan mode")).toBeTruthy();
-    await click(button("Orchestrator"));
+    await click((await plusMenuRow("Orchestrator"))!);
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(
       document.querySelector('[aria-label="Turn off Orchestrator mode"]'),
@@ -220,7 +221,7 @@ describe("orchestration composer and card", () => {
         'button[aria-label="Add files or choose a mode"]',
       )!,
     );
-    await click(button("Orchestrator"));
+    await click((await plusMenuRow("Orchestrator"))!);
     expect(document.querySelector('[title="Turn off Plan mode"]')).toBeNull();
     const textarea = container.querySelector("textarea")!;
     await act(async () =>
@@ -269,7 +270,7 @@ describe("orchestration composer and card", () => {
         'button[aria-label="Add files or choose a mode"]',
       )!,
     );
-    await click(button("Orchestrator"));
+    await click((await plusMenuRow("Orchestrator"))!);
     const textarea = container.querySelector("textarea")!;
     await press(textarea, "Enter");
 

@@ -31,6 +31,7 @@ import type { HarnessId } from "../../sessions/model/session";
 import { Composer } from "../../sessions/ui/Composer";
 import { invalidateSkills } from "../../skills/model/skills";
 import { OPEN_SKILLS_SETTINGS_EVENT } from "../model/chatSkills";
+import { plusMenuRow } from "../../sessions/ui/plusMenuTesting";
 
 const skill = (
   name: string,
@@ -110,16 +111,11 @@ async function renderComposer(options: Options) {
 }
 
 async function plusMenuEntry() {
-  await act(async () =>
-    container
-      .querySelector<HTMLButtonElement>(
-        '[aria-label="Add files or choose a mode"]',
-      )!
-      .click(),
-  );
-  return Array.from(
-    document.querySelectorAll<HTMLButtonElement>("[data-composer-plus] button"),
-  ).find((button) => button.textContent?.includes("Skills"));
+  if (!document.querySelector("[data-plus-menu]"))
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[aria-label="Add files or choose a mode"]')!.click(),
+    );
+  return plusMenuRow("Skills");
 }
 
 const popover = () =>
@@ -172,9 +168,7 @@ describe("Skills in the composer plus menu", () => {
     "is offered for %s",
     async (harness) => {
       await renderComposer({ harness, onDisabledSkillsChange: vi.fn() });
-      expect((await plusMenuEntry())?.textContent).toContain(
-        "Turn skills off for this chat",
-      );
+      expect((await plusMenuEntry())?.title).toBe("Turn skills off for this chat");
     },
   );
 
@@ -231,8 +225,8 @@ describe("Skills popover", () => {
         label: "review-pr",
       },
     ]);
-    // Opening the switches replaces the plus menu.
-    expect(document.body.textContent).not.toContain("Upload file");
+    // The list stands beside the plus menu.
+    expect(document.body.textContent).toContain("Upload file");
     expect(
       Array.from(surface.querySelectorAll("button")).every(
         (button) => button.type === "button",

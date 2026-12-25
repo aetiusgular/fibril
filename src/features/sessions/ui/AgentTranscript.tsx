@@ -219,8 +219,11 @@ const INITIAL_TURNS = 20;
  * window costs markdown work on open, so paint the latest few (more if they
  * leave the viewport short) and build the rest of the window after.
  */
+/** How many screens ahead of the reader older turns are loaded. */
+const EARLIER_AHEAD = 1.5;
+/** A few at a time: many at once is a layout long enough to be felt. */
+const EARLIER_TURNS = 6;
 const FIRST_PAINT_TURNS = 3;
-const TURN_PAGE_SIZE = 20;
 const LOADING_OUTPUT = "Loading output…";
 /**
  * How long the reader stays back at the end before the history they paged in
@@ -231,7 +234,6 @@ const HISTORY_TRIM_DELAY_MS = 2000;
 type Props = {
   blocks: Block[];
   initialTurns?: number;
-  pageSize?: number;
   busy?: boolean;
   /**
    * The last prompt was edited and is being sent again, so the turn still on
@@ -301,7 +303,6 @@ type Props = {
 function AgentTranscriptComponent({
   blocks: sourceBlocks,
   initialTurns = INITIAL_TURNS,
-  pageSize = TURN_PAGE_SIZE,
   busy,
   resendingEdited = false,
   cwd,
@@ -399,9 +400,6 @@ function AgentTranscriptComponent({
   const [visibleTurnCount, setVisibleTurnCount] = useState(
     Math.min(FIRST_PAINT_TURNS, initialTurns),
   );
-  const [loadingEarlier] = useState(false);
-  const [loadEarlierError, setLoadEarlierError] = useState(false);
-  const loadEarlierPending = useRef(false);
   // Turns whose folded work the reader has opened, by turn id.
   const [openWork, setOpenWork] = useState<Record<string, boolean>>({});
   const [searchCurrent, setSearchCurrent] = useState<string | null>(null);
@@ -924,21 +922,21 @@ function AgentTranscriptComponent({
     stickToBottom.current = false;
   }, []);
 
-  const loadEarlier = useCallback(async () => {
-    if (loadEarlierPending.current) return;
-    if (firstVisibleTurn === 0) return;
-    setLoadEarlierError(false);
-    if (firstVisibleTurn > 0) {
-      prepareToPrepend();
-      setVisibleTurnCount((count) => Math.min(turns.length, count + pageSize));
-      return;
-    }
-    return;
-  }, [firstVisibleTurn, pageSize, prepareToPrepend, turns.length]);
-
+  // Older turns come in by themselves, a good way before the reader gets to
+  // the top. Someone following the end is not reading back.
   useEffect(() => {
-    return;
-  }, [loadEarlier, scrollerEl, visible]);
+    const el = scrollerEl;
+    if (!el || !visible || firstVisibleTurn === 0) return;
+    const check = () => {
+      if (stickToBottom.current || !el.isConnected || el.clientHeight === 0) return;
+      if (el.scrollTop > el.clientHeight * EARLIER_AHEAD) return;
+      prepareToPrepend();
+      setVisibleTurnCount((count) => Math.min(turns.length, count + EARLIER_TURNS));
+    };
+    check();
+    el.addEventListener("scroll", check, { passive: true });
+    return () => el.removeEventListener("scroll", check);
+  }, [scrollerEl, visible, firstVisibleTurn, prepareToPrepend, turns.length]);
 
   const revealBlock = useCallback(
     (blockId: string): boolean => {
@@ -1113,24 +1111,6 @@ function AgentTranscriptComponent({
       className={`agent-transcript h-full overflow-y-auto overscroll-none [overflow-anchor:none] font-mono text-[13px] leading-5`}
     >
       <TranscriptContent bottomAligned={false}>
-        
-        
-        {(firstVisibleTurn > 0) ? (
-          <div className="flex justify-center px-4 py-3">
-            <button
-              type="button"
-              className="rounded-md bg-content/8 px-2.5 py-1.5 font-sans text-[12px] text-content/60 hover:bg-content/12 hover:text-content"
-              onClick={() => void loadEarlier()}
-              disabled={loadingEarlier}
-            >
-              {loadingEarlier
-                ? "Loading earlier messages…"
-                : loadEarlierError
-                  ? "Couldn't load messages. Try again"
-                  : "Load earlier messages"}
-            </button>
-          </div>
-        ) : null}
         {visibleTurns.map((turn, turnIndex) => {
           const isLastTurn = firstVisibleTurn + turnIndex === turns.length - 1;
           const userBlock = turnUserBlock(turn, managed);

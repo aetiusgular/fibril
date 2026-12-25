@@ -31,7 +31,7 @@ test("the plus menu turns research on, the chip shows above the input, and X tur
   await plusButton(page).click();
   const row = researchRow(page);
   await expect(row).toBeVisible();
-  await expect(row).toContainText("Search the web and write a cited report");
+  await expect(row).toHaveAttribute("title", "Search the web and write a cited report");
   await expect(row).toHaveAttribute("aria-pressed", "false");
 
   await row.click();
@@ -107,7 +107,7 @@ test("a chat with no search tool says so and links to Connectors", async ({
   await page.goto(`${FIXTURE}?search=none`);
   await plusButton(page).click();
   const row = researchRow(page);
-  await expect(row).toContainText("No search tool in this chat");
+  await expect(row).toHaveAttribute("title", /^No search tool in this chat/);
   await expect(row).toContainText("Connectors");
   await expect(row).not.toHaveAttribute("aria-pressed", /.*/);
   // The note fits the menu row without wrapping out of it.

@@ -33,6 +33,7 @@ import type { HarnessId } from "../../sessions/model/session";
 import { Composer } from "../../sessions/ui/Composer";
 import type { PickUpTarget } from "../model/pickUp";
 import type { HarnessSessionRow } from "../model/types";
+import { plusMenuRow } from "../../sessions/ui/plusMenuTesting";
 
 let container: HTMLDivElement;
 let root: Root;
@@ -102,9 +103,7 @@ async function menuEntry() {
       .querySelector<HTMLButtonElement>('[aria-label="Add files or choose a mode"]')!
       .click(),
   );
-  return Array.from(
-    document.querySelectorAll<HTMLButtonElement>("[data-composer-plus] button"),
-  ).find((button) => button.textContent?.includes("Pick up a session"));
+  return plusMenuRow("Pick up a session");
 }
 
 async function openPicker() {
@@ -122,7 +121,7 @@ const ROWS: HarnessSessionRow[] = [
 describe("Pick up a session in the composer plus menu", () => {
   it("is offered only when the chat gives a target, and never on a remote chat", async () => {
     await renderComposer({});
-    expect((await menuEntry())?.textContent).toContain("Continue a Codex session from the terminal");
+    expect((await menuEntry())?.title).toBe("Continue a Codex session from the terminal");
     act(() => root.unmount());
     root = createRoot(container);
     await renderComposer({ pickUp: null });

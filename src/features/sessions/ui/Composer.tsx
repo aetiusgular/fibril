@@ -2,7 +2,9 @@ import { StartScreenBare } from "../../chat-shell/ui/StartScreen";
 import {
   ArrowUp,
   AiIdea,
-  Check,
+  Globe,
+  MoreHorizontal,
+  Wrench,
   CircleDashed,
   CursorMagicSelection,
   FilePlus,
@@ -214,7 +216,8 @@ import {
 } from "../../notes";
 import { resolveTabGroupLogo } from "../../workspace/model/tabGroups";
 import { useComposerSkills } from "./useComposerSkills";
-import { Popover } from "../../../shared/ui/Popover";
+import { Popover, type PopoverDismissReason } from "../../../shared/ui/Popover";
+import { PlusFlyout, PlusGroup, PlusRow, PlusSeparator } from "./PlusMenu";
 import { UsageLimitNotice } from "./UsageLimitNotice";
 import { UsageLimitAccountPicker } from "./UsageLimitAccountPicker";
 import { consumePlanCommand, PLAN_COMMAND } from "../model/plan";
@@ -318,6 +321,8 @@ function useListSide(box: RefObject<HTMLElement | null>, open: boolean): string 
   }, [box, open]);
   return below ? "top-full mt-1" : "bottom-full mb-1";
 }
+
+type PlusLeaf = "connectors" | "tool-access" | "skills" | "plugins" | "pick-up";
 
 type Props = {
   /** Shown on top of the chat box until the next message is sent. */
@@ -680,6 +685,14 @@ export function Composer({
     | "pick-up"
     | null
   >(null);
+  // Which side menu of the plus menu is open, and what is open beside a row.
+  const [plusGroup, setPlusGroup] = useState<string | null>(null);
+  const [plusLeaf, setPlusLeaf] = useState<PlusLeaf | null>(null);
+  useEffect(() => {
+    if (plusOpen) return;
+    setPlusGroup(null);
+    setPlusLeaf(null);
+  }, [plusOpen]);
   const [planSelected, setPlanSelected] = useState(false);
   const [operatorSelected, setOperatorSelected] = useState(false);
   const [orchestrationSelected, setOrchestrationSelected] = useState(false);
@@ -772,7 +785,7 @@ export function Composer({
     executionCwd,
     sessionId,
     // The per-chat skill switches list the same catalog, read afresh.
-    pickerOpen: pickerOpen || chatList === "skills",
+    pickerOpen: pickerOpen || chatList === "skills" || plusLeaf === "skills",
   });
   const skills = skillCatalog.skills;
   // Skills this chat has switched off, where the switches apply.
@@ -985,6 +998,7 @@ export function Composer({
     setMcpPickerOpen(false);
     setConnectorsOpen(false);
     setChatList(null);
+    setPlusLeaf(null);
   }, [executionCwd, harness, sessionId]);
 
   useEffect(() => {
@@ -2270,6 +2284,130 @@ export function Composer({
       }
     />
   ) : null;
+  /** What a row of the plus menu opens, beside the row or above the plus button. */
+  const plusSurface = (
+    leaf: PlusLeaf,
+    anchor: { current: HTMLDivElement | null },
+    close: (reason: PopoverDismissReason | "picked") => void,
+  ): ReactNode => {
+    if (leaf === "connectors")
+      return connectorsSupported ? (
+        <ConnectorsPopover
+          anchor={anchor}
+          harness={harness}
+          sessionId={sessionId}
+          cwd={executionCwd}
+          // The account the next turn runs under, as a send picks it.
+          providerAccountId={
+            providerAccountId ??
+            (supportsProviderAccounts(harness)
+              ? selectedProviderAccountId(harness, cwd)
+              : undefined)
+          }
+          disabled={disabledMcpServers}
+          atTurnStart={connectorsAtTurnStart}
+          onChange={(names) => onDisabledMcpServersChange?.(names)}
+          localDefault={privacySession}
+          onGatewayOnChange={
+            onPrivacyPatch
+              ? (gatewayOn) => onPrivacyPatch({ gatewayOn })
+              : undefined
+          }
+          onManage={() => {
+            close("picked");
+            window.dispatchEvent(
+              new Event("fibril:open-mcp-settings"),
+            );
+          }}
+          onDismiss={close}
+        />
+      ) : null;
+    if (leaf === "tool-access")
+      return toolAccessSupported ? (
+        <ToolAccessPopover
+          anchor={anchor}
+          harness={harness}
+          toolAccess={toolAccess}
+          blocks={transcript}
+          onChange={(next) => onToolAccessChange?.(next)}
+          onDismiss={close}
+        />
+      ) : null;
+    if (leaf === "skills")
+      return skillSwitchesSupported ? (
+        <SkillsPopover
+          anchor={anchor}
+          harness={harness}
+          skills={skills}
+          disabled={skillsOff}
+          atTurnStart={skillsAtTurnStart}
+          onChange={(names) => onDisabledSkillsChange?.(names)}
+          onManage={() => {
+            close("picked");
+            window.dispatchEvent(new Event(OPEN_SKILLS_SETTINGS_EVENT));
+          }}
+          onDismiss={close}
+        />
+      ) : null;
+    if (leaf === "plugins")
+      return pluginSwitchesSupported ? (
+        <PluginsPopover
+          anchor={anchor}
+          cwd={executionCwd}
+          // The account the next turn runs under, as a send picks it.
+          accountId={
+            providerAccountId ??
+            selectedProviderAccountId("claude", cwd)
+          }
+          disabled={pluginsOff}
+          atTurnStart={pluginsAtTurnStart}
+          onChange={(ids) => onDisabledPluginsChange?.(ids)}
+          onManage={() => {
+            close("picked");
+            window.dispatchEvent(
+              new Event(OPEN_PLUGINS_SETTINGS_EVENT),
+            );
+          }}
+          onDismiss={close}
+        />
+      ) : null;
+    return pickUp && !remote ? (
+      <PickUpSessionPopover
+        anchor={anchor}
+        target={pickUp}
+        onDismiss={close}
+      />
+    ) : null;
+  };
+  const closePlus = () => setPlusOpen(false);
+  /** A row that opens something beside itself, at that depth. */
+  const plusFlyout = (leaf: PlusLeaf, level: number, item: (open: () => void) => ReactNode) => (
+    <PlusFlyout
+      key={leaf}
+      level={level}
+      open={plusLeaf === leaf}
+      row={item(() => {
+        if (level === 1) setPlusGroup(null);
+        setPlusLeaf(plusLeaf === leaf ? null : leaf);
+      })}
+    >
+      {(anchor) =>
+        plusSurface(leaf, anchor, (reason) =>
+          reason === "picked" ? closePlus() : setPlusLeaf((current) => (current === leaf ? null : current)),
+        )
+      }
+    </PlusFlyout>
+  );
+  const plusGroupProps = (id: string) => ({
+    id,
+    open: plusGroup === id,
+    busy: plusLeaf !== null,
+    onOpen: (open: boolean) => {
+      setPlusLeaf(null);
+      setPlusGroup((current) => (open ? id : current === id ? null : current));
+    },
+  });
+
   return (
     <div
       data-composer
@@ -2668,40 +2806,34 @@ export function Composer({
                   anchor={plusRef}
                   side="top"
                   align="start"
-                  // The window has room for its rows' whole texts.
-                  width={shellContext ? 296 : 250}
-                  onDismiss={() => setPlusOpen(false)}
+                  width={232}
+                  onDismiss={closePlus}
+                  // Escape closes what stands beside it first.
+                  dismissOnEscape={plusGroup === null && plusLeaf === null}
+                  ignore="[data-composer-plus]"
                   data-composer-plus
+                  data-plus-menu
                   className="p-1.5"
                 >
-                  <p className="px-2 pb-1 pt-0.5 text-[10px] font-medium uppercase tracking-wide text-content/40">
-                    Add to message
-                  </p>
-                  <button
-                    type="button"
+                  <PlusRow
+                    icon={<FilePlus />}
+                    label="Upload file"
                     disabled={!attachmentsSupported}
-                    onMouseDown={(e) => e.preventDefault()}
+                    hint={
+                      attachmentsSupported
+                        ? "Attach files or images"
+                        : remote && !remoteFeatures?.attachments
+                          ? "Update this machine’s host to attach files"
+                          : `${HARNESS_TITLE[harness]} does not support attachments`
+                    }
                     onClick={() => {
-                      setPlusOpen(false);
+                      closePlus();
                       attachFromPicker();
                     }}
-                    className="flex w-full items-start gap-2.5 rounded-lg px-2 py-2 text-left text-content hover:bg-content/10 disabled:cursor-not-allowed disabled:opacity-40"
-                  >
-                    <FilePlus className="mt-0.5 size-4 shrink-0" />
-                    <span className="min-w-0">
-                      <span className="block text-[13px]">Upload file</span>
-                      <span className="block truncate whitespace-nowrap text-[11px] leading-4 text-content/45">
-                        {attachmentsSupported
-                          ? "Attach files or images"
-                          : remote && !remoteFeatures?.attachments
-                            ? "Update this machine’s host to attach files"
-                            : `${HARNESS_TITLE[harness]} does not support attachments`}
-                      </span>
-                    </span>
-                  </button>
+                  />
                   {extraDirsSupported ? (
                     <AddFolderMenuItem
-                      onOpen={() => setPlusOpen(false)}
+                      onOpen={() => closePlus()}
                       onPicked={(picked) => {
                         const current = extraDirs ?? [];
                         const next = addExtraDirs(current, picked, [
@@ -2713,103 +2845,101 @@ export function Composer({
                       }}
                     />
                   ) : null}
-                  {connectorsSupported ? (
-                    <ConnectorsMenuItem
-                      offCount={connectorsOffCount}
-                      onOpen={() => {
-                        setPlusOpen(false);
-                        setConnectorsOpen(true);
-                      }}
-                    />
-                  ) : null}
-                  {toolAccessSupported ? (
-                    <ToolAccessMenuItem
-                      ruleCount={toolRuleCount(
-                        harnessToolAccess(harness, toolAccess),
-                      )}
-                      onOpen={() => {
-                        setPlusOpen(false);
-                        setChatList("tool-access");
-                      }}
-                    />
-                  ) : null}
-                  {skillSwitchesSupported ? (
-                    <SkillsMenuItem
-                      offCount={skillsOff.length}
-                      onOpen={() => {
-                        setPlusOpen(false);
-                        setChatList("skills");
-                      }}
-                    />
-                  ) : null}
                   {recordSkill.visible ? (
                     <RecordSkillMenuItem
                       disabled={recordSkill.disabled}
                       hint={recordSkill.hint}
                       onOpen={() => {
-                        setPlusOpen(false);
+                        closePlus();
                         setChatList("record-skill");
                       }}
                     />
                   ) : null}
-                  {pluginSwitchesSupported ? (
-                    <PluginsMenuItem
-                      offCount={pluginsOff.length}
-                      onOpen={() => {
-                        setPlusOpen(false);
-                        setChatList("plugins");
-                      }}
-                    />
+                  {pickUp && !remote
+                    ? plusFlyout("pick-up", 1, (open) => (
+                        <PickUpMenuItem harness={pickUp.harness} onOpen={open} />
+                      ))
+                    : null}
+                  {connectorsSupported ||
+                  toolAccessSupported ||
+                  skillSwitchesSupported ||
+                  pluginSwitchesSupported ||
+                  (sessionId && !remote && canUseOwnChrome(harness)) ? (
+                    <PlusSeparator />
                   ) : null}
-                  {pickUp && !remote ? (
-                    <PickUpMenuItem
-                      harness={pickUp.harness}
-                      onOpen={() => {
-                        setPlusOpen(false);
-                        setChatList("pick-up");
-                      }}
-                    />
-                  ) : null}
-                  {sessionId && !remote && canUseOwnChrome(harness) ? (
-                    <OwnChromeMenuItem chatId={sessionId} />
-                  ) : null}
-                  {connectorsSupported ? (
-                    <BrowserToolsMenuItem
+                  <PlusGroup
+                    {...plusGroupProps("tools")}
+                    icon={<Wrench />}
+                    label="Tools"
+                    hint="Connectors, skills, plugins and what each may do in this chat"
+                  >
+                    {[
+                      connectorsSupported
+                        ? plusFlyout("connectors", 2, (open) => (
+                            <ConnectorsMenuItem offCount={connectorsOffCount} onOpen={open} />
+                          ))
+                        : null,
+                      skillSwitchesSupported
+                        ? plusFlyout("skills", 2, (open) => (
+                            <SkillsMenuItem offCount={skillsOff.length} onOpen={open} />
+                          ))
+                        : null,
+                      pluginSwitchesSupported
+                        ? plusFlyout("plugins", 2, (open) => (
+                            <PluginsMenuItem offCount={pluginsOff.length} onOpen={open} />
+                          ))
+                        : null,
+                      toolAccessSupported
+                        ? plusFlyout("tool-access", 2, (open) => (
+                            <ToolAccessMenuItem
+                              ruleCount={toolRuleCount(harnessToolAccess(harness, toolAccess))}
+                              onOpen={open}
+                            />
+                          ))
+                        : null,
+                    ]}
+                  </PlusGroup>
+                  <PlusGroup
+                    {...plusGroupProps("browser")}
+                    icon={<Globe />}
+                    label="Browser"
+                    hint="Which browser this chat works in"
+                    width={280}
+                  >
+                    {[
+                      sessionId && !remote && canUseOwnChrome(harness) ? (
+                        <OwnChromeMenuItem key="chrome" chatId={sessionId} />
+                      ) : null,
+                      connectorsSupported && browserServers.length > 0 ? (
+                        <BrowserToolsMenuItem
+                      key="tools"
                       servers={browserServers}
                       disabled={disabledMcpServers}
                       harness={harness}
                       runtimeMode={runtimeMode}
                       onChange={(names) => onDisabledMcpServersChange?.(names)}
                     />
-                  ) : null}
+                      ) : null,
+                    ]}
+                  </PlusGroup>
+                  <PlusSeparator />
                   {!remote || remoteFeatures?.plan ? (
-                    <button
-                      type="button"
-                      aria-pressed={planActive}
-                      onMouseDown={(e) => e.preventDefault()}
+                    <PlusRow
+                      icon={<AiIdea className="text-yellow-300/80" />}
+                      label="Plan mode"
+                      hint="Review a plan before building"
+                      checked={planActive}
                       onClick={() => {
-                        setPlanSelected(!planActive);
-                        if (planActive) clearLeadingMode(PLAN_COMMAND.name);
-                        research.clear();
-                        setOperatorSelected(false);
-                        setOrchestrationSelected(false);
-                        setDraftSelected(false);
-                        setPlusOpen(false);
-                        ref.current?.focus();
+                      setPlanSelected(!planActive);
+                      if (planActive) clearLeadingMode(PLAN_COMMAND.name);
+                      research.clear();
+                      setOperatorSelected(false);
+                      setOrchestrationSelected(false);
+                      setDraftSelected(false);
+                      closePlus();
+                      ref.current?.focus();
                       }}
-                      className="flex w-full items-start gap-2.5 rounded-lg px-2 py-2 text-left text-content hover:bg-content/10"
-                    >
-                      <AiIdea className="mt-0.5 size-4 shrink-0 text-yellow-300/80" />
-                      <span className="min-w-0 flex-1">
-                        <span className="block text-[13px]">Plan mode</span>
-                        <span className="block truncate whitespace-nowrap text-[11px] leading-4 text-content/45">
-                          Review a plan before building
-                        </span>
-                      </span>
-                      {planActive ? (
-                        <Check className="mt-0.5 size-3.5 shrink-0 text-accent" />
-                      ) : null}
-                    </button>
+                    />
                   ) : null}
                   {research.state !== "hidden" ? (
                     <ResearchMenuItem
@@ -2826,179 +2956,98 @@ export function Composer({
                           setDraftSelected(false);
                           clearLeadingMode(DRAFT_COMMAND.name);
                         }
-                        setPlusOpen(false);
+                        closePlus();
                         ref.current?.focus();
                       }}
                       onOpenConnectors={() => {
-                        setPlusOpen(false);
+                        closePlus();
                         research.openConnectors();
                       }}
                     />
                   ) : null}
-                  {!remote ? (
-                    <button
-                      type="button"
-                      aria-pressed={operatorActive}
-                      onMouseDown={(event) => event.preventDefault()}
-                      onClick={() => {
-                        setOperatorSelected(!operatorActive);
-                        if (operatorActive) {
-                          clearLeadingMode(OPERATOR_COMMAND.name);
-                        }
-                        setPlanSelected(false);
-                        setOrchestrationSelected(false);
-                        setDraftSelected(false);
-                        setPlusOpen(false);
-                        ref.current?.focus();
-                      }}
-                      className="flex w-full items-start gap-2.5 rounded-lg px-2 py-2 text-left text-content hover:bg-content/10"
-                    >
-                      <CursorMagicSelection className="mt-0.5 size-4 shrink-0 text-sky-300/80" />
-                      <span className="min-w-0 flex-1">
-                        <span className="block text-[13px]">Operator</span>
-                        <span className="block truncate whitespace-nowrap text-[11px] leading-4 text-content/45">
-                          {shellContext
-                            ? "Let this chat use Fibril"
-                            : "Give this thread access to Fibril"}
-                        </span>
-                      </span>
-                      {operatorActive ? (
-                        <Check className="mt-0.5 size-3.5 shrink-0 text-sky-300/80" />
-                      ) : null}
-                    </button>
-                  ) : null}
-                  {!remote && !hideTopBar && (
-                    <button
-                      type="button"
-                      aria-pressed={orchestrationActive}
-                      onMouseDown={(event) => event.preventDefault()}
-                      onClick={() => {
-                        setOrchestrationSelected(!orchestrationActive);
-                        if (orchestrationActive) {
-                          clearLeadingMode(ORCHESTRATOR_COMMAND.name);
-                        }
-                        research.clear();
-                        setPlanSelected(false);
-                        setOperatorSelected(false);
-                        setDraftSelected(false);
-                        setPlusOpen(false);
-                        ref.current?.focus();
-                      }}
-                      className="flex w-full items-start gap-2.5 rounded-lg px-2 py-2 text-left text-content hover:bg-content/10"
-                    >
-                      <Share className="mt-0.5 size-4 shrink-0 text-fuchsia-300/65" />
-                      <span className="min-w-0 flex-1">
-                        <span className="flex items-center gap-1.5">
-                          <span className="text-[13px]">Orchestrator</span>
-                          <span className="rounded-full bg-fuchsia-300/10 px-1.5 py-0.5 text-[9px] font-medium leading-none tracking-wide text-fuchsia-200/55 mb-px">
-                            v1
-                          </span>
-                        </span>
-                        <span className="block truncate whitespace-nowrap text-[11px] leading-4 text-content/45">
-                          Plan and coordinate agent work
-                        </span>
-                      </span>
-                      {orchestrationActive && (
-                        <Check className="mt-0.5 size-3.5 shrink-0 text-fuchsia-300/80" />
-                      )}
-                    </button>
-                  )}
-                  {canSaveDraft && onSaveDraft ? (
-                    <button
-                      type="button"
-                      aria-pressed={draftActive}
-                      onMouseDown={(event) => event.preventDefault()}
-                      onClick={() => {
-                        setDraftSelected(!draftActive);
-                        if (draftActive) clearLeadingMode(DRAFT_COMMAND.name);
-                        research.clear();
-                        setPlanSelected(false);
-                        setOperatorSelected(false);
-                        setOrchestrationSelected(false);
-                        setPlusOpen(false);
-                        ref.current?.focus();
-                      }}
-                      className="flex w-full items-start gap-2.5 rounded-lg px-2 py-2 text-left text-content hover:bg-content/10"
-                    >
-                      <CircleDashed className="mt-0.5 size-4 shrink-0 text-content/60" />
-                      <span className="min-w-0 flex-1">
-                        <span className="block text-[13px]">Draft</span>
-                        <span className="block truncate whitespace-nowrap text-[11px] leading-4 text-content/45">
-                          Save this message without starting the agent
-                        </span>
-                      </span>
-                      {draftActive ? (
-                        <Check className="mt-0.5 size-3.5 shrink-0 text-accent" />
-                      ) : null}
-                    </button>
-                  ) : null}
+                  <PlusGroup {...plusGroupProps("more")} icon={<MoreHorizontal />} label="More" hint="Other ways to work in this chat">
+                    {[
+                      !remote ? (
+                        <PlusRow
+                          key="operator"
+                          icon={<CursorMagicSelection className="text-sky-300/80" />}
+                          label="Operator"
+                          hint={shellContext ? "Let this chat use Fibril" : "Give this thread access to Fibril"}
+                          checked={operatorActive}
+                          onClick={() => {
+                      setOperatorSelected(!operatorActive);
+                      if (operatorActive) {
+                        clearLeadingMode(OPERATOR_COMMAND.name);
+                      }
+                      setPlanSelected(false);
+                      setOrchestrationSelected(false);
+                      setDraftSelected(false);
+                      closePlus();
+                      ref.current?.focus();
+                          }}
+                        />
+                      ) : null,
+                      !remote && !hideTopBar ? (
+                        <PlusRow
+                          key="orchestrator"
+                          icon={<Share className="text-fuchsia-300/65" />}
+                          label="Orchestrator"
+                          badge={
+                            <span className="rounded-full bg-fuchsia-300/10 px-1.5 py-0.5 text-[9px] font-medium leading-none tracking-wide text-fuchsia-200/55">
+                              v1
+                            </span>
+                          }
+                          hint="Plan and coordinate agent work"
+                          checked={orchestrationActive}
+                          onClick={() => {
+                      setOrchestrationSelected(!orchestrationActive);
+                      if (orchestrationActive) {
+                        clearLeadingMode(ORCHESTRATOR_COMMAND.name);
+                      }
+                      research.clear();
+                      setPlanSelected(false);
+                      setOperatorSelected(false);
+                      setDraftSelected(false);
+                      closePlus();
+                      ref.current?.focus();
+                          }}
+                        />
+                      ) : null,
+                      canSaveDraft && onSaveDraft ? (
+                        <PlusRow
+                          key="draft"
+                          icon={<CircleDashed className="text-content/60" />}
+                          label="Draft"
+                          hint="Save this message without starting the agent"
+                          checked={draftActive}
+                          onClick={() => {
+                      setDraftSelected(!draftActive);
+                      if (draftActive) clearLeadingMode(DRAFT_COMMAND.name);
+                      research.clear();
+                      setPlanSelected(false);
+                      setOperatorSelected(false);
+                      setOrchestrationSelected(false);
+                      closePlus();
+                      ref.current?.focus();
+                          }}
+                        />
+                      ) : null,
+                    ]}
+                  </PlusGroup>
                 </Popover>
               ) : null}
-              {connectorsOpen && connectorsSupported ? (
-                <ConnectorsPopover
-                  anchor={plusRef}
-                  harness={harness}
-                  sessionId={sessionId}
-                  cwd={executionCwd}
-                  // The account the next turn runs under, as a send picks it.
-                  providerAccountId={
-                    providerAccountId ??
-                    (supportsProviderAccounts(harness)
-                      ? selectedProviderAccountId(harness, cwd)
-                      : undefined)
-                  }
-                  disabled={disabledMcpServers}
-                  atTurnStart={connectorsAtTurnStart}
-                  onChange={(names) => onDisabledMcpServersChange?.(names)}
-                  localDefault={privacySession}
-                  onGatewayOnChange={
-                    onPrivacyPatch
-                      ? (gatewayOn) => onPrivacyPatch({ gatewayOn })
-                      : undefined
-                  }
-                  onManage={() => {
-                    setConnectorsOpen(false);
-                    window.dispatchEvent(
-                      new Event("fibril:open-mcp-settings"),
-                    );
-                  }}
-                  onDismiss={(reason) => {
+              {connectorsOpen
+                ? plusSurface("connectors", plusRef, (reason) => {
                     setConnectorsOpen(false);
                     if (reason === "escape") ref.current?.focus();
-                  }}
-                />
-              ) : null}
-              {chatList === "tool-access" && toolAccessSupported ? (
-                <ToolAccessPopover
-                  anchor={plusRef}
-                  harness={harness}
-                  toolAccess={toolAccess}
-                  blocks={transcript}
-                  onChange={(next) => onToolAccessChange?.(next)}
-                  onDismiss={(reason) => {
+                  })
+                : null}
+              {chatList && chatList !== "record-skill"
+                ? plusSurface(chatList, plusRef, (reason) => {
                     setChatList(null);
                     if (reason === "escape") ref.current?.focus();
-                  }}
-                />
-              ) : null}
-              {chatList === "skills" && skillSwitchesSupported ? (
-                <SkillsPopover
-                  anchor={plusRef}
-                  harness={harness}
-                  skills={skills}
-                  disabled={skillsOff}
-                  atTurnStart={skillsAtTurnStart}
-                  onChange={(names) => onDisabledSkillsChange?.(names)}
-                  onManage={() => {
-                    setChatList(null);
-                    window.dispatchEvent(new Event(OPEN_SKILLS_SETTINGS_EVENT));
-                  }}
-                  onDismiss={(reason) => {
-                    setChatList(null);
-                    if (reason === "escape") ref.current?.focus();
-                  }}
-                />
-              ) : null}
+                  })
+                : null}
               {chatList === "record-skill" &&
               recordSkill.visible &&
               !recordSkill.disabled &&
@@ -3018,40 +3067,6 @@ export function Composer({
                   onDismiss={(reason) => {
                     setChatList(null);
                     if (reason !== "outside") ref.current?.focus();
-                  }}
-                />
-              ) : null}
-              {chatList === "plugins" && pluginSwitchesSupported ? (
-                <PluginsPopover
-                  anchor={plusRef}
-                  cwd={executionCwd}
-                  // The account the next turn runs under, as a send picks it.
-                  accountId={
-                    providerAccountId ??
-                    selectedProviderAccountId("claude", cwd)
-                  }
-                  disabled={pluginsOff}
-                  atTurnStart={pluginsAtTurnStart}
-                  onChange={(ids) => onDisabledPluginsChange?.(ids)}
-                  onManage={() => {
-                    setChatList(null);
-                    window.dispatchEvent(
-                      new Event(OPEN_PLUGINS_SETTINGS_EVENT),
-                    );
-                  }}
-                  onDismiss={(reason) => {
-                    setChatList(null);
-                    if (reason === "escape") ref.current?.focus();
-                  }}
-                />
-              ) : null}
-              {chatList === "pick-up" && pickUp && !remote ? (
-                <PickUpSessionPopover
-                  anchor={plusRef}
-                  target={pickUp}
-                  onDismiss={(reason) => {
-                    setChatList(null);
-                    if (reason === "escape") ref.current?.focus();
                   }}
                 />
               ) : null}

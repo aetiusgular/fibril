@@ -81,7 +81,7 @@ describe("transcript first paint", () => {
     expect(renderedTurns()).toBe(3);
 
     await warmHistory();
-    expect(container.textContent).toContain("Load earlier messages");
+    expect(container.textContent).not.toContain("earlier messages");
   });
 
   it("stays pinned to the end while the window grows above it", async () => {
@@ -102,6 +102,47 @@ describe("transcript first paint", () => {
 
     await warmHistory();
     expect(scroller.scrollTop).toBe(2000);
+  });
+
+  it("loads older turns by itself as the reader nears the top, and keeps the place", async () => {
+    act(() =>
+      root.render(
+        createElement(AgentTranscript, {
+          blocks: conversation(70),
+          visible: true,
+        }),
+      ),
+    );
+    const scroller = container.querySelector<HTMLElement>(".agent-transcript")!;
+    Object.defineProperty(scroller, "scrollHeight", {
+      configurable: true,
+      get: () => renderedTurns() * 100,
+    });
+    Object.defineProperty(scroller, "clientHeight", {
+      configurable: true,
+      get: () => 300,
+    });
+    await warmHistory();
+    const scrollTo = async (top: number) => {
+      await act(async () => {
+        scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: -50 }));
+        scroller.scrollTop = top;
+        scroller.dispatchEvent(new Event("scroll"));
+        await vi.advanceTimersByTimeAsync(50);
+      });
+    };
+    await scrollTo(1200);
+    expect(renderedTurns()).toBe(20);
+
+    await scrollTo(200);
+    const loaded = renderedTurns();
+    expect(loaded).toBeGreaterThan(20);
+    // What was on screen is still there, that much further down.
+    expect(scroller.scrollTop).toBe(200 + (loaded - 20) * 100);
+
+    for (let i = 0; i < 12; i++) await scrollTo(100);
+    expect(renderedTurns()).toBe(70);
+    expect(container.textContent).toContain("Question 0");
   });
 
   it("shows every turn of a short chat at once", () => {

@@ -73,6 +73,7 @@ import {
   noteAccountMcpServers,
   noteReportedMcpServers,
 } from "../model/reportedMcpServers";
+import { plusMenuRow } from "../../sessions/ui/plusMenuTesting";
 
 const DISCOVERED: McpConnection[] = [
   {
@@ -184,16 +185,11 @@ async function renderComposer(options: Options) {
 }
 
 async function plusMenuEntry() {
-  await act(async () =>
-    container
-      .querySelector<HTMLButtonElement>(
-        '[aria-label="Add files or choose a mode"]',
-      )!
-      .click(),
-  );
-  return Array.from(
-    document.querySelectorAll<HTMLButtonElement>("[data-composer-plus] button"),
-  ).find((button) => button.textContent?.includes("Connectors"));
+  if (!document.querySelector("[data-plus-menu]"))
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[aria-label="Add files or choose a mode"]')!.click(),
+    );
+  return plusMenuRow("Connectors");
 }
 
 const popover = () =>
@@ -233,9 +229,7 @@ describe("Connectors in the composer plus menu", () => {
     "is offered for %s",
     async (harness) => {
       await renderComposer({ harness, onDisabledMcpServersChange: vi.fn() });
-      expect((await plusMenuEntry())?.textContent).toContain(
-        "Turn MCP servers off for this chat",
-      );
+      expect((await plusMenuEntry())?.title).toBe("Turn MCP servers off for this chat");
     },
   );
 
@@ -290,8 +284,8 @@ describe("Connectors popover", () => {
         locked: false,
       },
     ]);
-    // Opening the switches replaces the plus menu.
-    expect(document.body.textContent).not.toContain("Upload file");
+    // The list stands beside the plus menu.
+    expect(document.body.textContent).toContain("Upload file");
   });
 
   it("does not ask Claude Code, whose servers discovery reads", async () => {

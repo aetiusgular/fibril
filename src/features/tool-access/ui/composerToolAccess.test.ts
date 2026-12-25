@@ -20,6 +20,7 @@ import type {
   ToolAccess,
 } from "../../sessions/model/session";
 import { Composer } from "../../sessions/ui/Composer";
+import { plusMenuRow } from "../../sessions/ui/plusMenuTesting";
 
 let container: HTMLDivElement;
 let root: Root;
@@ -79,10 +80,8 @@ const plusButton = () =>
   )!;
 
 async function plusMenuEntry() {
-  await act(async () => plusButton().click());
-  return Array.from(
-    document.querySelectorAll<HTMLButtonElement>("[data-composer-plus] button"),
-  ).find((button) => button.textContent?.includes("Tool access"));
+  if (!document.querySelector("[data-plus-menu]")) await act(async () => plusButton().click());
+  return plusMenuRow("Tool access");
 }
 
 const popover = () =>
@@ -125,9 +124,7 @@ describe("Tool access in the composer plus menu", () => {
     "is offered for %s",
     async (harness) => {
       await renderComposer({ harness, onToolAccessChange: vi.fn() });
-      expect((await plusMenuEntry())?.textContent).toContain(
-        "Allow or block tools in this chat",
-      );
+      expect((await plusMenuEntry())?.title).toBe("Allow or block tools in this chat");
     },
   );
 
@@ -211,8 +208,8 @@ describe("Tool access popover", () => {
     expect(surface.textContent).toContain(
       "Ask follows this chat's permission mode.",
     );
-    // Opening the list replaces the plus menu.
-    expect(document.body.textContent).not.toContain("Upload file");
+    // The list stands beside the plus menu.
+    expect(document.body.textContent).toContain("Upload file");
     expect(
       Array.from(surface.querySelectorAll("button")).every(
         (button) => button.type === "button",
@@ -403,12 +400,12 @@ describe("Tool access popover", () => {
     expect(popover()).toBeNull();
   });
 
-  it("gives way to the plus menu when its button is pressed again", async () => {
+  it("closes with the plus menu when its button is pressed again", async () => {
     await renderComposer({ onToolAccessChange: vi.fn() });
     await openToolAccess();
     await act(async () => plusButton().click());
     expect(popover()).toBeNull();
-    expect(document.body.textContent).toContain("Upload file");
+    expect(document.body.textContent).not.toContain("Upload file");
   });
 
   it("closes when the chat changes provider", async () => {

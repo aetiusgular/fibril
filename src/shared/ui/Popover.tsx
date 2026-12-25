@@ -69,6 +69,13 @@ type Props = Omit<ComponentPropsWithoutRef<"div">, "style"> & {
  */
 export const InDialog = createContext(false);
 
+/**
+ * Set around a popover that belongs to an open menu: the layer it takes. It
+ * opens to the right of its anchor (left without room there), whatever side it
+ * asks for, so the same surface can hang off a button or off a menu's row.
+ */
+export const PopoverBeside = createContext<number | null>(null);
+
 /** Lifts a layer above the dialog it opened from, keeping submenus on top. */
 function dialogLayer(layer: number | undefined, inDialog: boolean): number {
   if (!inDialog) return layer ?? LAYER.popover;
@@ -77,6 +84,9 @@ function dialogLayer(layer: number | undefined, inDialog: boolean): number {
     LAYER.dialogPopover + Math.max(0, (layer ?? LAYER.popover) - LAYER.popover)
   );
 }
+
+/** Past the padding of the menu that the anchor row stands in. */
+const BESIDE_GAP = 10;
 
 const FRAME = "isolate overflow-hidden border border-content/10 shadow-xl";
 
@@ -232,9 +242,9 @@ function NativePopover({
 
 function WebPopover({
   anchor,
-  side = "bottom",
-  align = "start",
-  gap,
+  side: askedSide = "bottom",
+  align: askedAlign = "start",
+  gap: askedGap,
   padding,
   width,
   minHeight,
@@ -254,7 +264,11 @@ function WebPopover({
   ...rest
 }: Props) {
   const inDialog = useContext(InDialog);
-  const layer = dialogLayer(requestedLayer, inDialog);
+  const beside = useContext(PopoverBeside);
+  const side = beside === null ? askedSide : "right";
+  const align = beside === null ? askedAlign : "start";
+  const gap = beside === null ? askedGap : BESIDE_GAP;
+  const layer = dialogLayer(beside ?? requestedLayer, inDialog);
   const frame = useRef<HTMLDivElement | null>(null);
   const surface = useRef<HTMLDivElement | null>(null);
   const [position, setPosition] = useState<PopoverPosition | null>(null);
@@ -395,9 +409,12 @@ function WebPopover({
           transformOrigin: origin(position?.side ?? side, align),
           ...style,
         }}
-        className={`${position ? "popover-open " : ""}relative z-[1] outline-none ${className ?? ""}`}
+        className={`${position ? "popover-open " : ""}relative z-[1] outline-none ${
+          // What does not fit the window scrolls. The frame would cut it off.
+          bare || !constrainHeight || className?.includes("overflow-") ? "" : "overflow-y-auto overscroll-contain "
+        }${className ?? ""}`}
       >
-        {children}
+        <PopoverBeside.Provider value={null}>{children}</PopoverBeside.Provider>
       </div>
     </div>,
     document.body,
