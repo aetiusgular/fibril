@@ -2380,14 +2380,14 @@ export function Composer({
     ) : null;
   };
   const closePlus = () => setPlusOpen(false);
-  /** A row that opens something beside itself, at that depth. */
-  const plusFlyout = (leaf: PlusLeaf, level: number, item: (open: () => void) => ReactNode) => (
+  /** A row that opens something beside itself. Any other group closes, also when the row stands in the menu itself. */
+  const plusFlyout = (leaf: PlusLeaf, group: string | null, item: (open: () => void) => ReactNode) => (
     <PlusFlyout
       key={leaf}
-      level={level}
+      level={group ? 2 : 1}
       open={plusLeaf === leaf}
       row={item(() => {
-        if (level === 1) setPlusGroup(null);
+        setPlusGroup((current) => (current === group ? current : null));
         setPlusLeaf(plusLeaf === leaf ? null : leaf);
       })}
     >
@@ -2856,7 +2856,7 @@ export function Composer({
                     />
                   ) : null}
                   {pickUp && !remote
-                    ? plusFlyout("pick-up", 1, (open) => (
+                    ? plusFlyout("pick-up", null, (open) => (
                         <PickUpMenuItem harness={pickUp.harness} onOpen={open} />
                       ))
                     : null}
@@ -2875,22 +2875,22 @@ export function Composer({
                   >
                     {[
                       connectorsSupported
-                        ? plusFlyout("connectors", 2, (open) => (
+                        ? plusFlyout("connectors", "tools", (open) => (
                             <ConnectorsMenuItem offCount={connectorsOffCount} onOpen={open} />
                           ))
                         : null,
                       skillSwitchesSupported
-                        ? plusFlyout("skills", 2, (open) => (
+                        ? plusFlyout("skills", "tools", (open) => (
                             <SkillsMenuItem offCount={skillsOff.length} onOpen={open} />
                           ))
                         : null,
                       pluginSwitchesSupported
-                        ? plusFlyout("plugins", 2, (open) => (
+                        ? plusFlyout("plugins", "tools", (open) => (
                             <PluginsMenuItem offCount={pluginsOff.length} onOpen={open} />
                           ))
                         : null,
                       toolAccessSupported
-                        ? plusFlyout("tool-access", 2, (open) => (
+                        ? plusFlyout("tool-access", "tools", (open) => (
                             <ToolAccessMenuItem
                               ruleCount={toolRuleCount(harnessToolAccess(harness, toolAccess))}
                               onOpen={open}
