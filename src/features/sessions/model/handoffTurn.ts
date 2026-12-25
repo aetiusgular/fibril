@@ -36,6 +36,7 @@ export async function requestOutgoingHandoff(input: {
   disabledPlugins?: string[];
   modelProvider?: string;
   permissionsProfile?: string;
+  ownChrome?: boolean;
   userRequest: string;
 }): Promise<string> {
   let brief = "";
@@ -72,6 +73,7 @@ export async function requestOutgoingHandoff(input: {
       ...(input.permissionsProfile
         ? { permissionsProfile: input.permissionsProfile }
         : {}),
+      ...(input.ownChrome ? { ownChrome: true } : {}),
       // Text Fibril did not write carries no note fence (security review L6).
       text: buildOutgoingHandoffPrompt(
         withoutFenceFor(input.sessionId, input.userRequest),

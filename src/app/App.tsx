@@ -1,3 +1,4 @@
+import { modelSettingsOnly, setOwnChrome, taskOwnChrome } from "../features/own-chrome/model/ownChrome";
 import { recoverMobileUsage } from "../features/mobile/model/mobileUsageLimit";
 import { sessionConversationPage } from "../features/agent-app/model/sessionConversation";
 import { useMobileWorkspace } from "../features/mobile/hooks/useMobileWorkspace";
@@ -7944,6 +7945,8 @@ function Workspace({
         const begun = await beginAutomationRun(run.id);
         if (!begun) return;
         automation = begun.automation;
+        const ownChrome = taskOwnChrome(automation.modelSettings);
+        const taskSettings = modelSettingsOnly(automation.modelSettings);
         const eventRun = run.trigger === "event";
         const linkedWorkItem =
           sourceWorkItem ?? linkedWorkItemFromAutomationEvent(run);
@@ -7974,7 +7977,7 @@ function Workspace({
               automation.cwd,
               automation.model,
               automation.runtimeMode,
-              automation.modelSettings,
+              taskSettings,
             ),
             title: eventRun
               ? HARNESS_LABEL[automation.harness]
@@ -8002,7 +8005,7 @@ function Workspace({
             ...session,
             automationId: automation.id,
             model: automation.model,
-            modelSettings: automation.modelSettings ?? {},
+            modelSettings: taskSettings,
             runtimeMode: automation.runtimeMode,
             ...(linkedWorkItem ? { linkedWorkItem } : {}),
           };
@@ -8017,6 +8020,7 @@ function Workspace({
           }
         }
 
+        setOwnChrome(session.id, ownChrome);
         reservationId = session.id;
         automationSessionReservations.current.add(session.id);
 

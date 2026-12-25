@@ -2597,6 +2597,7 @@ function settingsKeyFor(input: HarnessSessionInput): string {
     disabledPlugins: input.disabledPlugins,
     gatewayConnectors: input.gatewayConnectors,
     toolLoading: loadClaudeToolLoading(),
+    chrome: input.ownChrome,
     // [w3-a] settings-key
     // Wave 3: the telemetry switches reach Claude Code through its process
     // environment at spawn, so a change must restart it. The stored text of
@@ -2797,6 +2798,7 @@ function launchOptions(
       ? { appendSystemPromptFile: input.preambleFile }
       : {}),
     toolLoading: loadClaudeToolLoading(),
+    ...(input.ownChrome ? { chrome: true } : {}),
     // [w3-a] launch-return
     // [w3-b] launch-return
     // [w3-c] launch-return

@@ -271,6 +271,8 @@ import {
 } from "../../settings/model/mcpSettingsCache";
 import type { LastTurnRecall } from "../model/editLastTurn";
 import { useComposerAutocorrect } from "../../settings/model/displayPrefs";
+import { OwnChromeMenuItem } from "../../own-chrome/ui/OwnChromeMenuItem";
+import { canUseOwnChrome } from "../../own-chrome/model/ownChrome";
 import { PickUpMenuItem } from "../../session-import/ui/PickUpMenuItem";
 import { PickUpSessionPopover } from "../../session-import/ui/PickUpSessionPopover";
 import type { PickUpTarget } from "../../session-import/model/pickUp";
@@ -2767,6 +2769,9 @@ export function Composer({
                         setChatList("pick-up");
                       }}
                     />
+                  ) : null}
+                  {sessionId && !remote && canUseOwnChrome(harness) ? (
+                    <OwnChromeMenuItem chatId={sessionId} />
                   ) : null}
                   {connectorsSupported ? (
                     <BrowserToolsMenuItem

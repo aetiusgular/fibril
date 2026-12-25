@@ -415,6 +415,8 @@ export function buildClaudeSpawnArgs(input: {
    * Unset leaves the variable alone.
    */
   toolLoading?: "auto" | "upfront";
+  /** The user's own Chrome, through Anthropic's extension. */
+  chrome?: boolean;
   // [w3-a] spawn-input
   // [w3-b] spawn-input
   // [w3-c] spawn-input
@@ -479,6 +481,7 @@ export function buildClaudeSpawnArgs(input: {
   if (input.permissionMode === "bypassPermissions") {
     args.push("--allow-dangerously-skip-permissions");
   }
+  if (input.chrome && !input.isolated) args.push("--chrome");
   // `--add-dir` is variadic, so it must be followed by another flag, never by
   // a positional argument. Everything pushed after this point is a flag.
   for (const dir of input.addDirs ?? []) args.push("--add-dir", dir);
@@ -1456,6 +1459,8 @@ export function claudeSettingsKey(input: {
   gatewayConnectors?: HarnessLaunchMcpServer[];
   /** #42: connector tool loading, a launch-time `--settings` env value. */
   toolLoading?: "auto" | "upfront";
+  /** `--chrome`, a launch flag: a change needs a fresh process. */
+  chrome?: boolean;
   // [w3-a] settings-key-input
   /** Wave 3: the harness telemetry switches, read by the spawn's env. */
   telemetry?: string;
@@ -1490,6 +1495,7 @@ export function claudeSettingsKey(input: {
         ]
       : []),
     ...(input.toolLoading ? [`tool-loading:${input.toolLoading}`] : []),
+    ...(input.chrome ? ["chrome"] : []),
     // [w3-a] settings-key-parts
     ...(input.telemetry ? [`telemetry:${input.telemetry}`] : []),
     // [w3-b] settings-key-parts

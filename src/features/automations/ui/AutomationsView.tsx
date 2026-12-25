@@ -1,3 +1,5 @@
+import { isRemoteProjectPath } from "../../projects/model/recents";
+import { canUseOwnChrome, modelSettingsOnly, taskOwnChrome, withTaskOwnChrome } from "../../own-chrome/model/ownChrome";
 import {
   useCallback,
   useEffect,
@@ -1419,23 +1421,29 @@ function AutomationEditor({
                       <ModelPicker
                         harness={draft.harness}
                         model={draft.model}
-                        values={draft.modelSettings}
+                        values={modelSettingsOnly(draft.modelSettings)}
                         project={draft.cwd}
                         hideSettings={controlsBeside}
                         onChange={(harness, model) =>
                           onChange({ ...draft, harness, model })
                         }
                         onSettingsChange={(modelSettings) =>
-                          update("modelSettings", modelSettings)
+                          update(
+                              "modelSettings",
+                              withTaskOwnChrome(modelSettings, taskOwnChrome(draft.modelSettings)),
+                            )
                         }
                       />
                       {controlsBeside ? (
                         <ModelControlPills
                           harness={draft.harness}
                           model={draft.model}
-                          values={draft.modelSettings}
+                          values={modelSettingsOnly(draft.modelSettings)}
                           onSettingsChange={(modelSettings) =>
-                            update("modelSettings", modelSettings)
+                            update(
+                              "modelSettings",
+                              withTaskOwnChrome(modelSettings, taskOwnChrome(draft.modelSettings)),
+                            )
                           }
                         />
                       ) : null}
@@ -1495,6 +1503,20 @@ function AutomationEditor({
                     }
                   />
                 </SettingsRow>
+                {canUseOwnChrome(draft.harness) && !isRemoteProjectPath(draft.cwd) ? (
+                  <SettingsRow
+                    label="Use my Chrome"
+                    hint="Acts as you on sites where you are signed in. Chrome has to be open"
+                  >
+                    <ToggleSwitch
+                      label="Use my Chrome"
+                      on={taskOwnChrome(draft.modelSettings)}
+                      onChange={(on) =>
+                        update("modelSettings", withTaskOwnChrome(draft.modelSettings, on))
+                      }
+                    />
+                  </SettingsRow>
+                ) : null}
                 <SettingsRow
                   label="Session folder"
                   hint="Where runs appear in the sidebar"

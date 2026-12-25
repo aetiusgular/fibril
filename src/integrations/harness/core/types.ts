@@ -352,6 +352,8 @@ export type HarnessSessionInput = {
    * Codex honors it, in place of Fibril's sandbox settings.
    */
   permissionsProfile?: string;
+  /** The chat works in the user's own Chrome. Only Claude Code can (`own-chrome`). */
+  ownChrome?: boolean;
   // [w3-a] session-input
   // [w3-b] session-input
   // [w3-c] session-input

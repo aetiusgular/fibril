@@ -31,6 +31,7 @@ import {
 import { computerUseCliPath as computerUseCliPath_w3c } from "../../computer-use/model/client";
 import { pageLaunchServer } from "../../page-agent/model/pageServer";
 import { withPageServer } from "../../page-agent/model/pageTools";
+import { ownChromeOn } from "../../own-chrome/model/ownChrome";
 import { IS_LINUX, IS_MAC } from "../../../platform/tauri/platform";
 
 /** The session fields a harness turn's composer tools are built from. */
@@ -69,6 +70,7 @@ export function sessionToolsInput(
   disabledPlugins?: string[];
   modelProvider?: string;
   permissionsProfile?: string;
+  ownChrome?: boolean;
   // [w3-a] tools-input-type
   // [w3-b] tools-input-type
   // [w3-c] tools-input-type
@@ -115,10 +117,12 @@ export function sessionToolsInput(
     supported: IS_MAC || IS_LINUX,
     cliPath: computerUseCliPath_w3c(),
   });
-  // The app's own browser joins them the same way, last of all.
+  // The app's own browser joins them the same way, last of all, unless the
+  // chat works in the user's Chrome: two browsers would be mixed up.
+  const ownChrome = ownChromeOn(session);
   const servers = withPageServer(
     withComputerUseServer_w3c(gatewayConnectors, computerUse_w3c),
-    pageLaunchServer(session, workCwd),
+    ownChrome ? null : pageLaunchServer(session, workCwd),
   );
   return {
     ...(extraDirs ? { extraDirs } : {}),
@@ -132,6 +136,7 @@ export function sessionToolsInput(
     ...(session.permissionsProfile
       ? { permissionsProfile: session.permissionsProfile }
       : {}),
+    ...(ownChrome ? { ownChrome } : {}),
     // [w3-a] tools-input-return
     // [w3-b] tools-input-return
     // [w3-c] tools-input-return
