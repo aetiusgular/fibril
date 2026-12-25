@@ -29,7 +29,10 @@ export type ShellProject = {
 export type ShellPage = "chat" | "new" | "search" | "agents" | "artifacts" | "scheduled";
 
 const GROUP_KEY = "fibril.chatGroupBy";
+const FOLDED_KEY = "fibril.foldedProjects";
 const PAGE = 60;
+/** How many of a project's chats stand under it. The rest are on its page. */
+const UNDER_PROJECT = 10;
 const GROUP_LABEL: Record<ChatGroupBy, string> = { date: "by date", project: "by project", state: "by state" };
 
 function loadGroupBy(): ChatGroupBy {
@@ -38,6 +41,15 @@ function loadGroupBy(): ChatGroupBy {
     return saved === "project" || saved === "state" ? saved : "date";
   } catch {
     return "date";
+  }
+}
+
+function loadFolded(): ReadonlySet<string> {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(FOLDED_KEY) ?? "[]");
+    return new Set(Array.isArray(saved) ? saved.filter((key): key is string => typeof key === "string") : []);
+  } catch {
+    return new Set();
   }
 }
 
@@ -132,9 +144,10 @@ function ChatSidebarView(props: ChatSidebarProps) {
   const [by, setBy] = useState<ChatGroupBy>(loadGroupBy);
   const [now, setNow] = useState(() => Date.now());
   const [shown, setShown] = useState(PAGE);
-  const [renaming, setRenaming] = useState<string | null>(null);
+  const [folded, setFolded] = useState(loadFolded);
+  const [renaming, setRenaming] = useState<{ id: string; under: boolean } | null>(null);
   const [menu, setMenu] = useState<
-    | { kind: "chat"; id: string; x: number; y: number }
+    | { kind: "chat"; id: string; under: boolean; x: number; y: number }
     | { kind: "project"; path: string; x: number; y: number }
     | { kind: "group"; anchor: HTMLElement }
     | null
@@ -152,6 +165,28 @@ function ChatSidebarView(props: ChatSidebarProps) {
       }),
     [chats, by, now, stateOf, projectOf],
   );
+  const underProject = useMemo(() => {
+    const found = new Map<string, SessionSummary[]>();
+    for (const entry of chats) {
+      const key = entry.archived || entry.sidebarHidden ? undefined : projectOf(entry.cwd)?.key;
+      if (key === undefined) continue;
+      const known = found.get(key);
+      if (known) known.push(entry);
+      else found.set(key, [entry]);
+    }
+    for (const entries of found.values()) entries.sort((a, b) => b.updatedAt - a.updatedAt || (a.id < b.id ? -1 : 1));
+    return found;
+  }, [chats, projectOf]);
+  const toggleFold = (key: string) => {
+    const next = new Set(folded);
+    if (!next.delete(key)) next.add(key);
+    setFolded(next);
+    try {
+      localStorage.setItem(FOLDED_KEY, JSON.stringify([...next]));
+    } catch {
+      // Kept for this window only.
+    }
+  };
   const { onOrder } = props;
   useEffect(() => onOrder?.(groups.flatMap((group) => group.rows.map((entry) => entry.id))), [groups, onOrder]);
   let budget = shown;
@@ -181,7 +216,9 @@ function ChatSidebarView(props: ChatSidebarProps) {
     if (at < 0) return;
     if (at >= shown) return setShown(at + PAGE);
     broughtTo.current = open;
-    list.current?.querySelector(`[data-chat-row="${CSS.escape(open)}"]`)?.scrollIntoView({ block: "nearest" });
+    const id = CSS.escape(open);
+    const place = list.current;
+    (place?.querySelector(`[data-project-chat="${id}"]`) ?? place?.querySelector(`[data-chat-row="${id}"]`))?.scrollIntoView({ block: "nearest" });
   }, [open, groups, shown]);
 
   const chat = menu?.kind === "chat" ? chats.find((entry) => entry.id === menu.id) : undefined;
@@ -201,6 +238,62 @@ function ChatSidebarView(props: ChatSidebarProps) {
     { kind: "sep" },
     { kind: "item", id: "delete", label: "Delete", danger: true },
   ];
+
+  const chatRow = (entry: SessionSummary, under: boolean) => {
+    const project = projectOf(entry.cwd);
+    const state = stateOf(entry.id);
+    const on = props.page === "chat" && props.activeChatId === entry.id;
+    const title = sessionDisplayTitle(entry.title, entry.harness);
+    const machine = machineOf(entry.cwd);
+    const remindAt = props.remindAt?.(entry.id);
+    if (renaming?.id === entry.id && renaming.under === under)
+      return (
+        <RenameRow
+          key={entry.id}
+          title={title}
+          color={under ? undefined : project?.color}
+          onDone={(next) => {
+            setRenaming(null);
+            if (next && next !== title) props.onRenameChat(entry.id, next);
+          }}
+        />
+      );
+    return (
+      <button
+        key={entry.id}
+        type="button"
+        {...(under ? { "data-project-chat": entry.id } : { "data-chat-row": entry.id })}
+        title={`${title}${project ? `, in ${project.name}` : ""}${machine ? `, on ${machineName(machine)}` : ""}`}
+        aria-current={on ? "page" : undefined}
+        onClick={() => props.onOpenChat(entry.id)}
+        onPointerEnter={() => props.onPrefetchChat?.(entry.id)}
+        onDoubleClick={() => setRenaming({ id: entry.id, under })}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          setMenu({ kind: "chat", id: entry.id, under, x: event.clientX, y: event.clientY });
+        }}
+        className={`${row(on)} gap-2`}
+      >
+        {under ? (
+          entry.automationId ? (
+            <span role="img" aria-label="Started by a scheduled task" title="Started by a scheduled task" className="grid shrink-0 place-items-center text-cs-wait">
+              <ShellIcon name="bolt" size={12} />
+            </span>
+          ) : null
+        ) : (
+          <span aria-hidden className="cs-project-mark h-3.5 w-[3px] shrink-0 rounded-sm" style={{ background: project?.color ?? "transparent" }} />
+        )}
+        <span className="min-w-0 flex-1 truncate">{title}</span>
+        {machine ? <OnMachine machine={machine} /> : null}
+        {remindAt ? <Reminder at={remindAt} /> : null}
+        {state === "idle" ? (
+          <span className="shrink-0 text-xs font-normal tabular-nums text-cs-faint">{shortAge(entry.updatedAt, now)}</span>
+        ) : (
+          <StateDot state={state} />
+        )}
+      </button>
+    );
+  };
 
   return (
     <aside
@@ -233,24 +326,53 @@ function ChatSidebarView(props: ChatSidebarProps) {
           </div>
           {props.projects.map((project) => {
             const on = props.openProjectKey === project.key;
+            const mine = underProject.get(project.key) ?? [];
+            const open = mine.length > 0 && !folded.has(project.key);
             return (
-              <button
-                key={project.key}
-                type="button"
-                data-project-row={project.key}
-                title={prettyCwd(project.path)}
-                aria-current={on ? "page" : undefined}
-                onClick={() => props.onOpenProject(project.path)}
-                onContextMenu={(event) => {
-                  event.preventDefault();
-                  setMenu({ kind: "project", path: project.path, x: event.clientX, y: event.clientY });
-                }}
-                className={`${row(on)} gap-2.5`}
-              >
-                <ProjectIcon project={project} />
-                <span className="min-w-0 flex-1 truncate">{project.name}</span>
-                {project.machine ? <OnMachine machine={project.machine} /> : null}
-              </button>
+              <div key={project.key} className="flex flex-col gap-px">
+                <div className="group/project relative">
+                  <button
+                    type="button"
+                    data-project-row={project.key}
+                    title={prettyCwd(project.path)}
+                    aria-current={on ? "page" : undefined}
+                    onClick={() => props.onOpenProject(project.path)}
+                    onContextMenu={(event) => {
+                      event.preventDefault();
+                      setMenu({ kind: "project", path: project.path, x: event.clientX, y: event.clientY });
+                    }}
+                    className={`${row(on)} gap-2.5 ${mine.length > 0 ? "pr-8" : ""}`}
+                  >
+                    <ProjectIcon project={project} />
+                    <span className="min-w-0 flex-1 truncate">{project.name}</span>
+                    {project.machine ? <OnMachine machine={project.machine} /> : null}
+                  </button>
+                  {mine.length > 0 ? (
+                    <button
+                      type="button"
+                      aria-expanded={open}
+                      aria-label={`Chats in ${project.name}`}
+                      title={open ? "Hide its chats" : "Show its chats"}
+                      onClick={() => toggleFold(project.key)}
+                      className={`absolute right-1.5 top-[3px] grid size-6 cursor-default place-items-center rounded-md text-cs-faint outline-none hover:text-cs-text focus-visible:opacity-100 focus-visible:ring-1 focus-visible:ring-cs-local ${
+                        open ? "opacity-0 group-hover/project:opacity-100" : ""
+                      }`}
+                    >
+                      <ShellIcon name={open ? "down" : "right"} size={14} />
+                    </button>
+                  ) : null}
+                </div>
+                {open ? (
+                  <div role="group" aria-label={`${project.name} chats`} data-project-chats={project.key} className="ml-[17px] flex flex-col gap-px border-l border-cs-line pl-1.5">
+                    {mine.slice(0, UNDER_PROJECT).map((entry) => chatRow(entry, true))}
+                    {mine.length > UNDER_PROJECT ? (
+                      <button type="button" onClick={() => props.onOpenProject(project.path)} className={`${ROW} text-cs-faint hover:text-cs-text`}>
+                        View all
+                      </button>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
             );
           })}
           {props.projects.length === 0 ? (
@@ -276,51 +398,7 @@ function ChatSidebarView(props: ChatSidebarProps) {
               <h3 className={`flex h-6 items-center px-2.5 text-xs font-normal ${group.needs ? "text-cs-wait" : "text-cs-faint"}`}>
                 {group.label}
               </h3>
-              {group.rows.map((entry) => {
-                const project = projectOf(entry.cwd);
-                const state = stateOf(entry.id);
-                const on = props.page === "chat" && props.activeChatId === entry.id;
-                const title = sessionDisplayTitle(entry.title, entry.harness);
-                if (renaming === entry.id)
-                  return (
-                    <RenameRow
-                      key={entry.id}
-                      title={title}
-                      color={project?.color}
-                      onDone={(next) => {
-                        setRenaming(null);
-                        if (next && next !== title) props.onRenameChat(entry.id, next);
-                      }}
-                    />
-                  );
-                return (
-                  <button
-                    key={entry.id}
-                    type="button"
-                    data-chat-row={entry.id}
-                    title={`${title}${project ? `, in ${project.name}` : ""}${machineOf(entry.cwd) ? `, on ${machineName(machineOf(entry.cwd)!)}` : ""}`}
-                    aria-current={on ? "page" : undefined}
-                    onClick={() => props.onOpenChat(entry.id)}
-                    onPointerEnter={() => props.onPrefetchChat?.(entry.id)}
-                    onDoubleClick={() => setRenaming(entry.id)}
-                    onContextMenu={(event) => {
-                      event.preventDefault();
-                      setMenu({ kind: "chat", id: entry.id, x: event.clientX, y: event.clientY });
-                    }}
-                    className={`${row(on)} gap-2`}
-                  >
-                    <span aria-hidden className="cs-project-mark h-3.5 w-[3px] shrink-0 rounded-sm" style={{ background: project?.color ?? "transparent" }} />
-                    <span className="min-w-0 flex-1 truncate">{title}</span>
-                    {machineOf(entry.cwd) ? <OnMachine machine={machineOf(entry.cwd)!} /> : null}
-                    {props.remindAt?.(entry.id) ? <Reminder at={props.remindAt(entry.id)!} /> : null}
-                    {state === "idle" ? (
-                      <span className="shrink-0 text-xs font-normal tabular-nums text-cs-faint">{shortAge(entry.updatedAt, now)}</span>
-                    ) : (
-                      <StateDot state={state} />
-                    )}
-                  </button>
-                );
-              })}
+              {group.rows.map((entry) => chatRow(entry, false))}
             </div>
           ))}
           {groups.length === 0 ? (
@@ -342,7 +420,7 @@ function ChatSidebarView(props: ChatSidebarProps) {
           onClose={() => setMenu(null)}
           onPick={(id) => {
             setMenu(null);
-            if (id === "rename") setRenaming(chat.id);
+            if (id === "rename") setRenaming({ id: chat.id, under: menu.under });
             else if (id === "pin") props.onPinChat(chat.id, !chat.pinned);
             else if (id === "archive") props.onArchiveChat(chat.id);
             else if (id === "save") props.onSaveChat(chat.id);
