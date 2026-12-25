@@ -3,7 +3,7 @@ import type { Block, HarnessId } from "../../sessions/model/session";
 import {
   cleanDescription,
   finishedTurnCount,
-  RECORD_SKILL_FOLDERS,
+  recordSkillPath,
   recordSkillFile,
   recordSkillFolder,
   recordSkillMenu,
@@ -59,7 +59,7 @@ describe("recordSkillMenu", () => {
     expect(menu({ harness: "codex" }).visible).toBe(true);
   });
 
-  it("hides on every other harness", () => {
+  it("shows on every other harness", () => {
     const others: HarnessId[] = [
       "cursor",
       "opencode",
@@ -71,7 +71,7 @@ describe("recordSkillMenu", () => {
       "antigravity",
     ];
     for (const harness of others) {
-      expect(menu({ harness }).visible, harness).toBe(false);
+      expect(menu({ harness }), harness).toEqual(menu());
     }
   });
 
@@ -81,9 +81,9 @@ describe("recordSkillMenu", () => {
     expect(menu({ available: false }).visible).toBe(false);
   });
 
-  it("hides before the first turn has finished", () => {
-    expect(menu({ blocks: [] }).visible).toBe(false);
-    expect(menu({ blocks: [user("u1")], busy: true }).visible).toBe(false);
+  it("cannot be used before the first turn has finished", () => {
+    expect(menu({ blocks: [] })).toMatchObject({ visible: true, disabled: true });
+    expect(menu({ blocks: [user("u1")], busy: true })).toMatchObject({ visible: true, disabled: true });
   });
 
   it("stays visible but disabled while a later turn runs", () => {
@@ -148,10 +148,8 @@ describe("recordSkillFolder", () => {
   const home = "/Users/sam";
 
   it("uses the folders each harness reads itself", () => {
-    expect(RECORD_SKILL_FOLDERS).toEqual({
-      claude: { user: ".claude/skills", project: ".claude/skills" },
-      codex: { user: ".agents/skills", project: ".agents/skills" },
-    });
+    expect(recordSkillPath("claude")).toBe(".claude/skills");
+    for (const other of ["codex", "pi", "opencode"] as const) expect(recordSkillPath(other)).toBe(".agents/skills");
   });
 
   it("saves a user skill under home", () => {

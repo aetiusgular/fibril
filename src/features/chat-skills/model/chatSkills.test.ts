@@ -80,16 +80,17 @@ describe("setSkillEnabled", () => {
 
 describe("which harnesses have the switches", () => {
   it("is every harness that leaves /name to Fibril", () => {
-    // Pi and omp run their own commands; the static list must agree with
-    // what their adapters declare.
+    // Omp and Devin run their own commands; the static list must agree with
+    // what their adapters declare. Pi does too, but its extension leaves out
+    // the skills a chat has switched off (ask-first.ts).
     registerBuiltinHarnesses();
     for (const harness of HARNESSES) {
       expect([harness, harnessSupportsSkillSwitches(harness)]).toEqual([
         harness,
-        !getHarness(harness)?.commands,
+        harness === "pi" || !getHarness(harness)?.commands,
       ]);
     }
-    expect(harnessSupportsSkillSwitches("pi")).toBe(false);
+    expect(harnessSupportsSkillSwitches("omp")).toBe(false);
     expect(harnessSupportsSkillSwitches("claude")).toBe(true);
   });
 
@@ -98,7 +99,7 @@ describe("which harnesses have the switches", () => {
       "deploy",
     ]);
     expect(chatDisabledSkills("cursor", ["deploy"])).toEqual(["deploy"]);
-    expect(chatDisabledSkills("pi", ["deploy"])).toEqual([]);
+    expect(chatDisabledSkills("pi", ["deploy"])).toEqual(["deploy"]);
     expect(chatDisabledSkills("claude", undefined)).toEqual([]);
     expect(
       turnDisabledSkills({ harness: "codex", disabledSkills: ["deploy"] }),
@@ -110,11 +111,12 @@ describe("which harnesses have the switches", () => {
 });
 
 describe("what a harness turn receives", () => {
-  it("hands the names to Claude Code only, sorted", () => {
+  it("hands the names to Claude Code and Pi only, sorted", () => {
     expect(harnessDisabledSkills("claude", ["review-pr", "deploy"])).toEqual([
       "deploy",
       "review-pr",
     ]);
+    expect(harnessDisabledSkills("pi", ["review-pr", "deploy"])).toEqual(["deploy", "review-pr"]);
     expect(harnessDisabledSkills("codex", ["deploy"])).toBeUndefined();
     expect(harnessDisabledSkills("cursor", ["deploy"])).toBeUndefined();
     expect(harnessDisabledSkills("claude", [])).toBeUndefined();
@@ -161,7 +163,7 @@ describe("what a harness turn receives", () => {
       title: "Skills off: deploy, review-pr",
     });
     expect(
-      sessionToolsSummary({ harness: "pi", disabledSkills: ["deploy"] }, "/r"),
+      sessionToolsSummary({ harness: "omp", disabledSkills: ["deploy"] }, "/r"),
     ).toBeNull();
   });
 

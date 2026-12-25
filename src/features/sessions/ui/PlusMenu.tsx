@@ -8,7 +8,7 @@ const HOVER_MS = 120;
 
 /**
  * One line of the plus menu. What it does stands in its tooltip; a row that
- * cannot be used says why below its name.
+ * cannot be used says why, in a word or two at its end or below its name.
  */
 export function PlusRow({
   icon,
@@ -54,7 +54,7 @@ export function PlusRow({
           <span className="truncate">{label}</span>
           {badge}
         </span>
-        {disabled ? <span className="block text-[11px] leading-4 text-content/45">{hint}</span> : null}
+        {disabled && !end ? <span className="block text-[11px] leading-4 text-content/45">{hint}</span> : null}
       </span>
       {end ? <span className="shrink-0 text-[11px] leading-4 text-content/45">{end}</span> : null}
       {checked ? <Check className="size-3.5 shrink-0 text-accent" /> : null}

@@ -6,7 +6,10 @@ import { PlusRow } from "../../sessions/ui/PlusMenu";
 export function AddFolderMenuItem({
   onOpen,
   onPicked,
+  missing,
 }: {
+  /** Why it cannot be used with this agent. */
+  missing?: string;
   /** The picker is about to open; close the menu. */
   onOpen: () => void;
   /** Folders chosen, empty when the picker was cancelled. */
@@ -16,7 +19,9 @@ export function AddFolderMenuItem({
     <PlusRow
       icon={<FolderPlus />}
       label="Add folder"
-      hint="Give the agent another folder to work in"
+      hint={missing ?? "Give the agent another folder to work in"}
+      disabled={!!missing}
+      end={missing && "Not available"}
       onClick={() => {
         onOpen();
         void pickFolders("Add folders", { action: "Add" }).then(onPicked, () => onPicked([]));

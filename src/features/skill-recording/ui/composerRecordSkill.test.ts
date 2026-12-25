@@ -179,18 +179,21 @@ describe("Record a skill in the composer plus menu", () => {
   );
 
   it.each(["cursor", "opencode", "pi", "grok"] as const)(
-    "is not offered on %s",
+    "is offered on %s",
     async (harness) => {
       await renderComposer({ harness });
-      expect(await recordEntry()).toBeUndefined();
+      expect((await recordEntry())?.disabled).toBe(false);
     },
   );
 
-  it("is not offered before a turn finishes, remotely, or when the pane says no", async () => {
-    await renderComposer({ transcript: [] });
-    expect(await recordEntry()).toBeUndefined();
-    await renderComposer({ transcript: [FINISHED[0]], busy: true });
-    expect(await recordEntry()).toBeUndefined();
+  it("waits for a first reply, and is not offered remotely or when the pane says no", async () => {
+    for (const options of [{ transcript: [] }, { transcript: [FINISHED[0]], busy: true }]) {
+      await renderComposer(options);
+      const entry = await recordEntry();
+      expect(entry?.disabled).toBe(true);
+      expect(entry?.textContent).toBe("Record a skillAfter a reply");
+      await act(async () => root.render(null));
+    }
     await renderComposer({ remoteSession: true });
     expect(await recordEntry()).toBeUndefined();
     await renderComposer({ skillRecording: false });

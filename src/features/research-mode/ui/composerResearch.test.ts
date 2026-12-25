@@ -10,7 +10,7 @@ vi.mock("@tauri-apps/api/core", async (importOriginal) => {
   return {
     ...original,
     invoke: (command: string, args?: unknown) =>
-      command === "mcp_discover" || command === "claude_mcp_list"
+      command === "mcp_discover" || command === "claude_mcp_list" || command === "pi_connectors"
         ? mcpInvoke(command, args)
         : original.invoke(command, args),
   };
@@ -31,6 +31,7 @@ vi.mock("../../settings/model/sounds", async (importOriginal) => ({
   playCue: () => false,
 }));
 
+import { registerBuiltinHarnesses } from "../../../integrations/harness/core/register";
 import { Composer } from "../../sessions/ui/Composer";
 import type {
   ComposerTurnOptions,
@@ -311,13 +312,30 @@ describe("Research in the composer plus menu", () => {
   });
 
   it.each(["cursor", "opencode", "grok", "fx"] as const)(
-    "is not offered for %s",
+    "is there for %s, which cannot use it",
     async (harness) => {
       await renderComposer({ harness });
       await openPlus();
-      expect(researchEntry()).toBeUndefined();
+      expect(researchEntry()?.disabled).toBe(true);
+      expect(researchEntry()?.textContent).toMatch(/^ResearchNot available$/);
     },
   );
+
+  it("is ready for Pi when Pi has a search connection of its own", async () => {
+    registerBuiltinHarnesses();
+    let servers = [{ name: "exa", enabled: true, url: "https://mcp.exa.ai" }];
+    mcpInvoke.mockImplementation(async (command: string) => command === "pi_connectors" ? servers : { servers: [] });
+    await renderComposer({ harness: "pi" });
+    await openPlus();
+    await act(async () => {});
+    expect(document.querySelector("[data-research-menu]")?.getAttribute("data-research-menu")).toBe("ready");
+    servers = [];
+    await act(async () => root.render(null));
+    await renderComposer({ harness: "pi" });
+    await openPlus();
+    await act(async () => {});
+    expect(document.querySelector("[data-research-menu]")?.getAttribute("data-research-menu")).toBe("no-search");
+  });
 
   it("is not offered for a host session", async () => {
     await renderComposer({ remoteSession: true });

@@ -193,7 +193,14 @@ const CAPABILITIES: Record<HarnessId, HarnessCapabilities> = {
     rewind: "lastTurn",
     compact: true,
     textPrompt: true,
-    skillSwitches: false,
+    // Its own session files (docs, session-format.md).
+    listSessions: "files",
+    // Pi has no such settings for one conversation. The extension every chat
+    // starts with (`ask-first.ts`) keeps them.
+    extraDirs: true,
+    connectorSwitches: true,
+    skillSwitches: true,
+    research: true,
   },
   omp: {
     ...BASELINE,

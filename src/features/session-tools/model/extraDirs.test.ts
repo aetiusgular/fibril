@@ -105,10 +105,11 @@ describe("sanitizeExtraDirs", () => {
 });
 
 describe("harnessExtraDirs", () => {
-  it("passes folders to Claude Code and Codex only", () => {
+  it("passes folders to Claude Code, Codex and Pi only", () => {
     expect(harnessExtraDirs("claude", ["/a"], "/repo")).toEqual(["/a"]);
     expect(harnessExtraDirs("codex", ["/a"], "/repo")).toEqual(["/a"]);
-    for (const harness of ["cursor", "opencode", "grok", "pi"] as const)
+    expect(harnessExtraDirs("pi", ["/a"], "/repo")).toEqual(["/a"]);
+    for (const harness of ["cursor", "opencode", "grok"] as const)
       expect(harnessExtraDirs(harness, ["/a"], "/repo")).toBeUndefined();
   });
 

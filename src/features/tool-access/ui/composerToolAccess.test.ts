@@ -129,10 +129,12 @@ describe("Tool access in the composer plus menu", () => {
   );
 
   it.each(["cursor", "grok", "omp"] as const)(
-    "is not offered for %s",
+    "opens for %s too, and says how things are",
     async (harness) => {
       await renderComposer({ harness, onToolAccessChange: vi.fn() });
-      expect(await plusMenuEntry()).toBeUndefined();
+      const entry = await plusMenuEntry();
+      await act(async () => entry!.click());
+      expect(document.querySelector('[role="dialog"][aria-label="Tool access"]')?.textContent).toContain("does not say which tool");
     },
   );
 

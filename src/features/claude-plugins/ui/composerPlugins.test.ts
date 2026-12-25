@@ -130,13 +130,15 @@ function rows(surface: HTMLElement) {
 }
 
 describe("Plugins in the composer plus menu", () => {
-  it("is offered for Claude Code chats only", async () => {
+  it("switches them for Claude Code, and opens for the others too", async () => {
     fakeClaudePlugin(runClaudePlugin);
     await renderComposer({ onDisabledPluginsChange: vi.fn() });
     expect((await plusMenuEntry())?.title).toBe("Turn Claude Code plugins off for this chat");
-    for (const harness of ["codex", "cursor", "opencode", "pi"] as const) {
+    for (const harness of ["codex", "cursor", "opencode"] as const) {
       await renderComposer({ harness, onDisabledPluginsChange: vi.fn() });
-      expect(await plusMenuEntry()).toBeUndefined();
+      const entry = await plusMenuEntry();
+      await act(async () => entry!.click());
+      expect(document.querySelector('[role="dialog"][aria-label="Plugins"]')?.textContent).toContain("Plugins belong to Claude Code");
     }
   });
 

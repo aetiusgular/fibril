@@ -172,11 +172,11 @@ describe("Skills in the composer plus menu", () => {
     },
   );
 
-  it.each(["pi", "omp"] as const)(
-    "is not offered for %s, which runs its own commands",
+  it.each(["devin", "omp"] as const)(
+    "opens for %s too, and says how things are",
     async (harness) => {
       await renderComposer({ harness, onDisabledSkillsChange: vi.fn() });
-      expect(await plusMenuEntry()).toBeUndefined();
+      expect((await openSkills()).textContent).toContain("runs its own skills");
     },
   );
 
@@ -426,10 +426,10 @@ describe("the / list of a chat with a skill switched off", () => {
   });
 
   it("ignores the list on a harness that has no switches", async () => {
-    // A chat moved to Pi keeps its list, but there is no control there to
+    // A chat moved to omp keeps its list, but there is no control there to
     // change it, so it must not hide anything either.
     await renderComposer({
-      harness: "pi",
+      harness: "omp",
       initialDraft: "/",
       disabledSkills: ["deploy"],
       onDisabledSkillsChange: vi.fn(),

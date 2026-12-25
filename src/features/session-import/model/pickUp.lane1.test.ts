@@ -12,8 +12,8 @@ import {
 const ALL = Object.keys(HARNESS_LABEL) as HarnessId[];
 
 describe("harnessOffersPickUp", () => {
-  it("is offered for Claude Code and Codex only, from the capability table", () => {
-    expect(ALL.filter(harnessOffersPickUp).sort()).toEqual(["claude", "codex"]);
+  it("is offered for Claude Code, Codex and Pi only, from the capability table", () => {
+    expect(ALL.filter(harnessOffersPickUp).sort()).toEqual(["claude", "codex", "pi"]);
   });
 
   it("copies turns only where the harness can replay them", () => {

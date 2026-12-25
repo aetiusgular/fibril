@@ -61,6 +61,8 @@ import {
   toolExecutionUpdateFromEvent,
   toolKindFromName,
   handsOn,
+  piChatKey,
+  type PiChatSettings,
   throughAdapter,
   toolTitle,
   tryParseJsonRecord,
@@ -106,11 +108,12 @@ type Live = {
   fastModeEnabled?: boolean;
   fastModeRequested?: boolean;
   planning: boolean;
-  /** The connections this process started with; a change restarts it. */
+  /** The connections, switches and folders this process started with; a change restarts it. */
   mcpKey: string;
   runtimeMode: RuntimeMode;
   toolAccess?: HarnessToolAccess;
   ownChrome?: boolean;
+  extraDirs?: string[];
   onEvent: (event: HarnessEvent) => void;
   approvals: Map<number, PendingApproval>;
   questions: Map<
@@ -473,6 +476,16 @@ export function bindSession(
   stateFor(flavor).resumeByThread.set(threadId, { sessionId, cwd });
 }
 
+const chatSettings = (input: HarnessSessionInput): PiChatSettings => ({
+  connectors: input.disabledMcpServers,
+  skills: input.disabledSkills,
+  folders: input.extraDirs,
+});
+
+/** What Pi reads only when it starts. */
+const startKey = (flavor: PiFlavor, input: HarnessSessionInput): string =>
+  flavor.id === "pi" ? acpMcpKey(input.gatewayConnectors) + piChatKey(chatSettings(input)) : acpMcpKey(undefined);
+
 async function ensureLive(
   flavor: PiFlavor,
   input: HarnessSessionInput,
@@ -480,12 +493,11 @@ async function ensureLive(
   const { liveByThread, resumeByThread } = stateFor(flavor);
   const existing = liveByThread.get(input.sessionId);
   const wantPlanning = input.intent === "plan";
-  const connections = flavor.id === "pi" ? input.gatewayConnectors : undefined;
   if (
     existing &&
     existing.cwd === input.cwd &&
     existing.planning === wantPlanning &&
-    existing.mcpKey === acpMcpKey(connections)
+    existing.mcpKey === startKey(flavor, input)
   ) {
     existing.onEvent = input.onEvent;
     existing.runtimeMode = input.runtimeMode;
@@ -561,10 +573,11 @@ async function startLive(
     fastModeEnabled: undefined,
     fastModeRequested: undefined,
     planning: input.intent === "plan",
-    mcpKey: acpMcpKey(connections),
+    mcpKey: startKey(flavor, input),
     runtimeMode: input.runtimeMode,
     toolAccess: input.toolAccess,
     ownChrome: input.ownChrome,
+    extraDirs: input.extraDirs,
     onEvent: input.onEvent,
     approvals: new Map(),
     questions: new Map(),
@@ -634,6 +647,7 @@ async function startLive(
       plan: input.intent === "plan",
       askFirst,
       connections,
+      chat: flavor.id === "pi" ? chatSettings(input) : undefined,
       instructions: flavor.id === "pi" ? input.preambleFile : undefined,
     }),
     input.cwd,

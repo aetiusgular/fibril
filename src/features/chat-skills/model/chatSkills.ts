@@ -85,21 +85,21 @@ export function turnDisabledSkills(session: {
 
 /**
  * The names to hand a harness so the model cannot invoke the skills itself.
- * Only Claude Code takes them, as `Skill(name)` deny rules. The other
- * harnesses have no such rule that Fibril knows of, so there the switch
+ * Claude Code takes them as `Skill(name)` deny rules, and Pi leaves them out
+ * of what it tells the model. The other harnesses have no such rule that Fibril knows of, so there the switch
  * covers the `/` list and prompt expansion only.
  */
 export function harnessDisabledSkills(
   harness: HarnessId,
   disabled: readonly string[] | undefined,
 ): string[] | undefined {
-  if (harness !== "claude") return undefined;
+  if (harness !== "claude" && harness !== "pi") return undefined;
   const names = chatDisabledSkills(harness, disabled);
   return names.length > 0 ? [...names].sort() : undefined;
 }
 
 /** A catalog entry, as far as the switches need to know it. */
-type CatalogSkill = { kind: string; name: string; description: string };
+type CatalogSkill = { kind: string; name: string; description: string; source?: string };
 
 export type ChatSkillRow = {
   name: string;
@@ -124,8 +124,8 @@ export function chatSkillRows(
   const seen = new Set<string>();
   const rows: ChatSkillRow[] = [];
   for (const skill of catalog) {
-    // A harness's own commands are not skills Fibril expands.
-    if (skill.kind === "native" || seen.has(skill.name)) continue;
+    // A harness's own commands are not skills Fibril expands. Pi's list holds nothing but skills.
+    if ((skill.kind === "native" && skill.source !== "pi") || seen.has(skill.name)) continue;
     seen.add(skill.name);
     rows.push({
       name: skill.name,
@@ -154,5 +154,7 @@ export function chatSkillRows(
 export function chatSkillsCaveat(harness: HarnessId): string {
   return harness === "claude"
     ? "Off also stops Claude Code from using the skill on its own."
+    : harness === "pi"
+      ? "Off for this chat only: Pi does not hear of the skill."
     : `Off covers this chat's / menu. ${HARNESS_TITLE[harness]} may still load the skill on its own.`;
 }

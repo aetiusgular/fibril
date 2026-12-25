@@ -121,7 +121,6 @@ import {
   turnRewindFor,
 } from "../../rewind/model/turnRewind";
 import {
-  harnessOffersPickUp,
   type PickUpTarget,
 } from "../../session-import/model/pickUp";
 import type { HarnessSessionRow } from "../../session-import/model/types";
@@ -765,8 +764,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
       !remote &&
       !session.ephemeral &&
       !session.worktreeRemoved &&
-      !session.inboxAsk &&
-      harnessOffersPickUp(session.harness)
+      !session.inboxAsk
         ? {
             harness: session.harness,
             cwd: workCwd,

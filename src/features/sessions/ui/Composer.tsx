@@ -170,7 +170,6 @@ import {
 import { SkillsMenuItem } from "../../chat-skills/ui/SkillsMenuItem";
 import { SkillsPopover } from "../../chat-skills/ui/SkillsPopover";
 import {
-  isRecordSkillHarness,
   recordSkillMenu,
 } from "../../skill-recording/model/skillRecording";
 import { RecordSkillDialog } from "../../skill-recording/ui/RecordSkillDialog";
@@ -217,6 +216,8 @@ import {
 import { resolveTabGroupLogo } from "../../workspace/model/tabGroups";
 import { useComposerSkills } from "./useComposerSkills";
 import { Popover, type PopoverDismissReason } from "../../../shared/ui/Popover";
+import { PiPackagesPopover } from "./PiPackagesPopover";
+import { PlusNotice } from "./PlusNotice";
 import { PlusFlyout, PlusGroup, PlusRow, PlusSeparator } from "./PlusMenu";
 import { UsageLimitNotice } from "./UsageLimitNotice";
 import { UsageLimitAccountPicker } from "./UsageLimitAccountPicker";
@@ -275,10 +276,9 @@ import {
 import type { LastTurnRecall } from "../model/editLastTurn";
 import { useComposerAutocorrect } from "../../settings/model/displayPrefs";
 import { OwnChromeMenuItem } from "../../own-chrome/ui/OwnChromeMenuItem";
-import { canUseOwnChrome } from "../../own-chrome/model/ownChrome";
 import { PickUpMenuItem } from "../../session-import/ui/PickUpMenuItem";
 import { PickUpSessionPopover } from "../../session-import/ui/PickUpSessionPopover";
-import type { PickUpTarget } from "../../session-import/model/pickUp";
+import { harnessOffersPickUp, type PickUpTarget } from "../../session-import/model/pickUp";
 import { SuggestedPromptChips } from "../../suggested-prompts/ui/SuggestedPromptChips";
 import type { SuggestedPrompt } from "../../suggested-prompts/model/suggestions";
 import { helperRouteForSession } from "../../../integrations/harness/core/helperPrompt";
@@ -848,12 +848,13 @@ export function Composer({
   const attachmentsSupported =
     (!remote || !!remoteFeatures?.attachments) &&
     harnessSupportsAttachments(harness);
-  const extraDirsSupported =
-    !remote && !!onExtraDirsChange && harnessSupportsExtraDirs(harness);
+  // What the chat offers, whatever its agent: the menu has the same rows for
+  // all of them. "Supported" is what this agent can do with it.
+  const extraDirsOffered = !remote && !!onExtraDirsChange;
+  const extraDirsSupported = extraDirsOffered && harnessSupportsExtraDirs(harness);
+  const connectorsOffered = !remote && !!onDisabledMcpServersChange;
   const connectorsSupported =
-    !remote &&
-    !!onDisabledMcpServersChange &&
-    harnessSupportsConnectorSwitches(harness);
+    connectorsOffered && harnessSupportsConnectorSwitches(harness);
   const connectorsAtTurnStart = useTurnStartSnapshot(disabledMcpServers, busy);
   // Gateway connectors a local model starts with switched off (Mac 1.3).
   const installedConnectors = useInstalledConnectors();
@@ -874,10 +875,9 @@ export function Composer({
   const toolAccessSupported =
     !!onToolAccessChange && harnessSupportsToolAccess(harness);
   const allowed = toolAccessSupported ? allowedTools(harness, toolAccess) : [];
+  const skillSwitchesOffered = !remote && !!onDisabledSkillsChange;
   const skillSwitchesSupported =
-    !remote &&
-    !!onDisabledSkillsChange &&
-    harnessSupportsSkillSwitches(harness);
+    skillSwitchesOffered && harnessSupportsSkillSwitches(harness);
   const skillsAtTurnStart = useTurnStartSnapshot(skillsOff, busy);
   const recordSkill = recordSkillMenu({
     available: skillRecording,
@@ -887,10 +887,9 @@ export function Composer({
     busy,
   });
   const armSkillRefresh = useSkillRecordingRefresh(busy);
+  const pluginSwitchesOffered = !remote && !!onDisabledPluginsChange;
   const pluginSwitchesSupported =
-    !remote &&
-    !!onDisabledPluginsChange &&
-    harnessSupportsPluginSwitches(harness);
+    pluginSwitchesOffered && harnessSupportsPluginSwitches(harness);
   const pluginsOff = useMemo(
     () => chatDisabledPlugins(harness, disabledPlugins),
     [harness, disabledPlugins],
@@ -2284,14 +2283,25 @@ export function Composer({
       }
     />
   ) : null;
+  const agentName = HARNESS_TITLE[harness];
   /** What a row of the plus menu opens, beside the row or above the plus button. */
   const plusSurface = (
     leaf: PlusLeaf,
     anchor: { current: HTMLDivElement | null },
     close: (reason: PopoverDismissReason | "picked") => void,
   ): ReactNode => {
+    const notice = (title: string, text: string, manage?: string, event?: string) => (
+      <PlusNotice
+        anchor={anchor}
+        title={title}
+        text={text}
+        manage={manage}
+        onManage={event ? () => { close("picked"); window.dispatchEvent(new Event(event)); } : undefined}
+        onDismiss={close}
+      />
+    );
     if (leaf === "connectors")
-      return connectorsSupported ? (
+      return !connectorsOffered ? null : connectorsSupported ? (
         <ConnectorsPopover
           anchor={anchor}
           harness={harness}
@@ -2321,9 +2331,9 @@ export function Composer({
           }}
           onDismiss={close}
         />
-      ) : null;
+      ) : notice("Connectors", `${agentName} loads the connectors from its own settings, in every chat. Fibril cannot switch one off for this chat.`, "Manage connectors", "fibril:open-mcp-settings");
     if (leaf === "tool-access")
-      return toolAccessSupported ? (
+      return !onToolAccessChange ? null : toolAccessSupported ? (
         <ToolAccessPopover
           anchor={anchor}
           harness={harness}
@@ -2332,9 +2342,9 @@ export function Composer({
           onChange={(next) => onToolAccessChange?.(next)}
           onDismiss={close}
         />
-      ) : null;
+      ) : notice("Tool access", `${agentName} does not say which tool it asks about, so a rule for one tool cannot be kept.`);
     if (leaf === "skills")
-      return skillSwitchesSupported ? (
+      return !skillSwitchesOffered ? null : skillSwitchesSupported ? (
         <SkillsPopover
           anchor={anchor}
           harness={harness}
@@ -2348,9 +2358,11 @@ export function Composer({
           }}
           onDismiss={close}
         />
-      ) : null;
+      ) : notice("Skills", `${agentName} runs its own skills. Type / to see them. Fibril cannot switch one off for this chat.`, "Manage skills", OPEN_SKILLS_SETTINGS_EVENT);
+    if (leaf === "plugins" && harness === "pi")
+      return <PiPackagesPopover anchor={anchor} cwd={executionCwd} onDismiss={close} />;
     if (leaf === "plugins")
-      return pluginSwitchesSupported ? (
+      return !pluginSwitchesOffered ? null : pluginSwitchesSupported ? (
         <PluginsPopover
           anchor={anchor}
           cwd={executionCwd}
@@ -2370,14 +2382,14 @@ export function Composer({
           }}
           onDismiss={close}
         />
-      ) : null;
-    return pickUp && !remote ? (
+      ) : notice("Plugins", `Plugins belong to Claude Code. ${agentName} has none that Fibril can switch.`);
+    return !pickUp || remote ? null : harnessOffersPickUp(harness) ? (
       <PickUpSessionPopover
         anchor={anchor}
         target={pickUp}
         onDismiss={close}
       />
-    ) : null;
+    ) : notice("Pick up a session", `${agentName} does not let Fibril list its sessions.`);
   };
   const closePlus = () => setPlusOpen(false);
   /** A row that opens something beside itself. Any other group closes, also when the row stands in the menu itself. */
@@ -2831,8 +2843,9 @@ export function Composer({
                       attachFromPicker();
                     }}
                   />
-                  {extraDirsSupported ? (
+                  {extraDirsOffered ? (
                     <AddFolderMenuItem
+                      missing={extraDirsSupported ? undefined : `${agentName} takes no extra folders from Fibril`}
                       onOpen={() => closePlus()}
                       onPicked={(picked) => {
                         const current = extraDirs ?? [];
@@ -2860,11 +2873,11 @@ export function Composer({
                         <PickUpMenuItem harness={pickUp.harness} onOpen={open} />
                       ))
                     : null}
-                  {connectorsSupported ||
-                  toolAccessSupported ||
-                  skillSwitchesSupported ||
-                  pluginSwitchesSupported ||
-                  (sessionId && !remote && canUseOwnChrome(harness)) ? (
+                  {connectorsOffered ||
+                  onToolAccessChange ||
+                  skillSwitchesOffered ||
+                  pluginSwitchesOffered ||
+                  (sessionId && !remote) ? (
                     <PlusSeparator />
                   ) : null}
                   <PlusGroup
@@ -2874,22 +2887,22 @@ export function Composer({
                     hint="Connectors, skills, plugins and what each may do in this chat"
                   >
                     {[
-                      connectorsSupported
+                      connectorsOffered
                         ? plusFlyout("connectors", "tools", (open) => (
                             <ConnectorsMenuItem offCount={connectorsOffCount} onOpen={open} />
                           ))
                         : null,
-                      skillSwitchesSupported
+                      skillSwitchesOffered
                         ? plusFlyout("skills", "tools", (open) => (
                             <SkillsMenuItem offCount={skillsOff.length} onOpen={open} />
                           ))
                         : null,
-                      pluginSwitchesSupported
+                      pluginSwitchesOffered
                         ? plusFlyout("plugins", "tools", (open) => (
                             <PluginsMenuItem offCount={pluginsOff.length} onOpen={open} />
                           ))
                         : null,
-                      toolAccessSupported
+                      onToolAccessChange
                         ? plusFlyout("tool-access", "tools", (open) => (
                             <ToolAccessMenuItem
                               ruleCount={toolRuleCount(harnessToolAccess(harness, toolAccess))}
@@ -2907,7 +2920,7 @@ export function Composer({
                     width={280}
                   >
                     {[
-                      sessionId && !remote && canUseOwnChrome(harness) ? (
+                      sessionId && !remote ? (
                         <OwnChromeMenuItem key="chrome" chatId={sessionId} harness={harness} />
                       ) : null,
                       connectorsSupported && browserServers.length > 0 ? (
@@ -2939,6 +2952,16 @@ export function Composer({
                       closePlus();
                       ref.current?.focus();
                       }}
+                    />
+                  ) : null}
+                  {research.state === "hidden" && !remote ? (
+                    <PlusRow
+                      icon={<Globe className="text-teal-300/80" />}
+                      label="Research"
+                      hint={`Research mode does not work with ${agentName}`}
+                      disabled
+                      end="Not available"
+                      onClick={() => {}}
                     />
                   ) : null}
                   {research.state !== "hidden" ? (
@@ -3050,8 +3073,7 @@ export function Composer({
                 : null}
               {chatList === "record-skill" &&
               recordSkill.visible &&
-              !recordSkill.disabled &&
-              isRecordSkillHarness(harness) ? (
+              !recordSkill.disabled ? (
                 <RecordSkillDialog
                   anchor={plusRef}
                   harness={harness}

@@ -139,6 +139,19 @@ export function parsePiVersion(output: string): string | null {
   return match?.[0] ?? null;
 }
 
+/** Connections and skills switched off for a chat, and the folders added to it. */
+export type PiChatSettings = { connectors?: readonly string[]; skills?: readonly string[]; folders?: readonly string[] };
+
+/** As the extension takes them, or "" when the chat is like any other. A change starts Pi anew. */
+export function piChatKey({ connectors, skills, folders }: PiChatSettings): string {
+  const settings = {
+    ...(connectors?.length ? { connectors: [...connectors].sort() } : {}),
+    ...(skills?.length ? { skills: [...skills].sort() } : {}),
+    ...(folders?.length ? { folders } : {}),
+  };
+  return Object.keys(settings).length ? JSON.stringify(settings) : "";
+}
+
 /**
  * Spawn args for a live session. Intentionally omits `--no-extensions` so the
  * user's global Pi packages (todos, subagents, custom tools) still load.
@@ -160,6 +173,8 @@ export function buildPiSpawnArgs(
     askFirst?: string;
     /** A file added to the system prompt. Given on every start, since Pi builds that prompt anew. */
     instructions?: string;
+    /** What this chat leaves out or adds. The same extension keeps to it. */
+    chat?: PiChatSettings;
     /** Connections set up in the app. The same extension registers them. */
     connections?: readonly HarnessLaunchMcpServer[];
   },
@@ -176,6 +191,7 @@ export function buildPiSpawnArgs(
   if (input.instructions) args.push("--append-system-prompt", input.instructions);
   const connections = acpMcpServers(input.connections).map(({ name, command, args }) => ({ name, command, args }));
   if (input.askFirst && connections.length) args.push("--fibril-mcp", JSON.stringify(connections));
+  if (input.askFirst && input.chat && piChatKey(input.chat)) args.push("--fibril-chat", piChatKey(input.chat));
   if (input.resume?.trim()) {
     args.push(flavor.resumeFlag, input.resume.trim());
   }

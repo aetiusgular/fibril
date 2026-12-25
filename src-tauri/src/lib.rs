@@ -54,6 +54,7 @@ mod notes;
 mod notifications;
 pub mod page_mcp;
 mod pasteboard;
+mod pi_files;
 mod pi_gate;
 mod pi_usage;
 mod preview;
@@ -806,6 +807,10 @@ pub fn run() {
             checkpoint::session_checkpoint_restore_preview,
             checkpoint::session_checkpoint_restore_turn,
             claude_sessions::claude_sessions_list,
+            pi_files::pi_connectors,
+            pi_files::pi_packages,
+            pi_files::pi_sessions_list,
+            pi_files::pi_session_turns,
             claude_sessions::claude_session_last_entry,
             project_context::project_context_read,
             project_context::project_context_save,

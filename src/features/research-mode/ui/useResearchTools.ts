@@ -4,6 +4,7 @@ import {
   harnessTakesGatewayConnectors,
 } from "../../gateway-connectors/model/sessionGateway";
 import { useInstalledConnectors } from "../../gateway-connectors/model/installed";
+import { listHarnessMcpServers } from "../../../integrations/harness/core/registry";
 import { useReportedMcpServers } from "../../session-tools/model/reportedMcpServers";
 import type { HarnessId, ToolAccess } from "../../sessions/model/session";
 import {
@@ -74,6 +75,18 @@ export function useResearchTools(input: {
     void loadMcpSettings(cwd, false, { claudeHealth: false });
   }, [cwd, harness, load, on]);
 
+  // Discovery does not know Pi's files, so Pi's adapter is asked.
+  const [ofPi, setOfPi] = useState<readonly { name: string; provider: string; enabled?: boolean }[]>([]);
+  useEffect(() => {
+    if (!on || !load || harness !== "pi" || !cwd) return;
+    let live = true;
+    listHarnessMcpServers("pi", { cwd }).then(
+      (servers) => live && setOfPi(servers.map(({ name, enabled }) => ({ name, enabled, provider: "pi" }))),
+      () => undefined,
+    );
+    return () => { live = false; };
+  }, [cwd, harness, load, on]);
+
   return useMemo(() => {
     if (!on) return [];
     const gatewayNames = harnessTakesGatewayConnectors(harness)
@@ -94,7 +107,7 @@ export function useResearchTools(input: {
         gatewayNames.has(connector.sessionName),
       ),
       reported,
-      configured,
+      configured: harness === "pi" ? ofPi : configured,
     });
   }, [
     configured,
@@ -102,6 +115,7 @@ export function useResearchTools(input: {
     disabledMcpServers,
     harness,
     installed,
+    ofPi,
     on,
     reported,
     sessionId,

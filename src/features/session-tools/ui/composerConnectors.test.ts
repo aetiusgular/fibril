@@ -234,10 +234,12 @@ describe("Connectors in the composer plus menu", () => {
   );
 
   it.each(["cursor", "opencode", "grok", "fx"] as const)(
-    "is not offered for %s",
+    "opens for %s too, and says how things are",
     async (harness) => {
       await renderComposer({ harness, onDisabledMcpServersChange: vi.fn() });
-      expect(await plusMenuEntry()).toBeUndefined();
+      const entry = await plusMenuEntry();
+      await act(async () => entry!.click());
+      expect(document.querySelector('[role="dialog"][aria-label="Connectors"]')?.textContent).toContain("from its own settings");
     },
   );
 

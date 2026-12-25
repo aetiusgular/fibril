@@ -99,10 +99,12 @@ describe("Add folder in the composer plus menu", () => {
   );
 
   it.each(["cursor", "opencode", "grok", "fx"] as const)(
-    "is not offered for %s",
+    "is there for %s, which cannot use it",
     async (harness) => {
       await renderComposer({ harness, onExtraDirsChange: vi.fn() });
-      expect(addFolderEntry(await openPlusMenu())).toBeUndefined();
+      const entry = addFolderEntry(await openPlusMenu());
+      expect(entry?.disabled).toBe(true);
+      expect(entry?.textContent).toMatch(/^Add folderNot available$/);
     },
   );
 

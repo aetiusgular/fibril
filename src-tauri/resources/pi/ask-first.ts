@@ -74,8 +74,19 @@ export default function (pi: ExtensionAPI) {
   // An extension can replace `read` with a tool of its own.
   const builtin = (name: string) => from(name) === "builtin";
   let told = "";
+  // Switched off or added for this chat alone, in the plus menu.
+  let chat: { connectors?: string[]; skills?: string[]; folders?: string[] } = {};
+  const offConnector = (toolName: string, input: unknown): string | undefined => {
+    const plain = (text: string) => text.replace(/[^A-Za-z0-9]+/g, "_");
+    const names = [toolName.startsWith("mcp__") ? toolName.slice(5) : ""];
+    if (toolName === "mcp") for (const value of Object.values((input ?? {}) as object)) if (typeof value === "string") names.push(value);
+    return chat.connectors?.find((off) => names.some((name) => `${plain(name)}_`.startsWith(`${plain(off)}_`)));
+  };
   pi.registerFlag("fibril-mcp", { description: "Connections set up in the app, as JSON", type: "string" });
+  pi.registerFlag("fibril-chat", { description: "Connections, skills and folders of this chat, as JSON", type: "string" });
   pi.on("session_start", (_event, ctx) => {
+    const settings = pi.getFlag("fibril-chat");
+    if (typeof settings === "string" && settings) chat = JSON.parse(settings) as typeof chat;
     const raw = pi.getFlag("fibril-mcp");
     if (typeof raw !== "string" || !raw) return;
     // The adapter has no use for the setting, and would say so in the chat.
@@ -100,10 +111,20 @@ export default function (pi: ExtensionAPI) {
     }
   });
   pi.on("before_agent_start", (event) => {
-    const options = event.systemPromptOptions as { sections?: Record<string, string> };
-    if (told) options.sections = { ...options.sections, fibril_tools: told };
+    const options = event.systemPromptOptions as { sections?: Record<string, string>; skills?: { name: string }[] };
+    if (chat.skills) options.skills = options.skills?.filter(({ name }) => !chat.skills?.includes(name));
+    const off = chat.connectors?.length ? `Switched off for this chat, so do not use them: ${chat.connectors.join(", ")}.` : "";
+    const added = chat.folders?.length ? `The person added these folders to this chat, besides the working directory:\n${chat.folders.map((dir) => `- ${dir}`).join("\n")}` : "";
+    if (told || off || added) options.sections = {
+      ...options.sections,
+      ...(told ? { fibril_tools: told } : {}),
+      ...(off ? { fibril_connections: off } : {}),
+      ...(added ? { fibril_folders: added } : {}),
+    };
   });
   pi.on("tool_call", async (event, ctx) => {
+    const off = offConnector(event.toolName, event.input);
+    if (off) return { block: true, reason: `The person switched ${off} off for this chat.` };
     if ((READS.has(event.toolName) || harmlessScript(event.toolName, event.input)) && builtin(event.toolName)) return undefined;
     const adapter = (event.toolName === "mcp" || forConnection(event.toolName)) && from(event.toolName) === ADAPTER;
     if (adapter && onlyLooks(event.input)) return undefined;

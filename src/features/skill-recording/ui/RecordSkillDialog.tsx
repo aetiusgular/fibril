@@ -11,7 +11,7 @@ import { recordSkillPrompt } from "../model/recordSkillPrompt";
 import { buildSessionOutline } from "../model/sessionOutline";
 import {
   cleanDescription,
-  RECORD_SKILL_FOLDERS,
+  recordSkillPath,
   recordSkillFile,
   recordSkillFolder,
   skillNameError,
@@ -152,7 +152,7 @@ export function RecordSkillDialog({
   };
 
   const showNameError = !!nameError && (attempted || trimmed.length > 0);
-  const relative = RECORD_SKILL_FOLDERS[harness];
+  const relative = recordSkillPath(harness);
 
   return (
     <Popover
@@ -218,14 +218,14 @@ export function RecordSkillDialog({
         <div role="group" aria-label="Save for" className="mb-2 flex gap-1">
           <ScopeButton
             label="Just me"
-            hint={`~/${relative.user}`}
+            hint={`~/${relative}`}
             selected={scope === "user"}
             disabled={homeFailed}
             onClick={() => setScope("user")}
           />
           <ScopeButton
             label="This project"
-            hint={relative.project}
+            hint={relative}
             selected={scope === "project"}
             disabled={!projectFolder}
             onClick={() => setScope("project")}

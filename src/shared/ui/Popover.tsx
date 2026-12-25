@@ -284,14 +284,19 @@ function WebPopover({
     if (!el || !rect) return;
     const next = placePopover(
       rect,
-      { width: el.offsetWidth, height: el.offsetHeight },
+      {
+        width: el.offsetWidth,
+        // Beside a row it is cut at the window's edge, so what came in later
+        // counts too, and the surface moves up for it.
+        height: beside === null ? el.offsetHeight : Math.max(el.offsetHeight, (surface.current?.scrollHeight ?? 0) + (bare ? 0 : 2)),
+      },
       { width: window.innerWidth, height: window.innerHeight },
       { side, align, gap, padding, width, minHeight, maxHeight },
     );
     setPosition((prev) => (samePosition(prev, next) ? prev : next));
     // `key` stands in for the anchor, which is read through a ref.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, side, align, gap, padding, width, minHeight, maxHeight]);
+  }, [key, side, align, gap, padding, width, minHeight, maxHeight, beside, bare]);
 
   useLayoutEffect(() => {
     place();
@@ -300,6 +305,8 @@ function WebPopover({
     // above its trigger rather than drift over it.
     const observer = new ResizeObserver(place);
     if (frame.current) observer.observe(frame.current);
+    // The frame keeps its size once it is cut, the parts inside it do not.
+    if (beside !== null) for (const part of surface.current?.children ?? []) observer.observe(part);
     window.addEventListener("resize", place);
     window.addEventListener("scroll", place, true);
     return () => {
@@ -307,7 +314,7 @@ function WebPopover({
       window.removeEventListener("resize", place);
       window.removeEventListener("scroll", place, true);
     };
-  }, [place]);
+  }, [place, beside]);
 
   useEffect(() => {
     if (autoFocus) surface.current?.focus();

@@ -68,7 +68,7 @@ function looksAround(call: PiToolCall): boolean {
  */
 export async function answerToolCall(
   call: PiToolCall,
-  chat: { runtimeMode: RuntimeMode; toolAccess?: HarnessToolAccess; planning: boolean; cwd: string; ownChrome?: boolean },
+  chat: { runtimeMode: RuntimeMode; toolAccess?: HarnessToolAccess; planning: boolean; cwd: string; extraDirs?: string[]; ownChrome?: boolean },
 ): Promise<"allow" | "deny" | null> {
   const { runtimeMode, toolAccess } = chat;
   if (toolAccess?.never?.includes(call.tool)) return "deny";
@@ -83,7 +83,7 @@ export async function answerToolCall(
   if (!edits) return "allow";
   const path = stringField(call.input, "path");
   if (!path || ELSEWHERE.test(path)) return null;
-  return (await pathsInsideChatFolders([path], chatFolders(chat.cwd))) ? "allow" : null;
+  return (await pathsInsideChatFolders([path], chatFolders(chat.cwd, chat.extraDirs))) ? "allow" : null;
 }
 
 const LABEL: Record<string, string> = { bash: "Commands", edit: "File edits", write: "New files" };

@@ -242,10 +242,11 @@ describe("reportedConnectorRows", () => {
 });
 
 describe("harnessDisabledMcpServers", () => {
-  it("passes names to Claude Code and Codex only", () => {
+  it("passes names to Claude Code, Codex and Pi only", () => {
     expect(harnessDisabledMcpServers("claude", ["github"])).toEqual(["github"]);
     expect(harnessDisabledMcpServers("codex", ["github"])).toEqual(["github"]);
-    for (const harness of ["cursor", "opencode", "grok", "pi"] as const)
+    expect(harnessDisabledMcpServers("pi", ["github"])).toEqual(["github"]);
+    for (const harness of ["cursor", "opencode", "grok"] as const)
       expect(harnessDisabledMcpServers(harness, ["github"])).toBeUndefined();
   });
 

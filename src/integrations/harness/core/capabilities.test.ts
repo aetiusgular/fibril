@@ -33,11 +33,12 @@ const BEFORE: [
   (id: HarnessId) => boolean,
 ][] = [
   ["attachments", harnessSupportsAttachments, except(["fx"])],
-  ["extraDirs", harnessSupportsExtraDirs, only(["claude", "codex"])],
+  // Pi joined these four on 25 Dec 2026: its extension (ask-first.ts) keeps them.
+  ["extraDirs", harnessSupportsExtraDirs, only(["claude", "codex", "pi"])],
   [
     "connectorSwitches",
     harnessSupportsConnectorSwitches,
-    only(["claude", "codex"]),
+    only(["claude", "codex", "pi"]),
   ],
   // Pi joined when the app began asking before its tools run (ask-first.ts).
   ["toolAccess", harnessSupportsToolAccess, only(["claude", "codex", "opencode", "pi"])],
@@ -46,9 +47,9 @@ const BEFORE: [
   [
     "skillSwitches",
     harnessSupportsSkillSwitches,
-    except(["pi", "omp", "devin"]),
+    except(["omp", "devin"]),
   ],
-  ["research", harnessSupportsResearch, only(["claude", "codex"])],
+  ["research", harnessSupportsResearch, only(["claude", "codex", "pi"])],
   ["pluginSwitches", harnessSupportsPluginSwitches, only(["claude"])],
   [
     "editLastTurn",
@@ -108,7 +109,7 @@ describe("harness capability table", () => {
         caps.fork !== "none" ||
         caps.backgroundList ||
         caps.backgroundStop ||
-        caps.listSessions !== "none";
+        (caps.listSessions !== "none" && id !== "pi");
       expect(native, id).toBe(id === "claude" || id === "codex");
       // Pi registers them through its own MCP support, added agents through ACP.
       expect(caps.mcpInject, id).toBe(["claude", "codex", "pi", "acp"].includes(id));

@@ -1,7 +1,8 @@
 import { resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { answerToolCall, approvalTool, toolCallFromConfirm } from "./piAskFirst";
-import { connectionTool, throughAdapter, toolTitle } from "./piProtocol";
+import { PI_FLAVOR } from "./piFlavor";
+import { buildPiSpawnArgs, connectionTool, piChatKey, throughAdapter, toolTitle } from "./piProtocol";
 
 describe("a connection's tool", () => {
   it("is named the way a person says it, with what it is sent", () => {
@@ -92,6 +93,26 @@ describe("the extension Pi is started with", () => {
     expect(await call("mcp__exa__search", "f", { limit: 3 })).toEqual([false]);
   });
 
+  it("keeps to what the chat switched off and added", async () => {
+    const file: string = resolve("src-tauri/resources/pi/ask-first.ts");
+    const { default: extension } = (await import(/* @vite-ignore */ file)) as { default: (pi: unknown) => void };
+    const handlers = new Map<string, (event: unknown, ctx: unknown) => unknown>();
+    extension({
+      registerFlag: () => undefined, registerMcpServer: () => undefined,
+      getFlag: (name: string) => name === "fibril-chat" ? piChatKey({ connectors: ["claude-in-chrome", "exa"], skills: ["deploy"], folders: ["/work/docs"] }) : undefined,
+      getAllTools: () => [], on: (name: string, run: (event: unknown, ctx: unknown) => unknown) => handlers.set(name, run),
+    });
+    const ctx = { hasUI: true, ui: { confirm: async () => true } };
+    await handlers.get("session_start")!({}, ctx);
+    const options: { skills: { name: string }[]; sections?: Record<string, string> } = { skills: [{ name: "deploy" }, { name: "review" }] };
+    handlers.get("before_agent_start")!({ systemPromptOptions: options }, ctx);
+    expect(options.skills).toEqual([{ name: "review" }]);
+    expect(options.sections?.fibril_folders).toContain("/work/docs");
+    const blocked = async (toolName: string, input: object = {}) => !!((await handlers.get("tool_call")!({ toolName, toolCallId: "1", input }, ctx)) as { block?: boolean } | undefined)?.block;
+    for (const [tool, input] of [["mcp__exa", { tool: "exa_search" }], ["mcp__exa__search"], ["mcp__claude_in_chrome__navigate"], ["mcp", { server: "exa" }], ["mcp", { connect: "claude-in-chrome" }], ["mcp", { tool: "claude-in-chrome_navigate" }]] as [string, object?][]) expect(await blocked(tool, input), tool).toBe(true);
+    for (const [tool, input] of [["mcp__example__search"], ["mcp", { server: "example" }], ["mcp", { search: "news" }], ["bash", { command: "exa" }], ["exa"]] as [string, object?][]) expect(await blocked(tool, input), tool).toBe(false);
+  });
+
   it("hands computer use its address, and nobody else", async () => {
     process.env.FIBRIL_CU_ENDPOINT = "127.0.0.1:5";
     process.env.FIBRIL_CU_TOKEN = "secret";
@@ -151,6 +172,15 @@ describe("Pi with pi-mcp-adapter, where one tool called mcp reaches every connec
     expect(by("mcp__exa", { tool: "exa_web_search_exa", action: "install" }).name).toBe("mcp__exa");
     // A connection's step may have an input called tool.
     expect(by("mcp__clock__set", { tool: "alarm" })).toEqual({ name: "mcp__clock__set", input: { tool: "alarm" } });
+  });
+});
+
+describe("a chat's own settings", () => {
+  it("reach Pi with its extension, and not at all when there are none", () => {
+    const args = (chat: object, askFirst?: string) => buildPiSpawnArgs(PI_FLAVOR, { askFirst, chat }).join(" ");
+    expect(args({ connectors: ["b", "a"] }, "/a.ts")).toContain('--fibril-chat {"connectors":["a","b"]}');
+    expect(args({}, "/a.ts")).not.toContain("--fibril-chat");
+    expect(args({ skills: ["a"] })).not.toContain("--fibril-chat");
   });
 });
 

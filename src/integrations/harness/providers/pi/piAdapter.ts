@@ -14,11 +14,15 @@ import { refreshPiCatalog } from "./piCatalog";
 import { generatePiSessionTitle } from "./piTitle";
 import { runPiTextPrompt, stopPiTextPrompt, warmupPiText } from "./piText";
 import { registerHarness, type HarnessAdapter } from "../../core/registry";
+import { listPiConnectors, listPiSessions, readPiSessionTurns } from "./piFiles";
 import { discoverPiSkills } from "./piSkills";
 
 export const piAdapter: HarnessAdapter = {
   id: "pi",
   live: true,
+  listMcpServers: listPiConnectors,
+  listSessions: listPiSessions,
+  readSessionTurns: readPiSessionTurns,
   commands: { discover: ({ cwd }) => discoverPiSkills(cwd) },
   sendTurn: sendPiTurn,
   compactContext: compactPiContext,

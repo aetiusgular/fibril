@@ -190,7 +190,7 @@ function serverTools(
  */
 export function researchTools(input: ResearchToolsInput): ResearchTool[] {
   const { harness } = input;
-  if (harness !== "claude" && harness !== "codex") return [];
+  if (harness !== "claude" && harness !== "codex" && harness !== "pi") return [];
   const off = new Set(input.disabledMcpServers ?? []);
   const out: ResearchTool[] = [];
   const seen = new Set<string>();

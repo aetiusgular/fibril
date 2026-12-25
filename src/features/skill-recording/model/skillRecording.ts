@@ -4,7 +4,7 @@ import type { Block, HarnessId } from "../../sessions/model/session";
 import { isValidSkillName } from "../../skills/model/skills";
 
 /** The harnesses a recorded skill is written for. */
-export type RecordSkillHarness = "claude" | "codex";
+export type RecordSkillHarness = HarnessId;
 
 export type RecordSkillScope = "user" | "project";
 
@@ -19,22 +19,11 @@ export type RecordSkillScope = "user" | "project";
  * use. Saving in the harness's own folder lets the agent find the skill on
  * its own too, not only through Fibril's `/name` expansion.
  */
-export const RECORD_SKILL_FOLDERS: Record<
-  RecordSkillHarness,
-  Record<RecordSkillScope, string>
-> = {
-  claude: { user: ".claude/skills", project: ".claude/skills" },
-  codex: { user: ".agents/skills", project: ".agents/skills" },
-};
+export const recordSkillPath = (harness: HarnessId): string =>
+  harness === "claude" ? ".claude/skills" : ".agents/skills";
 
 /** A skill description is read from one frontmatter line. */
 export const MAX_SKILL_DESCRIPTION = 1024;
-
-export function isRecordSkillHarness(
-  harness: HarnessId,
-): harness is RecordSkillHarness {
-  return harness === "claude" || harness === "codex";
-}
 
 /** A user turn the person sent, as opposed to one the app wrote. */
 export function isPersonTurn(block: Block): boolean {
@@ -55,6 +44,8 @@ export function finishedTurnCount(
   return Math.max(0, busy ? turns - 1 : turns);
 }
 
+export const RECORD_AFTER_A_REPLY = "Once the agent has done something in this chat";
+
 export type RecordSkillMenu =
   { visible: false } | { visible: true; disabled: boolean; hint: string };
 
@@ -71,9 +62,8 @@ export function recordSkillMenu(input: {
   busy: boolean;
 }): RecordSkillMenu {
   if (!input.available || input.remote) return { visible: false };
-  if (!isRecordSkillHarness(input.harness)) return { visible: false };
   if (finishedTurnCount(input.blocks, input.busy) < 1) {
-    return { visible: false };
+    return { visible: true, disabled: true, hint: RECORD_AFTER_A_REPLY };
   }
   return input.busy
     ? { visible: true, disabled: true, hint: "Wait for this turn to finish" }
@@ -118,7 +108,7 @@ export function recordSkillFolder(input: {
   home: string | null;
   projectCwd: string;
 }): string | null {
-  const relative = RECORD_SKILL_FOLDERS[input.harness][input.scope];
+  const relative = recordSkillPath(input.harness);
   if (input.scope === "user") {
     return input.home ? joinPath(input.home, relative) : null;
   }

@@ -3,6 +3,7 @@ import { captureReaderAnchor, readerAnchorTop } from "./readerAnchor";
 import { createRoot } from "react-dom/client";
 import {
   newSession,
+  type HarnessId,
   type Block,
 } from "../../src/features/sessions/model/session";
 import { SessionStateStore } from "../../src/features/sessions/model/sessionStateStore";
@@ -148,6 +149,9 @@ const fixtureInvoke = async (
     command === "reminder_register_window"
   )
     return;
+  if (command === "pi_connectors") return [{ name: "claude-in-chrome", enabled: true, command: "claude" }, { name: "exa", enabled: true, url: "https://mcp.exa.ai" }, { name: "vercel", enabled: true, url: "https://mcp.vercel.com" }];
+  if (command === "pi_packages") return ["npm:pi-subagents", "npm:pi-plan", "npm:pi-mcp-adapter"];
+  if (command === "pi_sessions_list") return [{ id: "s-1", title: "Fix the flaky upload test", updatedAt: Date.now() - 7_200_000 }];
   if (command === "session_checkpoint_status") return { files: [] };
   if (command === "plugin:window|set_title") return;
   if (command === "set_window_background_blur") return;
@@ -265,7 +269,7 @@ const sessions = Array.from({ length: 6 }, (_, index) => {
     },
   ]).flat();
   return {
-    ...newSession(params.get("harness") === "codex" ? "codex" : "claude", projectRoot),
+    ...newSession((params.get("harness") ?? "claude") as HarnessId, projectRoot),
     id: `workspace-session-${index}`,
     title: `Session ${index + 1}`,
     blocks,
