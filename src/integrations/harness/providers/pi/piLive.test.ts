@@ -49,6 +49,9 @@ import { bindPiSession, compactPiContext, respondPiApproval, sendPiTurn, stopPiS
 import { piAdapter } from "./piAdapter";
 import type { HarnessEvent } from "../../core/types";
 import { toolExecutionEndFromEvent } from "./piProtocol";
+import { applyHarnessEvent } from "../../core/apply";
+import { newSession } from "../../../../features/sessions/model/session";
+import { toolCallLabel, toolCategory } from "../../../../features/sessions/model/transcriptActivity";
 
 describe("Pi live session", () => {
   beforeEach(() => {
@@ -135,6 +138,24 @@ describe("Pi live session", () => {
       expect(steps[0]).toMatchObject({ callId: "call_7", title: "Opened Calculator", kind: "computer-use" });
       expect(steps[steps.length - 1]).toMatchObject({ title: "Opened Calculator", kind: "computer-use", status: "completed" });
       await stopPiSession("pi-adapter");
+    });
+
+    it("says what a connection's step is, whatever its words", async () => {
+      const { events } = await start("pi-words", "supervised");
+      const send = mocks.frames[mocks.frames.length - 1]!;
+      let session = { ...newSession("pi", "/repo"), id: "pi-words" };
+      const steps: [string, string, object][] = [["shopify", "store_info", {}], ["context7", "resolve-library-id", { query: "React" }], ["hugging-face", "hub_repo_details", { path: "a/b" }], ["paper", "write_html", { html: "x" }]];
+      for (const [index, [server, tool, args]] of steps.entries()) {
+        const id = `call_w${index}`;
+        send({ type: "message_update", assistantMessageEvent: { type: "toolcall_start", id, toolName: "mcp", contentIndex: index } });
+        send({ type: "tool_execution_start", toolCallId: id, toolName: "mcp", args: { tool, server, args } });
+        send({ type: "tool_execution_end", toolCallId: id, toolName: "mcp", result: { content: [{ type: "text", text: "ok" }] } });
+      }
+      for (const event of events) session = applyHarnessEvent(session, event);
+      const blocks = session.blocks.filter((block) => block.tool);
+      expect(blocks.map((block) => toolCallLabel(block))).toEqual(["store info from Shopify", "resolve-library-id from Context7, query: React", "hub repo details from Hugging face, path: a/b", "write html from Paper, html: x"]);
+      expect(blocks.map((block) => toolCategory(block))).toEqual(["other", "other", "other", "other"]);
+      await stopPiSession("pi-words");
     });
 
     it("shows a step once when the adapter hands it on to the connection's own tool", async () => {

@@ -38,16 +38,17 @@ const onlyLooks = (input: unknown) => Object.entries((input ?? {}) as object).ev
 /** The adapter's tool for one connection, `mcp__exa`. Its steps are `mcp__exa__search`. */
 const forConnection = (name: string) => /^mcp__(?:(?!__).)+$/.test(name);
 /** `exa_search` for a call of `mcp__exa__search`, of `mcp__exa` with a tool, or of `mcp` with one. */
-function stepOf(name: string, input: unknown): { name: string; input: string } | null {
+function stepOf(name: string, input: unknown): { names: string[]; input: string } | null {
   const plain = (text: string) => text.replace(/[^A-Za-z0-9]+/g, "_");
-  if (name !== "mcp" && !forConnection(name)) return { name: plain(name.replace(/^mcp__/, "")), input: JSON.stringify(input ?? {}) };
+  if (name !== "mcp" && !forConnection(name)) return { names: [plain(name.replace(/^mcp__/, ""))], input: JSON.stringify(input ?? {}) };
   const { tool, args, server } = (input ?? {}) as { tool?: unknown; args?: unknown; server?: unknown };
   if (typeof tool !== "string") return null;
   const connection = name === "mcp" ? (typeof server === "string" ? plain(server) : "") : plain(name.slice(5));
   const step = plain(tool);
   try {
     return {
-      name: !connection || step.startsWith(`${connection}_`) ? step : `${connection}_${step}`,
+      // With or without the connection's name in front. A tool of AWS is called `aws___find` by AWS itself.
+      names: connection ? [...(step.startsWith(`${connection}_`) ? [step] : []), `${connection}_${step}`] : [step],
       input: JSON.stringify((typeof args === "string" ? JSON.parse(args) : args) ?? {}),
     };
   } catch {
@@ -57,7 +58,7 @@ function stepOf(name: string, input: unknown): { name: string; input: string } |
 
 export default function (pi: ExtensionAPI) {
   // The adapter hands a step on to the connection's own tool, a second call with the first as its parent.
-  const answered = new Map<string, { name: string; input: string }>();
+  const answered = new Map<string, { names: string[]; input: string }>();
   // Where computer use answers this chat. Taken out of the environment, so that the commands Pi runs do not get it.
   const screen: Record<string, string> = {};
   for (const key of ["FIBRIL_CU_ENDPOINT", "FIBRIL_CU_TOKEN"]) {
@@ -132,7 +133,7 @@ export default function (pi: ExtensionAPI) {
     const step = stepOf(event.toolName, event.input);
     const parent = (event as { parentToolCallId?: string }).parentToolCallId ?? "";
     const yes = answered.get(parent);
-    const again = !!yes && !!step && yes.name === step.name && yes.input === step.input;
+    const again = !!yes && !!step && yes.names.includes(step.names[0]) && yes.input === step.input;
     if (again) answered.delete(parent);
     const ok = await ctx.ui.confirm(
       "fibril:tool-call",

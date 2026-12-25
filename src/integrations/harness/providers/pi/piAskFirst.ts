@@ -86,5 +86,7 @@ export async function answerToolCall(
   return (await pathsInsideChatFolders([path], chatFolders(chat.cwd, chat.extraDirs))) ? "allow" : null;
 }
 
-const LABEL: Record<string, string> = { bash: "Commands", edit: "File edits", write: "New files" };
+// An agent Pi starts has no one to ask: pi-subagents lets its commands and edits through (its docs, watchdog.md).
+const AGENTS = "agents of its own, which run commands and change files without asking you";
+const LABEL: Record<string, string> = { bash: "Commands", edit: "File edits", write: "New files", subagent: AGENTS, subagent_launch: AGENTS };
 export const approvalTool = (call: PiToolCall): ApprovalTool => ({ key: call.tool, label: LABEL[call.tool] ?? connectionTool(call.tool) ?? call.tool });

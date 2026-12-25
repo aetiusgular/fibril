@@ -12,7 +12,7 @@ import {
 import type { AgentModel, ModelSetting } from "../../../../features/sessions/model/models";
 import { isTaskListToolName } from "../../../../features/sessions/model/taskList";
 import type { PiFlavor } from "./piFlavor";
-import { extractToolPreview, titleFromToolInput } from "../../core/preview";
+import { extractToolPreview, formatAgentType, titleFromToolInput } from "../../core/preview";
 import { upstreamProviderName } from "../../core/providerNames";
 import { streamTextDelta } from "../../core/streamText";
 
@@ -727,6 +727,8 @@ export function textFromContent(content: unknown): string {
 export function toolKindFromName(toolName: string): string {
   const screen = screenKind(toolName);
   if (screen) return screen;
+  // A connection's search is no search of the project, nor its writing an edit here.
+  if (connectionTool(toolName)) return "mcp";
   const normalized = toolName.toLowerCase();
   if (isTaskListToolName(toolName)) return "tasks";
   if (
@@ -804,15 +806,34 @@ export function connectionTool(name: string): string | null {
   return `${parts[2].replace(/_/g, " ")} from ${server[0].toUpperCase()}${server.slice(1)}`;
 }
 
+/** The agents a call of pi-subagents starts, wherever in its input they stand. */
+function startedAgents(value: unknown, found: string[] = [], depth = 0): string[] {
+  if (depth > 8 || found.length >= 8 || !value || typeof value !== "object") return found;
+  const record = Array.isArray(value) ? null : (value as Record<string, unknown>);
+  const agent = record && stringField(record, "agent");
+  const task = record && stringField(record, "task");
+  if (task) found.push(`${agent ? formatAgentType(agent) : "Subagent"}: ${task}`);
+  else for (const part of Object.values(value)) startedAgents(part, found, depth + 1);
+  return found;
+}
+
 export function toolTitle(
   name: string,
   input: Record<string, unknown>,
 ): string {
   const step = browserStep(name, input);
   if (step) return step;
+  if (/^subagent(_launch)?$/.test(name) && Object.keys(input).length > 0) {
+    const agents = startedAgents(input);
+    const words = agents.length ? agents.join(" ") : `Subagents, ${Object.entries(input).map(([key, value]) => `${key}: ${typeof value === "string" ? value : JSON.stringify(value)}`).join(", ")}`;
+    // Longer than this it would not take the place of the name it started with (`preferLabel`).
+    const line = words.replace(/\s+/g, " ");
+    return line.length > 230 ? `${line.slice(0, 230)}…` : line;
+  }
   if (name === "mcp") {
     const looked = stringField(input, "search") ?? stringField(input, "describe") ?? stringField(input, "server");
-    if (!input.tool && !input.action) return looked ? `Looked for a connection's tool, ${looked.replace(/_/g, " ")}` : "Looked at the connections";
+    // Of two names for a step the longer one stays (`preferLabel`), and this one is there before the input is.
+    if (!input.tool && !input.action) return looked ? `Looked for a connection's tool, ${looked.replace(/_/g, " ")}` : "Connections";
   }
   const connected = connectionTool(name);
   if (connected) {
@@ -832,6 +853,8 @@ export function previewFromTool(
   output?: string,
 ): ToolPreview | undefined {
   const kind = toolKindFromName(name);
+  // Its words such as `query` and `path` mean something of the service's. The title says what is sent.
+  if (kind === "mcp") return undefined;
   return extractToolPreview(
     {
       title: name,

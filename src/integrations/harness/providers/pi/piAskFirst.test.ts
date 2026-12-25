@@ -13,6 +13,18 @@ describe("a connection's tool", () => {
   });
 });
 
+describe("agents that Pi starts", () => {
+  it("are named with what they are to do, however deep that stands", () => {
+    const run = (agent: string, task: string) => ({ key: agent, agent, task });
+    expect(toolTitle("subagent", { action: "list" })).toBe("Subagents, action: list");
+    expect(toolTitle("subagent", { agent: "reviewer", task: "Check it" })).toBe("Reviewer: Check it");
+    expect(toolTitle("subagent", { workflow: true, args: { runs: { all: [run("oracle", "Is 1009 prime?"), run("reviewer", "Is 1009 prime?")] } } })).toBe("Oracle: Is 1009 prime? Reviewer: Is 1009 prime?");
+    expect(toolTitle("subagent", {})).toBe("Subagent");
+    // pi-subagents passes their commands through, whatever the chat's access (its docs, watchdog.md; seen with 0.90.0).
+    for (const tool of ["subagent", "subagent_launch"]) expect(approvalTool({ tool, input: {}, kind: "agent" }).label).toContain("without asking");
+  });
+});
+
 describe("the app's own browser", () => {
   const chat = { runtimeMode: "supervised" as const, planning: false, cwd: "/repo" };
   const call = (tool: string) => ({ tool, input: { target: "e3" }, kind: "browser" });
@@ -67,7 +79,7 @@ describe("the extension Pi is started with", () => {
     let run: (event: unknown, ctx: unknown) => Promise<unknown> = async () => undefined;
     extension({
       registerFlag: () => undefined, getFlag: () => undefined, registerMcpServer: () => undefined,
-      getAllTools: () => ["mcp", "mcp__exa", "mcp__exa__search"].map((name) => ({ name, sourceInfo: { source: "npm:pi-mcp-adapter" } })),
+      getAllTools: () => ["mcp", "mcp__exa", "mcp__aws", "mcp__exa__search"].map((name) => ({ name, sourceInfo: { source: "npm:pi-mcp-adapter" } })),
       on: (name: string, handler: typeof run) => { if (name === "tool_call") run = handler; },
     });
     let yes = true;
@@ -81,6 +93,13 @@ describe("the extension Pi is started with", () => {
       // Once for each yes.
       expect(await call("mcp__exa__search", "a/2", args, "a")).toEqual([false]);
     }
+    // AWS names its tools after itself.
+    for (const [name, tool] of [["mcp__aws", "aws___find"], ["mcp__aws", "aws_aws___find"], ["mcp", "aws___find"]]) {
+      expect(await call(name, "w", { tool, args, ...(name === "mcp" ? { server: "aws" } : {}) })).toEqual([false]);
+      expect(await call("mcp__aws__aws___find", "w/1", args, "w")).toEqual([true]);
+    }
+    await call("mcp", "x", { tool: "find", server: "aws", args });
+    expect(await call("mcp__exa__find", "x/1", args, "x")).toEqual([false]);
     await call("mcp__exa", "b", { tool: "exa_search", args });
     expect(await call("mcp__exa__search", "b/1", { query: "other" }, "b")).toEqual([false]);
     await call("mcp__exa", "c", { tool: "exa_other", args });
