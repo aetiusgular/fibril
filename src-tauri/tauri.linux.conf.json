@@ -26,7 +26,23 @@
     "category": "DeveloperTool",
     "linux": {
       "appimage": {
-        "bundleMediaFramework": false
+        "bundleMediaFramework": false,
+        "files": {
+          "/usr/share/doc/fibril/LICENSE": "../LICENSE",
+          "/usr/share/doc/fibril/NOTICE": "../NOTICE"
+        }
+      },
+      "deb": {
+        "files": {
+          "/usr/share/doc/fibril/LICENSE": "../LICENSE",
+          "/usr/share/doc/fibril/NOTICE": "../NOTICE"
+        }
+      },
+      "rpm": {
+        "files": {
+          "/usr/share/doc/fibril/LICENSE": "../LICENSE",
+          "/usr/share/doc/fibril/NOTICE": "../NOTICE"
+        }
       }
     },
     "resources": null
