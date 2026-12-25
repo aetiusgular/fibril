@@ -176,6 +176,13 @@ describe("Pi in your own Chrome", () => {
     for (const [tool, input] of LOOKS) expect(await answerToolCall(chrome(tool, input), chat), tool).toBe("allow");
     for (const tool of ["web_search_exa", "web_fetch_exa"]) expect(await answerToolCall(step(`mcp__exa__${tool}`), chat)).toBe("allow");
   });
+  it("connects to those two without asking, and to nothing else", async () => {
+    for (const input of [{ connect: "claude-in-chrome" }, { server: "claude-in-chrome", connect: "claude-in-chrome" }, { connect: "exa" }]) {
+      expect(await answerToolCall(step("mcp", input), chat)).toBe("allow");
+      expect(await answerToolCall(step("mcp", input), { ...chat, ownChrome: undefined })).toBeNull();
+    }
+    for (const input of [{ connect: "vercel" }, { server: "vercel", connect: "exa" }, { connect: "exa", action: "install" }, { connect: "exa", tool: "exa_agent_run" }, {}]) expect(await answerToolCall(step("mcp", input), chat)).toBeNull();
+  });
   it("asks before every step that does something there", async () => {
     for (const [tool, input] of ACTS) expect(await answerToolCall(chrome(tool, input), chat), `${tool} ${JSON.stringify(input)}`).toBeNull();
     for (const other of ["bash", "mcp__other__navigate", "mcp__exa__agent_run"]) expect(await answerToolCall(step(other, { url: "https://a.b" }), chat)).toBeNull();

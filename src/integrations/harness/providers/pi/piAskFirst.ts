@@ -52,6 +52,10 @@ function onlyLooksInChrome(step: string, input: Record<string, unknown>): boolea
 
 /** With "Use my Chrome" on, looking there and searching the web needs no answer, so a scheduled run gets through. */
 function looksAround(call: PiToolCall): boolean {
+  if (call.tool === "mcp") {
+    const { connect, server = connect, ...rest } = call.input;
+    return (connect === "claude-in-chrome" || connect === "exa") && server === connect && Object.keys(rest).length === 0;
+  }
   const step = /^(?:mcp__claude_in_chrome__|mcp\/claude[-_]in[-_]chrome_)(.+)$/.exec(call.tool)?.[1];
   return step ? onlyLooksInChrome(step, call.input) : WEB_SEARCH.has(call.tool.replace(/^mcp\/exa_/, "mcp__exa__"));
 }
