@@ -351,9 +351,9 @@ html:not(.is-mac) #root {
 
 /* Tint-less transparent rather than `transparent`, which browsers interpolate
    through black and would dim the page on the way in and out of glass. */
-html.has-native-glass:not(.theme-light),
-html.has-native-glass:not(.theme-light) body,
-html.has-native-glass:not(.theme-light) #root {
+html.has-native-glass,
+html.has-native-glass body,
+html.has-native-glass #root {
   background: color-mix(in srgb, var(--color-background-base) 0%, transparent);
 }
 
@@ -435,7 +435,7 @@ html.has-native-glass:not(.theme-light) #root {
 
 /* AppKit fills the shared tint as the window grows. Painting it here too
    would compound the opacity; wait for the native host's acknowledgement. */
-html.is-mac.has-native-glass.has-native-glass-tint:not(.theme-light)
+html.is-mac.has-native-glass.has-native-glass-tint
   .workspace-background {
   background: color-mix(in srgb, var(--color-background-base) 0%, transparent);
 }

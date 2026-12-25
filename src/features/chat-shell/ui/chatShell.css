@@ -57,10 +57,10 @@ html.layout-chat .cs-canvas { background: var(--inset-panel); }
 .cs-well { background: var(--cs-well, var(--color-cs-canvas)); }
 /* One tint over the whole window, so every part lets the desktop through alike.
    A Mac tints the window itself; elsewhere the page does. Boxes, rows and lines
-   on it are light washes over that tint, and quiet text comes nearer to white
-   the more shows through. Menus and pop-outs sit outside the window's root and
+   on it are light washes over that tint, and quiet text comes nearer to the
+   text color the more shows through. Menus and pop-outs sit outside the window's root and
    stay solid. `nativeWindowOpacity` works out the same share. */
-html.layout-chat.has-native-glass:not(.theme-light) .cs-window {
+html.layout-chat.has-native-glass .cs-window {
   --cs-through: calc(1 - var(--sidebar-opacity, 1));
   --cs-under: transparent;
   --cs-well: color-mix(in srgb, #000 24%, transparent);
@@ -75,9 +75,10 @@ html.layout-chat.has-native-glass:not(.theme-light) .cs-window {
   --inset-stroke: var(--color-cs-line);
   --color-cs-muted: color-mix(in srgb, var(--color-cs-text) calc(var(--cs-through) * 75%), var(--cs-own-muted));
   --color-cs-faint: color-mix(in srgb, var(--color-cs-text) calc(var(--cs-through) * 65%), var(--cs-own-faint));
-  background: color-mix(in srgb, var(--color-cs-canvas) calc((1 - 0.6 * var(--cs-through) * var(--cs-through)) * 100%), transparent);
+  background: color-mix(in srgb, var(--color-cs-canvas) calc(var(--sidebar-opacity, 1) * 100%), transparent);
 }
-html.layout-chat.has-native-glass.has-native-glass-tint:not(.theme-light) .cs-window { background: transparent; }
+html.layout-chat.has-native-glass.has-native-glass-tint .cs-window { background: transparent; }
+html.layout-chat.has-native-glass.theme-light .cs-window { --cs-well: color-mix(in srgb, var(--color-cs-text) 5%, transparent); }
 /* On the body, so menus and windows outside the app's root match. */
 html.layout-chat {
   --font-sans: "Inter Variable", Inter, system-ui, sans-serif;

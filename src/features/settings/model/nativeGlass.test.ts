@@ -418,8 +418,10 @@ describe("the opacity slider", () => {
     syncNativeGlass("dark");
     await vi.waitFor(() => expect(hasGlass()).toBe(true));
     expect(sent().at(-1)).toMatchObject({ enabled: true });
+    // Light colors as well.
     syncNativeGlass("light");
-    expect(hasGlass()).toBe(false);
+    await vi.waitFor(() => expect(sent().at(-1)).toMatchObject({ enabled: true }));
+    expect(hasGlass()).toBe(true);
   });
 
   it("hands a Mac the whole window's tint", async () => {
@@ -428,8 +430,11 @@ describe("the opacity slider", () => {
     document.documentElement.style.setProperty("--window-background-opacity", "0.4");
     applySidebarOpacity(0.5);
     syncNativeGlass("dark");
-    // The share the page paints elsewhere: 1 - 0.6 x (1 - 0.5) x (1 - 0.5).
-    expect(sent().at(-1).opacity).toBeCloseTo(0.85, 6);
+    // What the slider says is what the window hides.
+    expect(sent().at(-1).opacity).toBeCloseTo(0.5, 6);
+    applySidebarOpacity(0);
+    syncNativeGlass("dark");
+    expect(sent().at(-1).opacity).toBeCloseTo(0.15, 6);
     await vi.waitFor(() => expect(document.documentElement.classList.contains("has-native-glass-tint")).toBe(true));
   });
 

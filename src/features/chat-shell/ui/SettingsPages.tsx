@@ -113,9 +113,9 @@ export function AppearanceSettings() {
           </Popover>
         ) : null}
       </SettingRow>
-      <SettingRow title="Opacity" note="Lower it to let the desktop show through. Dark themes only.">
+      <SettingRow title="Opacity" note="Lower it to let the desktop show through.">
         <input
-          type="range" aria-label="Opacity" min={Math.round(SIDEBAR_OPACITY_MIN * 100)} max={100} value={Math.round(opacity * 100)} disabled={light}
+          type="range" aria-label="Opacity" min={Math.round(SIDEBAR_OPACITY_MIN * 100)} max={100} value={Math.round(opacity * 100)}
           onChange={(event) => { const next = applySidebarOpacity(+event.target.value / 100); saveSidebarOpacity(next); setOpacity(next); syncNativeGlass(light ? "light" : "dark"); }}
           className="cs-range w-[190px]" style={{ ["--at" as string]: `${((opacity - SIDEBAR_OPACITY_MIN) / (1 - SIDEBAR_OPACITY_MIN)) * 100}%` }}
         />
@@ -124,7 +124,7 @@ export function AppearanceSettings() {
       {/* Only a Mac lets an app choose the blur. */}
       {IS_MAC ? (
         <SettingRow title="Blur behind the window" note="Softens the desktop when it shows through.">
-          <Switch label="Blur behind the window" on={glass} disabled={light || opacity >= 1} onChange={(on) => { saveInsetGlass(on); setGlass(on); applySidebarBlur(loadSidebarBlur()); }} />
+          <Switch label="Blur behind the window" on={glass} disabled={opacity >= 1} onChange={(on) => { saveInsetGlass(on); setGlass(on); applySidebarBlur(loadSidebarBlur()); }} />
         </SettingRow>
       ) : null}
       <SettingRow title="Chat text size"><Choice label="Chat text size" value={shell.text} options={[["small", "Small"], ["default", "Default"], ["large", "Large"]]} onChange={(text) => saveShellSettings({ text })} /></SettingRow>

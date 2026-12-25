@@ -516,8 +516,8 @@ function nativeWindowOpacity(): number {
   );
   const base = Number.isFinite(storedBase) ? clamp(storedBase, 0, 1) : 0.4;
   // The whole tint of the window's window: its page paints none of its own
-  // (`.cs-window` in chatShell.css).
-  if (insetLayoutActive()) return 1 - (1 - base) * (1 - glass) ** 2;
+  // (`.cs-window` in chatShell.css). The slider's number is what it hides.
+  if (insetLayoutActive()) return glass;
   return base + glass * (1 - base);
 }
 
@@ -538,9 +538,9 @@ function glassFadeMs(): number {
  * overtaken is dropped rather than left to settle last.
  */
 export function syncNativeGlass(scheme: ColorScheme) {
-  const enabled =
-    scheme === "dark" &&
-    (opacityNow() < 1);
+  // The main window lets the desktop through with any color. A floating one
+  // paints its light theme solid.
+  const enabled = opacityNow() < 1 && (scheme === "dark" || insetLayoutActive());
   const root = document.documentElement;
   const generation = ++glassSyncGeneration;
   const setWindow = () =>

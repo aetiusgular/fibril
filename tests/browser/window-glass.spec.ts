@@ -61,8 +61,8 @@ test("a lowered opacity covers the chat, the right panel and the terminal alike"
   await page.getByRole("button", { name: "Toggle terminal panel" }).first().click();
   await expectSeeThrough(page, "chat with both panels");
   const shares = (await cover(page)).map((point) => point.hides).sort((a, b) => a - b);
-  // One tint for all of it: what lies on the page adds only a light wash.
-  expect(shares[Math.floor(shares.length * 0.98)] - shares[0]).toBeLessThan(0.1);
+  // One tint for all of it: what lies on the page adds only a light wash (12% of what still shows).
+  expect(shares[Math.floor(shares.length * 0.98)] - shares[0]).toBeLessThan(0.12);
 });
 
 for (const [name, go] of Object.entries(pages)) {
@@ -72,6 +72,16 @@ for (const [name, go] of Object.entries(pages)) {
     await expectSeeThrough(page, name);
   });
 }
+
+test("the slider's number is what the window hides, on light colors too", async ({ page }) => {
+  for (const light of [false, true]) {
+    await open(page, 0.15);
+    await page.evaluate((light) => document.documentElement.classList.toggle("theme-light", light), light);
+    const least = async () => Math.min(...(await cover(page)).map((point) => point.hides));
+    await expect.poll(least).toBeLessThan(0.2);
+    expect(await least()).toBeGreaterThan(0.13);
+  }
+});
 
 test("menus and Settings stay solid over it", async ({ page }) => {
   await open(page, 0.3);
