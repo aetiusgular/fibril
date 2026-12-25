@@ -2908,7 +2908,7 @@ export function Composer({
                   >
                     {[
                       sessionId && !remote && canUseOwnChrome(harness) ? (
-                        <OwnChromeMenuItem key="chrome" chatId={sessionId} />
+                        <OwnChromeMenuItem key="chrome" chatId={sessionId} harness={harness} />
                       ) : null,
                       connectorsSupported && browserServers.length > 0 ? (
                         <BrowserToolsMenuItem

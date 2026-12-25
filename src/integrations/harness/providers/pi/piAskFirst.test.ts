@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { answerToolCall, approvalTool, toolCallFromConfirm } from "./piAskFirst";
-import { connectionTool, toolTitle } from "./piProtocol";
+import { connectionTool, throughAdapter, toolTitle } from "./piProtocol";
 
 describe("a connection's tool", () => {
   it("is named the way a person says it, with what it is sent", () => {
@@ -60,6 +60,38 @@ describe("the extension Pi is started with", () => {
     expect(await start("npm:something-else").asks({ search: "x" })).toBe(1);
   });
 
+  it("marks the second half of a step the person was asked about, and only that", async () => {
+    const file: string = resolve("src-tauri/resources/pi/ask-first.ts");
+    const { default: extension } = (await import(/* @vite-ignore */ file)) as { default: (pi: unknown) => void };
+    let run: (event: unknown, ctx: unknown) => Promise<unknown> = async () => undefined;
+    extension({
+      registerFlag: () => undefined, getFlag: () => undefined, registerMcpServer: () => undefined,
+      getAllTools: () => ["mcp", "mcp__exa", "mcp__exa__search"].map((name) => ({ name, sourceInfo: { source: "npm:pi-mcp-adapter" } })),
+      on: (name: string, handler: typeof run) => { if (name === "tool_call") run = handler; },
+    });
+    let yes = true;
+    let bodies: { answered?: boolean }[] = [];
+    const ctx = { hasUI: true, ui: { confirm: async (_title: string, body: string) => { bodies.push(JSON.parse(body) as object); return yes; } } };
+    const call = async (toolName: string, toolCallId: string, input: object, parentToolCallId?: string) => { bodies = []; await run({ toolName, toolCallId, input, parentToolCallId }, ctx); return bodies.map((body) => !!body.answered); };
+    const args = { query: "x" };
+    for (const [name, tool] of [["mcp__exa", "exa_search"], ["mcp__exa", "search"], ["mcp", "exa_search"]]) {
+      expect(await call(name, "a", { tool, args })).toEqual([false]);
+      expect(await call("mcp__exa__search", "a/1", args, "a")).toEqual([true]);
+      // Once for each yes.
+      expect(await call("mcp__exa__search", "a/2", args, "a")).toEqual([false]);
+    }
+    await call("mcp__exa", "b", { tool: "exa_search", args });
+    expect(await call("mcp__exa__search", "b/1", { query: "other" }, "b")).toEqual([false]);
+    await call("mcp__exa", "c", { tool: "exa_other", args });
+    expect(await call("mcp__exa__search", "c/1", args, "c")).toEqual([false]);
+    yes = false;
+    await call("mcp__exa", "d", { tool: "exa_search", args });
+    expect(await call("mcp__exa__search", "d/1", args, "d")).toEqual([false]);
+    // Looking for a connection's tool is not asked about, whichever tool does it.
+    expect(await call("mcp__exa", "e", { search: "news" })).toEqual([]);
+    expect(await call("mcp__exa__search", "f", { limit: 3 })).toEqual([false]);
+  });
+
   it("hands computer use its address, and nobody else", async () => {
     process.env.FIBRIL_CU_ENDPOINT = "127.0.0.1:5";
     process.env.FIBRIL_CU_TOKEN = "secret";
@@ -108,5 +140,55 @@ describe("Pi with pi-mcp-adapter, where one tool called mcp reaches every connec
     expect(approvalTool(call)).toEqual({ key: "mcp/clock_weather", label: "clock weather" });
     expect(toolTitle(call.tool, call.input)).toBe("clock weather, city: Oslo");
     expect(await answerToolCall(asked({ tool: "clock_alarm" }), { ...chat, toolAccess: { always: [call.tool] } })).toBeNull();
+  });
+  it("knows the same step behind a connection's own tool", () => {
+    const by = (tool: string, input: Record<string, unknown>) => throughAdapter(tool, input);
+    expect(by("mcp__exa", { tool: "exa_web_search_exa", args: { query: "x" } })).toEqual({ name: "mcp__exa__web_search_exa", input: { query: "x" } });
+    expect(by("mcp__claude_in_chrome", { tool: "claude-in-chrome_navigate", args: '{"url":"https://a.b"}' })).toEqual({ name: "mcp__claude_in_chrome__navigate", input: { url: "https://a.b" } });
+    expect(by("mcp__clock", { tool: "weather" }).name).toBe("mcp__clock__weather");
+    // Another connection's name does not pass for the app's own.
+    expect(by("mcp__clock", { tool: "fibril_browser_browser_click" }).name).toBe("mcp__clock__fibril_browser_browser_click");
+    expect(by("mcp__exa", { tool: "exa_web_search_exa", action: "install" }).name).toBe("mcp__exa");
+    // A connection's step may have an input called tool.
+    expect(by("mcp__clock__set", { tool: "alarm" })).toEqual({ name: "mcp__clock__set", input: { tool: "alarm" } });
+  });
+});
+
+describe("Pi in your own Chrome", () => {
+  const chat = { runtimeMode: "auto-accept-edits" as const, planning: false, cwd: "/repo", ownChrome: true };
+  const step = (tool: string, input: Record<string, unknown> = {}) => ({ tool, input, kind: "browser" });
+  const chrome = (tool: string, input?: Record<string, unknown>) => step(`mcp__claude_in_chrome__${tool}`, input);
+  const LOOKS: [string, Record<string, unknown>?][] = [
+    ["tabs_context_mcp"], ["tabs_create_mcp"], ["tabs_close_mcp", { tabId: 1 }], ["read_page", { tabId: 1 }], ["get_page_text"], ["find", { query: "posts" }],
+    ["navigate", { url: "https://x.com/home", tabId: 1 }], ["navigate", { url: "x.com/home" }], ["navigate", { url: "back" }],
+    ["computer", { action: "screenshot" }], ["computer", { action: "scroll" }], ["computer", { action: "wait" }],
+    ["browser_batch", { actions: [{ name: "navigate", input: { url: "https://x.com" } }, { name: "computer", input: { action: "scroll" } }, { name: "get_page_text", input: {} }] }],
+  ];
+  const ACTS: [string, Record<string, unknown>?][] = [
+    ["computer", { action: "left_click" }], ["computer", { action: "type", text: "hi" }], ["computer", { action: "key", text: "Enter" }], ["computer"],
+    ["javascript_tool", { text: "1" }], ["form_input"], ["file_upload"], ["upload_image"], ["something_new"], ["switch_browser"],
+    ["navigate", { url: "javascript:alert(1)" }], ["navigate", { url: "file:///etc/hosts" }], ["navigate"],
+    ["browser_batch", { actions: [{ name: "computer", input: { action: "screenshot" } }, { name: "computer", input: { action: "left_click" } }] }],
+    ["browser_batch", { actions: [{ name: "browser_batch", input: { actions: [{ name: "find", input: {} }] } }] }],
+    ["browser_batch", { actions: [] }], ["browser_batch"],
+  ];
+  it("looks around and searches the web without asking", async () => {
+    for (const [tool, input] of LOOKS) expect(await answerToolCall(chrome(tool, input), chat), tool).toBe("allow");
+    for (const tool of ["web_search_exa", "web_fetch_exa"]) expect(await answerToolCall(step(`mcp__exa__${tool}`), chat)).toBe("allow");
+  });
+  it("asks before every step that does something there", async () => {
+    for (const [tool, input] of ACTS) expect(await answerToolCall(chrome(tool, input), chat), `${tool} ${JSON.stringify(input)}`).toBeNull();
+    for (const other of ["bash", "mcp__other__navigate", "mcp__exa__agent_run"]) expect(await answerToolCall(step(other, { url: "https://a.b" }), chat)).toBeNull();
+  });
+  it("only where the chat may use Chrome, and never against a rule", async () => {
+    const look = chrome("read_page");
+    expect(await answerToolCall(look, { ...chat, ownChrome: undefined })).toBeNull();
+    expect(await answerToolCall(look, { ...chat, planning: true })).toBeNull();
+    expect(await answerToolCall(look, { ...chat, toolAccess: { never: [look.tool] } })).toBe("deny");
+  });
+  it("does not ask twice for a step that a yes was given to, unless a rule forbids it", async () => {
+    const again = { ...chrome("computer", { action: "left_click" }), answered: true };
+    expect(await answerToolCall(again, chat)).toBe("allow");
+    expect(await answerToolCall(again, { ...chat, toolAccess: { never: [again.tool] } })).toBe("deny");
   });
 });

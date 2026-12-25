@@ -60,6 +60,7 @@ import {
   toolExecutionStartFromEvent,
   toolExecutionUpdateFromEvent,
   toolKindFromName,
+  handsOn,
   throughAdapter,
   toolTitle,
   tryParseJsonRecord,
@@ -109,6 +110,7 @@ type Live = {
   mcpKey: string;
   runtimeMode: RuntimeMode;
   toolAccess?: HarnessToolAccess;
+  ownChrome?: boolean;
   onEvent: (event: HarnessEvent) => void;
   approvals: Map<number, PendingApproval>;
   questions: Map<
@@ -488,6 +490,7 @@ async function ensureLive(
     existing.onEvent = input.onEvent;
     existing.runtimeMode = input.runtimeMode;
     existing.toolAccess = input.toolAccess;
+    existing.ownChrome = input.ownChrome;
     await applyModel(flavor, existing, input);
     return existing;
   }
@@ -561,6 +564,7 @@ async function startLive(
     mcpKey: acpMcpKey(connections),
     runtimeMode: input.runtimeMode,
     toolAccess: input.toolAccess,
+    ownChrome: input.ownChrome,
     onEvent: input.onEvent,
     approvals: new Map(),
     questions: new Map(),
@@ -969,7 +973,9 @@ function handleFrame(
   }
 
   const execStart = toolExecutionStartFromEvent(rec);
-  if (execStart) {
+  const parent = live.toolsById.get(stringField(rec, "parentToolCallId") ?? "");
+  // Later events of a call that was never taken in are left alone.
+  if (execStart && !(parent && handsOn(parent.called.name))) {
     upsertTool(live, execStart.id, execStart.name, execStart.input);
     const tool = live.toolsById.get(execStart.id);
     if (tool) {

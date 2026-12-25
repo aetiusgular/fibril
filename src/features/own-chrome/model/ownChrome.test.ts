@@ -22,12 +22,13 @@ describe("Use my Chrome", () => {
     expect(localStorage.getItem(OWN_CHROME_KEY)).toBe("[]");
   });
 
-  it("reaches Claude Code only", () => {
+  it("reaches Claude Code and Pi only", () => {
     setOwnChrome("a", true);
     expect(ownChromeOn({ harness: "codex", id: "a" })).toBe(false);
     expect(sessionToolsInput({ harness: "claude", id: "a" }, "/p").ownChrome).toBe(true);
     expect(sessionToolsInput({ harness: "claude", id: "b" }, "/p")).not.toHaveProperty("ownChrome");
-    expect(sessionToolsInput({ harness: "pi", id: "a" }, "/p")).not.toHaveProperty("ownChrome");
+    expect(sessionToolsInput({ harness: "pi", id: "a" }, "/p").ownChrome).toBe(true);
+    expect(sessionToolsInput({ harness: "codex", id: "a" }, "/p")).not.toHaveProperty("ownChrome");
   });
 
   it("starts Claude Code with --chrome, never the app's own helper calls, and restarts on a change", () => {

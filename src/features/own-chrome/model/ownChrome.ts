@@ -34,8 +34,8 @@ function chats(): string[] {
   return cache;
 }
 
-/** Only Claude Code can do it. */
-export const canUseOwnChrome = (harness: Session["harness"]): boolean => harness === "claude";
+/** Pi does it through the server `claude --claude-in-chrome-mcp`, set up in Pi as `claude-in-chrome`. */
+export const canUseOwnChrome = (harness: Session["harness"]): boolean => harness === "claude" || harness === "pi";
 
 export const ownChromeOn = (session: Pick<Session, "harness"> & { id?: string }): boolean =>
   canUseOwnChrome(session.harness) && !!session.id && chats().includes(session.id);

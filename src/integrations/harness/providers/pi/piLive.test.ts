@@ -137,6 +137,23 @@ describe("Pi live session", () => {
       await stopPiSession("pi-adapter");
     });
 
+    it("shows a step once when the adapter hands it on to the connection's own tool", async () => {
+      const { events } = await start("pi-nested", "supervised");
+      const send = mocks.frames[mocks.frames.length - 1]!;
+      const args = { query: "news" };
+      send({ type: "tool_execution_start", toolCallId: "call_8", toolName: "mcp__exa", args: { tool: "exa_web_search_exa", args } });
+      send({ type: "tool_execution_start", toolCallId: "call_8/1", parentToolCallId: "call_8", toolName: "mcp__exa__web_search_exa", args });
+      send({ type: "tool_execution_end", toolCallId: "call_8/1", parentToolCallId: "call_8", toolName: "mcp__exa__web_search_exa", result: { content: [] } });
+      send({ type: "tool_execution_end", toolCallId: "call_8", toolName: "mcp__exa", result: { content: [] } });
+      // A tool that runs others of its own still shows them.
+      send({ type: "tool_execution_start", toolCallId: "call_9", toolName: "codemode", args: { code: "x" } });
+      send({ type: "tool_execution_start", toolCallId: "call_9/1", parentToolCallId: "call_9", toolName: "mcp__exa__web_search_exa", args });
+      const started = events.filter((event) => event.type === "tool.started") as { callId: string; title: string }[];
+      expect(started.map((event) => event.callId)).toEqual(["call_8", "call_9", "call_9/1"]);
+      expect(started[0].title).toBe("web search exa from Exa, query: news");
+      await stopPiSession("pi-nested");
+    });
+
     it("takes a rule set in the middle of a turn for the very next request", async () => {
       const { events, ask, replies } = await start("pi-mid-turn", "supervised");
       const asked = () => events.filter((event) => event.type === "approval.requested") as { requestId: number }[];

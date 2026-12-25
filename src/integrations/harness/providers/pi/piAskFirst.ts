@@ -8,7 +8,7 @@ import { asRecord, connectionTool, stringField, throughAdapter, toolKindFromName
 /** The title our extension (src-tauri/resources/pi/ask-first.ts) asks under. */
 export const TOOL_CALL_TITLE = "fibril:tool-call";
 
-export type PiToolCall = { tool: string; callId?: string; input: Record<string, unknown>; kind: string };
+export type PiToolCall = { tool: string; callId?: string; input: Record<string, unknown>; kind: string; /** The person said yes to this very step a moment ago. */ answered?: boolean };
 
 /** The tool call behind a confirm dialog, when it is our extension asking. */
 export function toolCallFromConfirm(request: PiExtensionUiRequest): PiToolCall | null {
@@ -18,7 +18,7 @@ export function toolCallFromConfirm(request: PiExtensionUiRequest): PiToolCall |
     const called = stringField(body, "tool");
     if (!called) return null;
     const { name: tool, input } = throughAdapter(called, asRecord(body?.input) ?? {});
-    return { tool, callId: stringField(body, "callId") ?? undefined, input, kind: toolKindFromName(tool) };
+    return { tool, callId: stringField(body, "callId") ?? undefined, input, kind: toolKindFromName(tool), ...(body?.answered === true ? { answered: true } : {}) };
   } catch {
     return null;
   }
@@ -29,6 +29,33 @@ const EDITS = new Set(["edit", "write"]);
 /** Pi reads `~` and addresses such as `file:` as places of their own, so they are not names in the folder. */
 const ELSEWHERE = /^\s*(~|[a-z][a-z\d+.-]*:)/i;
 
+/** Steps in the person's own Chrome that only look. A tool Anthropic adds later is asked about. */
+const CHROME_LOOKS = new Set(["tabs_context_mcp", "tabs_create_mcp", "tabs_close_mcp", "read_page", "get_page_text", "find"]);
+const SCREEN_LOOKS = new Set(["screenshot", "zoom", "scroll", "scroll_to", "wait"]);
+const WEB_SEARCH = new Set(["mcp__exa__web_search_exa", "mcp__exa__web_fetch_exa"]);
+
+function onlyLooksInChrome(step: string, input: Record<string, unknown>): boolean {
+  if (CHROME_LOOKS.has(step)) return true;
+  if (step === "computer") return SCREEN_LOOKS.has(stringField(input, "action") ?? "");
+  if (step === "navigate") {
+    const url = stringField(input, "url")?.trim();
+    // `x.com/home` is an address too. Anything with a scheme has to be a web page.
+    return !!url && (/^https?:\/\//i.test(url) || !/^[^/?#]*:/.test(url));
+  }
+  if (step !== "browser_batch" || !Array.isArray(input.actions) || input.actions.length === 0) return false;
+  return input.actions.every((entry) => {
+    const action = asRecord(entry);
+    const name = stringField(action, "name");
+    return !!name && name !== "browser_batch" && onlyLooksInChrome(name, asRecord(action?.input) ?? {});
+  });
+}
+
+/** With "Use my Chrome" on, looking there and searching the web needs no answer, so a scheduled run gets through. */
+function looksAround(call: PiToolCall): boolean {
+  const step = /^(?:mcp__claude_in_chrome__|mcp\/claude[-_]in[-_]chrome_)(.+)$/.exec(call.tool)?.[1];
+  return step ? onlyLooksInChrome(step, call.input) : WEB_SEARCH.has(call.tool.replace(/^mcp\/exa_/, "mcp__exa__"));
+}
+
 /**
  * What the chat's setting and rules answer by themselves, or null to ask.
  * "Never" wins over the mode. A yes does not count while the chat is only
@@ -37,14 +64,16 @@ const ELSEWHERE = /^\s*(~|[a-z][a-z\d+.-]*:)/i;
  */
 export async function answerToolCall(
   call: PiToolCall,
-  chat: { runtimeMode: RuntimeMode; toolAccess?: HarnessToolAccess; planning: boolean; cwd: string },
+  chat: { runtimeMode: RuntimeMode; toolAccess?: HarnessToolAccess; planning: boolean; cwd: string; ownChrome?: boolean },
 ): Promise<"allow" | "deny" | null> {
   const { runtimeMode, toolAccess } = chat;
   if (toolAccess?.never?.includes(call.tool)) return "deny";
+  if (call.answered) return "allow";
   // The app's own browser asks the person itself, once for each site.
   if (isPageTool(call.tool)) return "allow";
   if (chat.planning) return null;
   if (runtimeMode === "full-access") return "allow";
+  if (chat.ownChrome && looksAround(call)) return "allow";
   const edits = EDITS.has(call.tool);
   if (!toolAccess?.always?.includes(call.tool) && !(edits && runtimeMode === "auto-accept-edits")) return null;
   if (!edits) return "allow";

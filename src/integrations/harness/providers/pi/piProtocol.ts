@@ -757,17 +757,27 @@ export function toolKindFromName(toolName: string): string {
  * not taken apart.
  */
 export function throughAdapter(name: string, input: Record<string, unknown>): { name: string; input: Record<string, unknown> } {
-  const called = name === "mcp" ? stringField(input, "tool") : null;
+  // Its one tool for everything, or the one it adds for each connection.
+  const of = /^mcp__((?:(?!__).)+)$/.exec(name)?.[1];
+  const called = name === "mcp" || of ? stringField(input, "tool") : null;
   if (!called || Object.keys(input).some((key) => !["tool", "args", "server"].includes(key))) return { name, input };
   const args = parseArgBag(input.args) ?? {};
-  const server = stringField(input, "server");
+  const server = of ?? stringField(input, "server");
   for (const own of ["fibril_browser", "fibril_computer_use"]) {
     if (server && server !== own) continue;
     if (called.startsWith(`${own}_`)) return { name: `mcp__${own}__${called.slice(own.length + 1)}`, input: args };
     if (server) return { name: `mcp__${own}__${called}`, input: args };
   }
-  return { name: `mcp/${called}`, input: args };
+  const connection = of ?? server;
+  if (!connection) return { name: `mcp/${called}`, input: args };
+  const plain = (text: string) => text.replace(/[^A-Za-z0-9_]/g, "_");
+  const own = `${plain(connection)}_`;
+  const step = plain(called).startsWith(own) ? called.slice(own.length) : called;
+  return { name: `mcp__${plain(connection)}__${step}`, input: args };
 }
+
+/** The adapter hands a step on to the connection's own tool, which Pi reports as a second call. */
+export const handsOn = (name: string): boolean => name === "mcp" || /^mcp__(?:(?!__).)+$/.test(name);
 
 /** `mcp__clock__weather` as a person says it: "weather from Clock". */
 export function connectionTool(name: string): string | null {
