@@ -6,7 +6,8 @@ export function voiceModel(change: Partial<VoiceModel> = {}): VoiceModel {
   return {
     id,
     name: "Parakeet Unified",
-    about: "The most accurate of these in published tests, and fast.",
+    about:
+      "The most accurate of these in published tests. Shows words while you speak.",
     languages: "English",
     license: "NVIDIA Open Model License",
     licenseUrl: "https://example.invalid/license",

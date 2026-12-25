@@ -12,7 +12,7 @@ export function caretSnapshot(field: HTMLTextAreaElement): CaretSnapshot {
 
 /**
  * The text to put between `before` and `after`, with a space on either side
- * where it would otherwise run into a word.
+ * where it would otherwise run into a word. Closing punctuation stays close.
  */
 export function spacedInsert(
   before: string,
@@ -20,7 +20,7 @@ export function spacedInsert(
   after: string,
 ): string {
   const lead = before && !/\s$/.test(before) ? " " : "";
-  const trail = after && !/^\s/.test(after) ? " " : "";
+  const trail = after && !/^[\s.,;:!?)\]}]/.test(after) ? " " : "";
   return `${lead}${text}${trail}`;
 }
 

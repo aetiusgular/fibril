@@ -2,6 +2,7 @@
 
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -9,6 +10,8 @@ use crate::catalog::VoiceModel;
 use crate::engine::{self, EngineKind, SpeechEngine};
 
 const MAX_TEXT_CHARS: usize = 64 * 1024;
+/// How long a live text waits for sound before it looks whether it is over.
+const LOOK: Duration = Duration::from_millis(100);
 pub const IDLE: Duration = Duration::from_secs(5 * 60);
 
 type Open = fn(EngineKind, &Path, Arc<AtomicBool>) -> Result<Box<dyn SpeechEngine>, String>;
@@ -93,6 +96,33 @@ impl Speech {
         Ok(one_line(&text))
     }
 
+    /// Text while the speaker still talks, from sound that arrives on `sound`,
+    /// until `ended` is set or the sender is gone. Holds the model that long.
+    pub fn live(
+        &self,
+        model: &'static VoiceModel,
+        dir: &Path,
+        sound: &Receiver<Vec<f32>>,
+        ended: &AtomicBool,
+        mut heard: impl FnMut(String),
+    ) -> Result<(), String> {
+        let mut slot = self.lock();
+        let loaded = self.ensure(&mut slot, model, dir)?;
+        let mut next = || loop {
+            if ended.load(Ordering::SeqCst) || self.stop.load(Ordering::SeqCst) {
+                return None;
+            }
+            match sound.recv_timeout(LOOK) {
+                Ok(pcm) => return Some(pcm),
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => return None,
+            }
+        };
+        loaded
+            .engine
+            .live(&mut next, &mut |text| heard(one_line(text)))
+    }
+
     /// A mark of now, for `unload_unused_since`.
     pub fn mark(&self) -> u64 {
         self.uses.load(Ordering::SeqCst)
@@ -140,6 +170,19 @@ mod tests {
     impl SpeechEngine for Fake {
         fn transcribe(&mut self, pcm: &[f32], words: &[String]) -> Result<String, String> {
             Ok(format!(" {}\n {} {} ", self.0, pcm.len(), words.join("+")))
+        }
+
+        fn live(
+            &mut self,
+            next: &mut dyn FnMut() -> Option<Vec<f32>>,
+            heard: &mut dyn FnMut(&str),
+        ) -> Result<(), String> {
+            let mut all = 0;
+            while let Some(pcm) = next() {
+                all += pcm.len();
+                heard(&format!("heard\n{all}"));
+            }
+            Ok(())
         }
     }
 
@@ -216,6 +259,52 @@ mod tests {
         speech.close();
         assert!(loaded(&speech).is_none());
         assert!(speech.prepare(&MODELS[0], &dir).is_err());
+        assert!(loaded(&speech).is_none());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn gives_text_while_sound_arrives_then_frees_the_model() {
+        let dir = on_disk("live");
+        let speech = Speech::with(fake);
+        let (send, sound) = std::sync::mpsc::channel();
+        let ended = AtomicBool::new(false);
+        send.send(vec![0.0; 2]).unwrap();
+        send.send(vec![0.0; 3]).unwrap();
+        let mut texts = Vec::new();
+        speech
+            .live(&MODELS[0], &dir, &sound, &ended, |text| {
+                if text == "heard 5" {
+                    ended.store(true, Ordering::SeqCst);
+                    // Sound that was still waiting is left alone.
+                    send.send(vec![0.0; 9]).unwrap();
+                }
+                texts.push(text);
+            })
+            .unwrap();
+        assert_eq!(texts, ["heard 2", "heard 5"]);
+        assert!(speech.transcribe(&MODELS[0], &dir, &[0.0], &[]).is_ok());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn closing_the_app_ends_a_live_text() {
+        let dir = on_disk("live-close");
+        let speech = Speech::with(fake);
+        let (_send, sound) = std::sync::mpsc::channel();
+        let never = AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            let live = scope.spawn({
+                let (speech, dir, never) = (&speech, &dir, &never);
+                move || speech.live(&MODELS[0], dir, &sound, never, |_| {})
+            });
+            while speech.mark() == 0 {
+                std::thread::yield_now();
+            }
+            speech.close();
+            // Ok when it was already listening, refused when it was not yet.
+            let _ = live.join().unwrap();
+        });
         assert!(loaded(&speech).is_none());
         std::fs::remove_dir_all(dir).unwrap();
     }

@@ -93,7 +93,7 @@ describe("VoiceRecorder", () => {
     const t = setup();
     await t.recorder.start();
     expect(t.recorder.state).toEqual({ kind: "recording", startedAt: 1_000 });
-    expect(t.open).toHaveBeenCalledWith(300);
+    expect(t.open).toHaveBeenCalledWith(300, expect.any(Function));
     t.advance(1_000);
     await t.recorder.stop();
     expect(t.capture.finished).toBe(1);

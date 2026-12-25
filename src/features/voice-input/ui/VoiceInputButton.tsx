@@ -20,7 +20,13 @@ import {
   type OpenCapture,
 } from "../model/recorder";
 import { VOICE_INPUT_COMMAND, voiceShortcutPressed } from "../model/shortcut";
-import { prepareVoice, transcribeWav } from "../model/voiceCommands";
+import { liveSound, type StartLive } from "../model/liveSound";
+import { LiveText } from "../model/liveText";
+import {
+  prepareVoice,
+  transcribeWav,
+  voiceLiveApi,
+} from "../model/voiceCommands";
 import {
   useVoiceStatus,
   voiceReady,
@@ -34,6 +40,8 @@ export type VoiceInputDeps = {
   transcribe: (wav: Uint8Array) => Promise<string>;
   /** Called when a recording starts, so the model is loaded by its end. */
   prepare: () => Promise<void>;
+  /** Text while the user speaks. */
+  live: StartLive;
 };
 
 const ERROR_MS = 8000;
@@ -48,7 +56,8 @@ export function formatElapsed(ms: number): string {
  * downloaded it opens the setup (Settings, Voice), or is hidden where there is
  * no way there. Click or ⌘⇧M (Ctrl+Shift+M) starts
  * recording; click or ⌘⇧M again stops and transcribes on this computer; Escape
- * cancels. The text lands at the caret and is not sent.
+ * cancels. The words appear at the caret while the user speaks, the full
+ * transcript takes their place at the end, and nothing is sent.
  */
 export function VoiceInputButton({
   textareaRef,
@@ -96,6 +105,7 @@ export function VoiceInputButton({
       open={deps?.open}
       transcribe={deps?.transcribe}
       prepare={deps?.prepare}
+      live={deps?.live}
     />
   );
 }
@@ -107,6 +117,7 @@ function VoiceInputControl({
   open,
   transcribe,
   prepare = prepareVoice,
+  live,
 }: {
   textareaRef: RefObject<HTMLTextAreaElement | null>;
   disabled: boolean;
@@ -114,8 +125,10 @@ function VoiceInputControl({
   open?: OpenCapture;
   transcribe?: (wav: Uint8Array) => Promise<string>;
   prepare?: () => Promise<void>;
+  live?: StartLive;
 }) {
   const caret = useRef<CaretSnapshot | null>(null);
+  const shown = useRef<LiveText | null>(null);
   const button = useRef<HTMLButtonElement>(null);
   const recorder = useMemo(
     () =>
@@ -123,11 +136,29 @@ function VoiceInputControl({
         {
           open: open ?? webAudioCapture(),
           transcribe: transcribe ?? transcribeWav,
+          live: live ?? liveSound(voiceLiveApi),
         },
         (text) => {
           const field = textareaRef.current;
-          if (field) insertAtCaret(field, text, caret.current);
+          if (shown.current?.gone) shown.current.close();
+          else if (shown.current) shown.current.finish(text);
+          else if (field) insertAtCaret(field, text, caret.current);
+          shown.current = null;
           caret.current = null;
+        },
+        {
+          onLive: (text) => {
+            const field = textareaRef.current;
+            if (!field) return;
+            shown.current ??= new LiveText(field, caret.current);
+            if (shown.current.gone) recorder.cancel();
+            else shown.current.show(text);
+          },
+          onNothing: () => {
+            if (shown.current && !shown.current.gone) shown.current.drop();
+            shown.current?.close();
+            shown.current = null;
+          },
         },
       ),
     // One recorder per mounted button; fakes do not change after mount.
@@ -152,12 +183,19 @@ function VoiceInputControl({
   useEffect(() => {
     if (phase.kind !== "recording") return;
     setNow(Date.now());
-    const timer = window.setInterval(() => setNow(Date.now()), 250);
+    const timer = window.setInterval(() => {
+      setNow(Date.now());
+      // The message was sent, so the recording that wrote it is over.
+      if (shown.current?.gone) recorder.cancel();
+    }, 250);
     return () => window.clearInterval(timer);
-  }, [phase.kind]);
+  }, [phase.kind, recorder]);
 
   useEffect(() => {
     if (phase.kind !== "error") return;
+    // What was heard so far stays.
+    shown.current?.close();
+    shown.current = null;
     const timer = window.setTimeout(() => recorder.dismiss(), ERROR_MS);
     return () => window.clearTimeout(timer);
   }, [phase, recorder]);

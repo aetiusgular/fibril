@@ -27,6 +27,12 @@ let textarea: HTMLTextAreaElement;
 let canceled = 0;
 const transcribe = vi.fn(async (_wav: Uint8Array) => "dictated text");
 const prepare = vi.fn(async () => undefined);
+let hear: (text: string) => void = () => {};
+const endLive = vi.fn();
+const live = vi.fn((heard: (text: string) => void) => {
+  hear = heard;
+  return { push: () => {}, end: endLive };
+});
 const open = vi.fn(async (): Promise<AudioCapture> => ({
   finish: () => ({
     chunks: [new Float32Array(16_000)],
@@ -62,6 +68,7 @@ async function render(
             open,
             transcribe,
             prepare,
+            live,
           },
         }),
       ),
@@ -191,6 +198,42 @@ describe("VoiceInputButton", () => {
     expect(container.querySelector(".animate-spin")).not.toBeNull();
     await act(async () => finish("ok"));
     expect(phase()).toBe("idle");
+  });
+
+  it("shows the words while the user speaks, then the full transcript", async () => {
+    await render(READY);
+    textarea.setSelectionRange(4, 4);
+    await click();
+    await act(async () => hear("dictated"));
+    expect(textarea.value).toBe("Fix dictated");
+    await act(async () => hear("dictated tex"));
+    expect(textarea.value).toBe("Fix dictated tex");
+    vi.setSystemTime(Date.now() + 2_000);
+    await click();
+    expect(endLive).toHaveBeenCalled();
+    expect(textarea.value).toBe("Fix dictated text");
+  });
+
+  it("takes the words back on Escape", async () => {
+    await render(READY);
+    await click();
+    await act(async () => hear("never mind"));
+    expect(textarea.value).toBe("Fix never mind");
+    await press({ key: "Escape" });
+    expect(textarea.value).toBe("Fix ");
+  });
+
+  it("ends with the message when it is sent while the user speaks", async () => {
+    await render(READY);
+    await click();
+    await act(async () => hear("send this"));
+    // Sending empties the box.
+    textarea.value = "";
+    await act(async () => hear("send this now"));
+    expect(textarea.value).toBe("");
+    expect(phase()).toBe("idle");
+    expect(canceled).toBe(1);
+    expect(transcribe).not.toHaveBeenCalled();
   });
 
   it("Escape cancels a recording without transcribing", async () => {

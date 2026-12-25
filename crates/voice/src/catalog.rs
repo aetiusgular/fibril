@@ -27,7 +27,7 @@ pub const MODELS: &[VoiceModel] = &[
     VoiceModel {
         id: DEFAULT_MODEL,
         name: "Parakeet Unified",
-        about: "The most accurate of these in published tests, and fast.",
+        about: "The most accurate of these in published tests. Shows words while you speak.",
         languages: "English",
         license: "NVIDIA Open Model License",
         license_url: "https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/",

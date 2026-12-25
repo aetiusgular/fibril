@@ -29,7 +29,7 @@ function browserEnv(): WebAudioEnv {
  * answers WebKitGTK's question itself (`linux_microphone.rs`).
  */
 export function webAudioCapture(env: WebAudioEnv = browserEnv()): OpenCapture {
-  return async (maxSeconds) => {
+  return async (maxSeconds, onSound) => {
     if (!env.mediaDevices?.getUserMedia) {
       throw new Error("This window cannot use the microphone.");
     }
@@ -70,6 +70,7 @@ export function webAudioCapture(env: WebAudioEnv = browserEnv()): OpenCapture {
       const mono = mixToMono(channels).subarray(0, maxSamples - collected);
       chunks.push(mono);
       collected += mono.length;
+      onSound?.(mono, sampleRate);
     };
     source.connect(processor);
     // WebKit only runs a ScriptProcessorNode that is connected onward. The

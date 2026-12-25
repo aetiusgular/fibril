@@ -1,5 +1,6 @@
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import type { LiveApi } from "./liveSound";
 
 /** One model of the list in `crates/voice/src/catalog.rs`. */
 export type VoiceModel = {
@@ -82,6 +83,18 @@ export async function readVoiceStatus(): Promise<VoiceStatus | null> {
 export function prepareVoice(): Promise<void> {
   return invoke<void>("voice_prepare");
 }
+
+/** Text while the user speaks. Everything heard so far comes each time. */
+export const voiceLiveApi: LiveApi = {
+  start: async (id, heard) => {
+    const channel = new Channel<string>();
+    channel.onmessage = heard;
+    await invoke<void>("voice_live_start", { id, heard: channel });
+  },
+  feed: async (id, pcm) =>
+    invoke<void>("voice_live_feed", { id, pcmBase64: bytesToBase64(pcm) }),
+  end: async (id) => invoke<void>("voice_live_end", { id }),
+};
 
 /** Runs the chosen model on this machine. The audio is not sent anywhere. */
 export function transcribeWav(wav: Uint8Array): Promise<string> {

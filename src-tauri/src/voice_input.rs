@@ -7,7 +7,8 @@
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::mpsc::{channel, Sender};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use base64::Engine as _;
 use fibril_voice::download::{download, Progress};
@@ -15,6 +16,7 @@ use fibril_voice::settings::{self, VoiceChoice};
 use fibril_voice::speech::IDLE;
 use fibril_voice::{engine, find, wav, Speech, VoiceModel, MODELS};
 use serde::Serialize;
+use tauri::ipc::Channel;
 use tauri::{AppHandle, Emitter, Manager};
 
 const PROGRESS_EVENT: &str = "fibril:voice-model-progress";
@@ -96,11 +98,76 @@ pub async fn voice_prepare(app: AppHandle) -> Result<(), String> {
     .await
 }
 
+/// The recording that shows its text while it goes on. One at a time.
+struct Live {
+    id: String,
+    sound: Sender<Vec<f32>>,
+    ended: Arc<AtomicBool>,
+}
+
+static LIVE: Mutex<Option<Live>> = Mutex::new(None);
+
+/// Starts text while the user speaks: everything heard so far goes to `heard`
+/// each time it changes. A model that cannot do this sends nothing.
+#[tauri::command]
+pub fn voice_live_start(app: AppHandle, id: String, heard: Channel<String>) -> Result<(), String> {
+    let dir = voice_dir(&app)?;
+    let model = chosen(&settings::load(&dir))?;
+    let (sound, incoming) = channel();
+    let ended = Arc::new(AtomicBool::new(false));
+    let live = Live {
+        id,
+        sound,
+        ended: ended.clone(),
+    };
+    if let Some(old) = lock_live().replace(live) {
+        old.ended.store(true, Ordering::SeqCst);
+    }
+    std::thread::spawn(move || {
+        // What goes wrong here shows when the recording is transcribed.
+        let _ = speech().live(model, &dir, &incoming, &ended, |text| {
+            let _ = heard.send(text);
+        });
+        unload_when_idle();
+    });
+    Ok(())
+}
+
+/// The next piece of sound: base64 of 16 kHz mono 16-bit samples.
+#[tauri::command]
+pub fn voice_live_feed(id: String, pcm_base64: String) -> Result<(), String> {
+    let samples = wav::from_pcm16(&decode(&pcm_base64)?);
+    if let Some(live) = lock_live().as_ref().filter(|live| live.id == id) {
+        let _ = live.sound.send(samples);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn voice_live_end(id: String) {
+    let mut live = lock_live();
+    if live.as_ref().is_some_and(|live| live.id == id) {
+        end(&mut live);
+    }
+}
+
+fn lock_live() -> std::sync::MutexGuard<'static, Option<Live>> {
+    LIVE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// A live text holds the model, so whatever else needs it ends that first.
+fn end(live: &mut Option<Live>) {
+    if let Some(live) = live.take() {
+        live.ended.store(true, Ordering::SeqCst);
+    }
+}
+
 /// Transcribe one recording. `wav_base64` is a 16 kHz mono 16-bit PCM WAV.
 #[tauri::command]
 pub async fn voice_transcribe(app: AppHandle, wav_base64: String) -> Result<String, String> {
     blocking(move || {
         let samples = wav::samples(&decode(&wav_base64)?)?;
+        end(&mut lock_live());
         let dir = voice_dir(&app)?;
         let choice = settings::load(&dir);
         let text = speech().transcribe(chosen(&choice)?, &dir, &samples, &choice.words);
@@ -153,6 +220,7 @@ pub fn voice_select_model(app: AppHandle, id: String) -> Result<(), String> {
 pub async fn voice_delete_model(app: AppHandle, id: String) -> Result<(), String> {
     let model = known(&id)?;
     blocking(move || {
+        end(&mut lock_live());
         speech().unload();
         match std::fs::remove_file(model.path(&voice_dir(&app)?)) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),

@@ -21,10 +21,15 @@ pub fn samples(wav: &[u8]) -> Result<Vec<f32>, String> {
     if !valid {
         return Err("Recording is not 16 kHz mono 16-bit WAV.".into());
     }
-    Ok(wav[HEADER_BYTES..]
+    Ok(from_pcm16(&wav[HEADER_BYTES..]))
+}
+
+/// Little-endian 16-bit samples as samples from -1 to 1.
+pub fn from_pcm16(bytes: &[u8]) -> Vec<f32> {
+    bytes
         .chunks_exact(2)
         .map(|pair| f32::from(i16::from_le_bytes([pair[0], pair[1]])) / 32_768.0)
-        .collect())
+        .collect()
 }
 
 #[cfg(test)]

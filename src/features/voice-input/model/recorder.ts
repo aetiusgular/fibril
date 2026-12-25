@@ -1,4 +1,5 @@
 import { IS_MAC } from "../../../platform/tauri/platform";
+import type { LiveSession, StartLive } from "./liveSound";
 import { recordingToWav } from "./wav";
 
 /** A recording stops itself and transcribes after five minutes. */
@@ -27,12 +28,26 @@ export type AudioCapture = {
   cancel: () => void;
 };
 
-export type OpenCapture = (maxSeconds: number) => Promise<AudioCapture>;
+export type OpenCapture = (
+  maxSeconds: number,
+  /** Gets each piece of sound as it is recorded. */
+  onSound?: (samples: Float32Array, sampleRate: number) => void,
+) => Promise<AudioCapture>;
+
+/** What a recording tells the message box. */
+export type RecorderEvents = {
+  /** Everything heard so far, while recording. */
+  onLive?: (text: string) => void;
+  /** The recording is over and has no text: canceled, too short or silent. */
+  onNothing?: () => void;
+};
 
 export type RecorderDeps = {
   open: OpenCapture;
   /** Text for a 16 kHz mono 16-bit WAV. */
   transcribe: (wav: Uint8Array) => Promise<string>;
+  /** Text while recording. Without it, text comes at the end only. */
+  live?: StartLive;
   now?: () => number;
   setTimer?: (run: () => void, ms: number) => unknown;
   clearTimer?: (timer: unknown) => void;
@@ -51,6 +66,7 @@ export class VoiceRecorder {
   private phase: VoicePhase = IDLE;
   private listeners = new Set<() => void>();
   private capture: AudioCapture | null = null;
+  private live: LiveSession | null = null;
   private generation = 0;
   private timer: unknown = null;
   private readonly now: () => number;
@@ -61,6 +77,7 @@ export class VoiceRecorder {
   constructor(
     private readonly deps: RecorderDeps,
     private readonly onText: (text: string) => void,
+    private readonly events: RecorderEvents = {},
   ) {
     this.now = deps.now ?? (() => Date.now());
     this.setTimer =
@@ -106,7 +123,9 @@ export class VoiceRecorder {
     this.set({ kind: "starting" });
     let capture: AudioCapture;
     try {
-      capture = await this.deps.open(this.maxMs / 1000);
+      capture = await this.deps.open(this.maxMs / 1000, (samples, rate) => {
+        if (generation === this.generation) this.live?.push(samples, rate);
+      });
     } catch (error) {
       if (generation === this.generation) {
         this.set({ kind: "error", message: microphoneError(error) });
@@ -118,6 +137,12 @@ export class VoiceRecorder {
       return;
     }
     this.capture = capture;
+    this.live =
+      this.deps.live?.((text) => {
+        if (generation === this.generation && this.phase.kind === "recording") {
+          this.events.onLive?.(text);
+        }
+      }) ?? null;
     this.timer = this.setTimer(() => {
       if (generation === this.generation) void this.stop();
     }, this.maxMs);
@@ -132,6 +157,7 @@ export class VoiceRecorder {
     const audio = this.release()?.finish();
     if (!audio || elapsed < MIN_RECORDING_MS) {
       this.set(IDLE);
+      this.events.onNothing?.();
       return;
     }
     this.set({ kind: "transcribing" });
@@ -141,6 +167,7 @@ export class VoiceRecorder {
       if (generation !== this.generation) return;
       this.set(IDLE);
       if (text) this.onText(text);
+      else this.events.onNothing?.();
     } catch (error) {
       if (generation !== this.generation) return;
       this.set({ kind: "error", message: errorText(error) });
@@ -151,7 +178,9 @@ export class VoiceRecorder {
   cancel(): void {
     this.generation += 1;
     this.release()?.cancel();
+    const dropped = this.active;
     if (this.phase.kind !== "idle") this.set(IDLE);
+    if (dropped) this.events.onNothing?.();
   }
 
   /** Clear an error without starting. */
@@ -167,6 +196,8 @@ export class VoiceRecorder {
   private release(): AudioCapture | null {
     if (this.timer != null) this.clearTimer(this.timer);
     this.timer = null;
+    this.live?.end();
+    this.live = null;
     const capture = this.capture;
     this.capture = null;
     return capture;

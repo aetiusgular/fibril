@@ -36,3 +36,35 @@ fn hears_a_real_recording() {
     }
     speech.close();
 }
+
+/// Sound arrives as fast as someone speaks, in the pieces the app sends.
+#[test]
+#[ignore = "needs a downloaded model"]
+fn gives_text_while_someone_speaks() {
+    let var = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("set {name}"));
+    let dir = PathBuf::from(var("FIBRIL_VOICE_DIR"));
+    let model = find(DEFAULT_MODEL).unwrap();
+    let pcm = wav::samples(&std::fs::read(var("FIBRIL_VOICE_WAV")).unwrap()).unwrap();
+    let speech = Speech::default();
+    speech.prepare(model, &dir).unwrap();
+    let (send, sound) = std::sync::mpsc::channel();
+    let ended = std::sync::atomic::AtomicBool::new(false);
+    let start = Instant::now();
+    let mut last = String::new();
+    std::thread::scope(|scope| {
+        scope.spawn(move || {
+            for piece in pcm.chunks(2_730) {
+                std::thread::sleep(std::time::Duration::from_millis(170));
+                let _ = send.send(piece.to_vec());
+            }
+        });
+        speech
+            .live(model, &dir, &sound, &ended, |text| {
+                println!("{:>6} ms: {text}", start.elapsed().as_millis());
+                last = text;
+            })
+            .unwrap();
+    });
+    assert!(last.split(' ').count() > 5, "{last}");
+    speech.close();
+}

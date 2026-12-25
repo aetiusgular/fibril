@@ -28,6 +28,8 @@ type Probe = {
   canceled: number;
   reportProgress: ((progress: ModelProgress) => void) | null;
   finishDownload: (() => void) | null;
+  /** What the model has heard so far. */
+  hear: ((text: string) => void) | null;
 };
 const probe: Probe = {
   transcribed: [],
@@ -36,6 +38,7 @@ const probe: Probe = {
   canceled: 0,
   reportProgress: null,
   finishDownload: null,
+  hear: null,
 };
 (window as unknown as { __voice: Probe }).__voice = probe;
 
@@ -98,7 +101,14 @@ function ComposerFixture() {
           <div className="flex shrink-0 items-center gap-1">
             <VoiceInputButton
               textareaRef={field}
-              deps={{ supported: true, open }}
+              deps={{
+                supported: true,
+                open,
+                live: (heard) => {
+                  probe.hear = heard;
+                  return { push: () => {}, end: () => {} };
+                },
+              }}
             />
             <button
               type="button"

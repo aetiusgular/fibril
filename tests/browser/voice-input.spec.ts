@@ -149,3 +149,43 @@ test("Settings, Voice shows what is missing and downloads the model with progres
   await page.getByRole("button", { name: "Test microphone" }).click();
   await expect(page.getByText("Heard you. Peak level 10%.")).toBeVisible();
 });
+
+test("words appear while speaking and leave the user's own typing alone", async ({
+  page,
+}) => {
+  await page.goto(FIXTURE);
+  const field = page.getByRole("textbox", { name: "Message" });
+  const hear = (text: string) =>
+    page.evaluate(
+      (value) =>
+        (
+          window as unknown as { __voice: { hear: (text: string) => void } }
+        ).__voice.hear(value),
+      text,
+    );
+  await field.click();
+  await page.keyboard.press("End");
+  await page.keyboard.press("ControlOrMeta+Shift+M");
+  await expect(page.getByRole("timer")).toBeVisible();
+  await hear("the log in");
+  await expect(field).toHaveValue("Fix the log in");
+  await hear("the login bug");
+  await expect(field).toHaveValue("Fix the login bug");
+  // Typed at the start while the text goes on.
+  await page.keyboard.press("Home");
+  await page.keyboard.type("Now: ");
+  await hear("the login bug on Linux");
+  await expect(field).toHaveValue("Now: Fix the login bug on Linux");
+  await page.keyboard.type("please ");
+  await expect(field).toHaveValue("Now: please Fix the login bug on Linux");
+  // Deleting everything by hand is not sending: the recording goes on.
+  await page.keyboard.press("ControlOrMeta+A");
+  await page.keyboard.press("Delete");
+  await page.waitForTimeout(400);
+  await expect(page.getByRole("timer")).toBeVisible();
+  await hear("the login bug on Linux today");
+  await expect(field).toHaveValue("today");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "Voice input" })).toBeVisible();
+  await expect(field).toHaveValue("");
+});
