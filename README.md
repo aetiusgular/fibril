@@ -2,7 +2,7 @@
 
 <p align="center">A desktop app for coding agents, sorted by chat.</p>
 
-<p align="center"><b><a href="https://github.com/aetiusgular/fibril/releases/download/v0.1.0/Fibril-0.1.0-mac.dmg">Download for Mac</a></b> (Apple silicon, macOS 13 or newer)</p>
+<p align="center"><b><a href="https://github.com/aetiusgular/fibril/releases/download/v0.1.0/Fibril-0.1.0-mac.dmg">Download for Mac</a></b> (Apple silicon, macOS 13 or newer)<br /><b>Download for Linux</b> (x86-64): <a href="https://github.com/aetiusgular/fibril/releases/download/v0.1.0/Fibril-0.1.0-linux-x86_64.deb">.deb</a>, <a href="https://github.com/aetiusgular/fibril/releases/download/v0.1.0/Fibril-0.1.0-linux-x86_64.rpm">.rpm</a>, <a href="https://github.com/aetiusgular/fibril/releases/download/v0.1.0/Fibril-0.1.0-linux-x86_64.AppImage">AppImage</a></p>
 
 <p align="center">
   <img width="1280" alt="Fibril with chats from two projects side by side" src="docs/screenshot.png" />
@@ -11,7 +11,7 @@
 Fibril runs the coding agents you already have, with your own sign-ins or your own local models. Every chat from every project is in one list. You can switch the agent in the middle of a chat, put chats from different projects next to each other, and read the whole command or the whole change before you allow it.
 
 > [!NOTE]
-> Fibril is early. The Mac download is a first test version: it was tried on macOS 27 only, and it does not update itself. On Linux, where Fibril was built and tested, it runs from source. Computer use has been tried with Claude Code on macOS, and with Codex and Pi with a local model on Linux with X11, with calculators and Docker Desktop; Wayland has not. The iOS simulator tab works with an iPhone 18 Pro on iOS 27.3; the Android tab has only been tried with a stand-in for a phone. Voice input works on macOS; on Linux it has only been tried with a synthetic voice. Agents in the browser tab have been tried with Claude Code, Codex, Pi and OpenCode. Nobody has tried Windows.
+> Fibril is early, and the downloads are a first test version that does not update itself. The Mac app was tried on macOS 27 only. The Linux packages were installed and started on Ubuntu 22.04 and 24.04, Debian 13 and Fedora 45; the features were tested on Debian 13, from source. Computer use has been tried with Claude Code on macOS, and with Codex and Pi with a local model on Linux with X11, with calculators and Docker Desktop; Wayland has not. The iOS simulator tab works with an iPhone 18 Pro on iOS 27.3; the Android tab has only been tried with a stand-in for a phone. Voice input works on macOS; on Linux it has only been tried with a synthetic voice. Agents in the browser tab have been tried with Claude Code, Codex, Pi and OpenCode. Nobody has tried Windows.
 
 ## What it does
 
@@ -21,7 +21,7 @@ Fibril runs the coding agents you already have, with your own sign-ins or your o
 - **Tabs next to the chat.** Terminal, browser, Markdown, files, and an Android phone or iOS simulator. Drag a tab to split. Two projects can share a split.
 - **Pictures and videos in an answer.** They show in the chat, and a video that is still being written opens once it is done. On Linux, videos need the GStreamer plugins of your system (on Debian and Ubuntu `gstreamer1.0-plugins-good` and `gstreamer1.0-libav`).
 - **Agents in the browser tab.** Claude Code, Codex, Pi and OpenCode can open a page in a tab and click, type and take pictures there while you watch. They ask before each new site, except for servers on this computer. Take the page over, give it back or stop them at any time. Chats on another machine do not have this yet.
-- **Agents in your other apps.** An agent can click and type in an app you allow for that chat, while the panel shows the app live. Stop it or take the app away at any time. It works with Claude Code, Codex and Pi, also with a local model that cannot read pictures. macOS and Linux with X11. The Mac download has the helper this needs; if you build Fibril yourself, [build it too](docs/building.md#computer-use).
+- **Agents in your other apps.** An agent can click and type in an app you allow for that chat, while the panel shows the app live. Stop it or take the app away at any time. It works with Claude Code, Codex and Pi, also with a local model that cannot read pictures. macOS and Linux with X11. The Mac download has the helper this needs. On Linux, or if you build Fibril yourself, [build it too](docs/building.md#computer-use).
 - **Projects.** Each has its chats, instructions, scheduled tasks and files.
 - **Your other machines.** Let a chat run on a desktop or a server that stays on, over SSH, with the models and sign-ins that are there. It goes on when you close Fibril ([how it works](docs/remote-access.md)).
 - **Artifacts.** The documents, pages and pictures your agents made, with their versions.
@@ -38,11 +38,20 @@ Fibril runs the coding agents you already have, with your own sign-ins or your o
 
 Fibril starts the agents' own programs and does not sell tokens. For local models, point Pi or OpenCode at your server (llama.cpp, llama-swap, Ollama, LM Studio, vLLM).
 
-## Install on a Mac
+## Install
 
-1. Install at least one agent and sign in to it ([agent setup](docs/providers.md)). Fibril comes with none.
-2. [Download Fibril](https://github.com/aetiusgular/fibril/releases/download/v0.1.0/Fibril-0.1.0-mac.dmg), open the file and drag Fibril to Applications.
-3. Open it. macOS asks once because it came from the internet. Apple has checked this version for malware.
+First install at least one agent and sign in to it ([agent setup](docs/providers.md)). Fibril comes with none.
+
+**Mac**
+
+1. [Download Fibril](https://github.com/aetiusgular/fibril/releases/download/v0.1.0/Fibril-0.1.0-mac.dmg), open the file and drag Fibril to Applications.
+2. Open it. macOS asks once because it came from the internet. Apple has checked this version for malware.
+
+**Linux**
+
+- Ubuntu 22.04 or newer, Debian 13: download the [.deb](https://github.com/aetiusgular/fibril/releases/download/v0.1.0/Fibril-0.1.0-linux-x86_64.deb), then `sudo apt install ./Fibril-0.1.0-linux-x86_64.deb`
+- Fedora: download the [.rpm](https://github.com/aetiusgular/fibril/releases/download/v0.1.0/Fibril-0.1.0-linux-x86_64.rpm), then `sudo dnf install ./Fibril-0.1.0-linux-x86_64.rpm`
+- Others: download the [AppImage](https://github.com/aetiusgular/fibril/releases/download/v0.1.0/Fibril-0.1.0-linux-x86_64.AppImage), make it executable and run it. It uses your system's WebKitGTK 4.1 and needs glibc 2.35 or newer.
 
 For a newer version, download it again and put it over the old one. Your chats stay. Tell us what went wrong in [an issue](https://github.com/aetiusgular/fibril/issues).
 
