@@ -151,5 +151,11 @@ describe("derm, as an engine from outside", () => {
 
   it("stops with a reason when derm is not there", () => {
     expect(() => ask(request(), "/no/derm")).toThrow(/derm was not found/);
+    // One that is there but cannot run or read its log is not the same as a chat without a record.
+    const broken = join(mkdtempSync(join(tmpdir(), "derm-")), "derm");
+    writeFileSync(broken, "#!/bin/sh\necho 'the log is damaged' >&2; exit 2\n");
+    expect(() => ask(request(), broken)).toThrow(/could not be started/);
+    chmodSync(broken, 0o755);
+    expect(() => ask(request(), broken)).toThrow(/the log is damaged/);
   });
 });

@@ -1571,3 +1571,30 @@ describe("subagent model labels", () => {
       expect(subagentModelName(row(model))).toBeUndefined();
   });
 });
+
+describe("looking back after a handoff", () => {
+  const look = (title: string, kind?: string): Block => ({
+    id: title,
+    role: "tool",
+    text: title,
+    tool: { title, kind, status: "completed" },
+  });
+
+  it("says so, however the agent names the step", () => {
+    for (const block of [
+      look("mcp__fibril_history__read_history", "read"),
+      look("Read mcp__fibril_history__read_history", "read"),
+      look("fibril_history.read_history", "mcp"),
+      look("fibril_history: read_history"),
+      look("read_history", "mcp"),
+      look("fibril_history:read_history", "other"),
+      look("read history from Fibril history, search: row 42", "mcp"),
+    ]) {
+      expect(toolCallLabel(block)).toBe("Look back in this chat");
+      expect(workSummaryLine([block])).toBe("Looked back in this chat");
+    }
+    expect(toolCallLabel(look("Read read_history.md", "read"))).not.toContain(
+      "Look back",
+    );
+  });
+});

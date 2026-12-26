@@ -56,6 +56,12 @@ describe("the history a new agent gets", () => {
     expect(buildHistory(historyEntries([refused]), 5000).text).toContain("rm -rf build [refused by the person]");
   });
 
+  it("names a look back, and does not repeat what it read", () => {
+    const look: Block = { id: "l", role: "tool", text: "Read mcp__fibril_history__read_history", tool: { kind: "read", status: "completed", detail: "row 1 row 2" } };
+    const [entry] = historyEntries([look]);
+    expect(entry).toMatchObject({ line: "Looked back in this chat", text: "Looked back in this chat" });
+  });
+
   it("is sized for the model that gets it", () => {
     expect(historyBudget({ yours: false })).toBe(96_000);
     expect(historyBudget({ yours: true })).toBe(24_000);

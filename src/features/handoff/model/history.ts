@@ -1,5 +1,6 @@
 import { redactSecrets as redactKeys } from "../../project-memory/model/memoryText";
 import { redactSecrets as redactOptions } from "../../skill-recording/model/sessionOutline";
+import { isLookBack } from "./historyTool";
 import { HARNESS_TITLE, type Block } from "../../sessions/model/session";
 
 /**
@@ -36,9 +37,12 @@ const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 const cut = (text: string, max: number) => (text.length <= max ? text : `${text.slice(0, max).trimEnd()} [cut, ${text.length - max} more characters]`);
 /** The end of an output says how it went. */
 const tail = (text: string, max: number) => { const line = oneLine(text); return line.length <= max ? line : `[…] ${line.slice(-max)}`; };
+const LOOKED = "Looked back in this chat";
 const failed = (block: Block) => /fail|error|denied|cancel/i.test(block.tool?.status ?? "") || block.approval?.decided === "deny";
 
-function step(block: Block): Pick<HistoryEntry, "text" | "line"> | null {
+function step(block: Block): Pick<HistoryEntry, "text" | "line"> {
+  // What it read is in here already.
+  if (isLookBack(block.text || block.tool?.title)) return { line: LOOKED, text: LOOKED };
   const command = block.tool?.command?.trim();
   const title = oneLine(block.tool?.title || block.text) || "Step";
   const where = block.tool?.preview?.path ?? "";
@@ -71,7 +75,7 @@ export function historyEntries(blocks: readonly Block[]): HistoryEntry[] {
     else if (block.role === "tasks") add("plan", block.taskList?.items?.length ? block.taskList.items.map((item) => `- [${item.status === "completed" ? "x" : " "}] ${item.text}`).join("\n") : block.text);
     else if (block.role === "tool" || block.role === "approval") {
       const said = step(block);
-      if (said) add("step", said.text, said.line);
+      add("step", said.text, said.line);
     } else if (block.role === "image") add("step", `Picture: ${block.image?.name ?? block.text}`);
   }
   return out;

@@ -8,6 +8,7 @@ import {
   isWeakToolTitle,
 } from "../../../integrations/harness/core/preview";
 import { leafName } from "../../files/model/fileName";
+import { isLookBack } from "../../handoff/model/historyTool";
 import {
   displayPath,
   pathKey,
@@ -63,7 +64,11 @@ export function toolCallState(block: Block): ToolCallState {
   return "pending";
 }
 
+const looksBackStep = (block: Block) =>
+  isLookBack(block.text || block.tool?.title);
+
 export function toolCallLabel(block: Block, cwd?: string): string {
+  if (looksBackStep(block)) return "Look back in this chat";
   const preview = block.tool?.preview;
   const path = preview?.path
     ? displayPath(preview.path, cwd)
@@ -664,7 +669,7 @@ export function toolCategory(block: Block): ActivityWorkKind {
   const preview = block.tool?.preview;
   const label = toolCallLabel(block);
   // A step of a connection, whatever its name says it finds or writes there.
-  if (kind === "mcp") return "other";
+  if (kind === "mcp" || looksBackStep(block)) return "other";
   if (isAgentTool(kind, title)) return "agent";
   if (isEditTool(kind, title, preview)) return "edit";
   if (isSearchTool(kind, title, preview)) return "research";
@@ -777,6 +782,8 @@ type PhaseTally = {
   backgroundLive: number;
   agents: number;
   others: number;
+  /** Those of them that looked into this chat's own past. */
+  looksBack: number;
   /** Interjections the turn absorbed. Status rows count nowhere. */
   notes: number;
 };
@@ -796,6 +803,7 @@ function tallySteps(steps: Block[]): PhaseTally {
     backgroundLive: 0,
     agents: 0,
     others: 0,
+    looksBack: 0,
     notes: 0,
   };
   for (const block of steps) {
@@ -842,6 +850,7 @@ function tallySteps(steps: Block[]): PhaseTally {
         break;
       default:
         tally.others += 1;
+        if (looksBackStep(block)) tally.looksBack += 1;
     }
   }
   return tally;
@@ -894,6 +903,8 @@ function workSummary(
           : "Ran a subagent"
         : `${live ? "Running" : "Ran"} ${tally.agents} subagents`;
     default:
+      if (tally.looksBack === tally.others)
+        return `${live ? "Looking" : "Looked"} back in this chat`;
       return tally.others === 1
         ? live
           ? "Running a tool"

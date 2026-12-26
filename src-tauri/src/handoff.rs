@@ -121,9 +121,17 @@ fn run_engine(
     }
     let path = crate::acp_agents::resolve_program(program)
         .ok_or_else(|| format!("{program} was not found on this computer."))?;
+    // No shell reads the command, so what a person means by ~/ is put in here.
+    let args: Vec<String> = args
+        .iter()
+        .map(|arg| match arg.starts_with("~/") {
+            true => crate::fs::expand_home(arg).to_string_lossy().into_owned(),
+            false => arg.clone(),
+        })
+        .collect();
     let output = crate::harness::exec_output_with_stdin(
         &path.to_string_lossy(),
-        args,
+        &args,
         Some("~"),
         timeout,
         Some(input.as_bytes()),
@@ -412,6 +420,17 @@ mod tests {
         assert_eq!(run("cat", &long, 10).unwrap(), long);
         assert_eq!(run("echo no; exit 0", &long, 10).unwrap(), "no\n");
         assert_eq!(run("echo why >&2; exit 3", "", 10).unwrap_err(), "why");
+        let home = run_engine(
+            "/bin/echo",
+            &["~/x.mjs".into(), "a~/b".into()],
+            "",
+            Duration::from_secs(5),
+        )
+        .unwrap();
+        assert!(
+            home.starts_with('/') && home.ends_with("/x.mjs a~/b\n"),
+            "{home}"
+        );
         assert!(run("sleep 30", &long, 1).unwrap_err().contains("timed out"));
         assert!(run_engine("./here", &[], "", Duration::from_secs(1)).is_err());
     }

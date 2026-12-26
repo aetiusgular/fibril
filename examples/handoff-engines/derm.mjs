@@ -45,8 +45,10 @@ async function records(ids) {
       });
     } catch (error) {
       if (error.code === "ENOENT") throw new Error("derm was not found. Install it, or set DERM_BIN to its full path.");
-      // No log for this conversation.
-      return [];
+      if (typeof error.code !== "number") throw new Error(`derm could not be started: ${line(error.message)}`);
+      // Most conversations have no log of their own. The daemon's has to be readable.
+      if (args.length) return [];
+      throw new Error(`derm audit export: ${line(error.stderr || error.message)}`);
     }
   };
   const plain = ids.filter((id) => /^[A-Za-z0-9_-]{1,128}$/.test(id));

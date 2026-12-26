@@ -26,7 +26,7 @@ export function HandoffEngines() {
     return (
       <li key={engine?.id ?? "own"} data-handoff-engine={engine?.name ?? "Fibril"} className="flex min-h-[54px] items-center gap-3 border-b border-cs-line py-2 text-[13px]">
         <label className="flex min-w-0 flex-1 items-center gap-3">
-          <input type="radio" name="handoff-engine" checked={on} onChange={() => chooseEngine(engine?.id ?? null)} className="accent-[var(--cs-local)]" />
+          <input type="radio" name="handoff-engine" checked={on} onChange={() => chooseEngine(engine?.id ?? null)} className="size-4 shrink-0 accent-[var(--color-cs-local)]" />
           <span className="min-w-0">
             <span className="block text-sm font-medium">{engine?.name ?? "Fibril"}</span>
             <span className={`block truncate text-cs-muted ${engine ? "font-mono text-xs" : ""}`} title={engine?.command.join(" ")}>{engine ? engine.command.join(" ") : "The chat itself, sized to the new model, and a way to look up the rest."}</span>

@@ -479,6 +479,8 @@ export type PersistedSessionTools = {
   modelProvider?: string;
   gatewayOn?: string[];
   permissionsProfile?: string;
+  /** A switch that was picked and not sent yet; without it the next agent would be told nothing. */
+  pendingSwitch?: PendingHarnessSwitch;
 };
 
 /** A standing answer for one tool's approval requests in one chat. */

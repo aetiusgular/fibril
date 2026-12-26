@@ -43,6 +43,7 @@ import type {
   GeneratedImageMeta,
   HarnessId,
   HandoffMeta,
+  PendingHarnessSwitch,
   HandoffStatus,
   InterjectionMeta,
   LinkedWorkItem,
@@ -331,6 +332,7 @@ function persistedSessionTools(
   const modelProvider = sanitizeModelProvider(source?.modelProvider);
   const gatewayOn = sanitizeGatewayOn(source?.gatewayOn);
   const permissionsProfile = sanitizeModelProvider(source?.permissionsProfile);
+  const pendingSwitch = sanitizePendingSwitch(source?.pendingSwitch);
   if (
     !extraDirs &&
     !disabledMcpServers &&
@@ -340,6 +342,7 @@ function persistedSessionTools(
     !modelProvider &&
     !gatewayOn
     && !permissionsProfile
+    && !pendingSwitch
   ) {
     return undefined;
   }
@@ -352,6 +355,32 @@ function persistedSessionTools(
     ...(modelProvider ? { modelProvider } : {}),
     ...(gatewayOn ? { gatewayOn } : {}),
     ...(permissionsProfile ? { permissionsProfile } : {}),
+    ...(pendingSwitch ? { pendingSwitch } : {}),
+  };
+}
+
+function sanitizePendingSwitch(
+  value: unknown,
+): PendingHarnessSwitch | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const from = value as Partial<PendingHarnessSwitch>;
+  if (!(HARNESSES as string[]).includes(from.from ?? "")) return undefined;
+  if (typeof from.fromModel !== "string" || !from.fromModel) return undefined;
+  const id = (text: unknown) =>
+    typeof text === "string" && isPersistableId(text) ? text : undefined;
+  const session = id(from.fromProviderSessionId);
+  const account = id(from.fromProviderAccountId);
+  return {
+    from: from.from!,
+    fromModel: from.fromModel,
+    fromSettings:
+      from.fromSettings && typeof from.fromSettings === "object"
+        ? from.fromSettings
+        : {},
+    ...(session ? { fromProviderSessionId: session } : {}),
+    ...(account ? { fromProviderAccountId: account } : {}),
+    ...(from.skipOutgoingRecap === true ? { skipOutgoingRecap: true } : {}),
+    ...(from.recapOnly === true ? { recapOnly: true } : {}),
   };
 }
 
