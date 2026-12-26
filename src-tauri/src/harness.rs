@@ -1248,6 +1248,7 @@ pub fn harness_spawn(
     // [w3-c] child-env
     crate::computer_use::configure_child(&app, &session_id, &args, &mut cmd);
     crate::control::configure_child(&app, &session_id, &mut cmd);
+    say_who_answers(&mut cmd, binary_provider.as_deref());
 
     let mut child =
         spawn_managed(&mut cmd).map_err(|e| format!("Failed to start {command}: {e}"))?;
@@ -1946,6 +1947,7 @@ const KILL_ALL_GRACE: Duration = Duration::from_millis(300);
 #[cfg(not(windows))]
 const KILL_ALL_KILL_WAIT: Duration = Duration::from_millis(150);
 const HARNESS_PARENT_ENV: &str = "FIBRIL_HARNESS_PARENT";
+const PERSON_ANSWERS_ENV: &str = "FIBRIL_PERSON_ANSWERS";
 
 /// An interactive shell has to source the user's whole rc file; nvm alone can
 /// take a second.
@@ -1978,6 +1980,16 @@ fn isolate_child(cmd: &mut Command) {
     #[cfg(not(any(unix, windows)))]
     {
         let _ = cmd;
+    }
+}
+
+/// Tells a program that stands between Fibril and Pi that only the person answers what an
+/// extension of Pi's asks. Of another agent it says nothing, and a variable of the
+/// person's or a project's doesn't either: Fibril can answer that agent's questions itself.
+fn say_who_answers(cmd: &mut Command, provider: Option<&str>) {
+    cmd.env_remove(PERSON_ANSWERS_ENV);
+    if provider == Some("pi") {
+        cmd.env(PERSON_ANSWERS_ENV, "1");
     }
 }
 
@@ -3979,7 +3991,13 @@ mod tests {
             own.map(|(_, value)| value.map(|v| v.to_string_lossy().into_owned()))
         };
         assert_eq!(said(Some("pi")), Some(Some("1".to_string())));
-        for other in [Some("claude"), Some("codex"), Some("omp"), Some("acp"), None] {
+        for other in [
+            Some("claude"),
+            Some("codex"),
+            Some("omp"),
+            Some("acp"),
+            None,
+        ] {
             assert_eq!(said(other), Some(None), "{other:?}");
         }
     }
