@@ -358,7 +358,8 @@ function AskCard({ block, cwd, harness, onApproval, renderQuestion }: Shared & {
         <p className="min-w-0 text-sm font-medium leading-5">{ask.title}</p>
         {/* Its own full line, so a long command is not squeezed beside the buttons. A narrow card has it above them. */}
         <div className="min-w-0 pr-1 @min-[540px]:order-last @min-[540px]:col-span-2">
-          <AskedText text={ask.detail} />
+          {/* How long it waits can stand at its end. */}
+          <AskedText text={ask.detail} lines={approval.personOnly ? Infinity : undefined} />
           {approval.reason ? <p className="cs-scroll max-h-20 overflow-auto whitespace-pre-wrap break-words pt-1 text-[13px] leading-[18px]">{harness ? HARNESS_TITLE[harness] : "It"} says: “{approval.reason}”</p> : null}
           {network ? <p className="break-all pt-0.5 text-xs text-cs-muted">Network access to <span className="font-mono">{network.host}</span> ({network.protocol})</p> : null}
         </div>
