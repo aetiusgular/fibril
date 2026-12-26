@@ -32,6 +32,13 @@ it("never asks for a yes to lines it does not mention", () => {
   expect(card.textContent).toContain("line 30");
   expect(card.textContent).toContain("12 more lines are not shown here.");
 });
+it("shows all of a question that only the person may answer, its end too", () => {
+  const text = `derm: allow bash?\n${"long input ".repeat(400)}\n${"a line\n".repeat(40)}No answer in 60 s counts as no.`;
+  show([{ id: "p", role: "tool", text, tool: { title: text, kind: "other" }, approval: { requestId: 7, personOnly: true } }], "pi");
+  const card = box.querySelector("[data-ask-card]")!;
+  expect(card.querySelector("pre")!.textContent).toBe(text);
+  expect([...card.querySelectorAll("button")].map((button) => button.textContent)).toEqual(["Deny", "Allow once"]);
+});
 it("gives the reason in the harness's own words", () => {
   show([edit({ reason: "retry without sandbox?" })]);
   expect(box.textContent).toContain("Codex says: “retry without sandbox?”");
