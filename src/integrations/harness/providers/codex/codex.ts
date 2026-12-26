@@ -17,6 +17,7 @@ import {
   unwatchChild,
   watchChild,
 } from "../../core/child";
+import { exitReason, keepPrinted } from "../../core/exitReason";
 import {
   addCodexTurnUsage,
   asRecord,
@@ -849,23 +850,32 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
     { includeJsonrpc: false, label: "codex" },
   );
 
+  const printed: string[] = [];
+  let initialized = false;
+  let ended: Error | undefined;
+
   watchChild(
     input.sessionId,
     (line) => rpc.pushLine(line),
     (code) => {
-      rpc.close(new Error("Codex app-server exited"));
+      // Only of one that did not start: later its last line can be an old warning.
+      ended = new Error(
+        exitReason("Codex app-server", initialized ? [] : printed),
+      );
+      rpc.close(ended);
       liveByThread.delete(input.sessionId);
       const live = liveRef.current;
       if (!live?.muteUpdates) {
         (live?.onEvent ?? input.onEvent)({ type: "session.ended", code });
       }
-      live?.turnFailed?.(new Error("Codex app-server exited"));
+      live?.turnFailed?.(ended);
       if (live) {
         clearServerRequests(live);
         live.turnDone = null;
         live.turnFailed = null;
       }
     },
+    (line) => keepPrinted(printed, line),
   );
 
   await spawnChild(
@@ -893,6 +903,7 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
         experimentalApi: true,
       },
     });
+    initialized = true;
     await rpc.notify("initialized", undefined);
     const model = nativeModelId(input.model);
     const serviceTier = input.modelSettings?.serviceTier;
@@ -1068,11 +1079,15 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
     }
     return live;
   } catch (error) {
+    // The write to a program that ended can fail before its end is known here.
+    if (!initialized && !ended) await pause(150);
     rpc.close(error instanceof Error ? error : new Error(String(error)));
     await stopCodexSession(input.sessionId);
-    throw error;
+    throw (!initialized && ended) || error;
   }
 }
+
+const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
 // How long opening a thread waits for this Codex's own route when Fibril
 // does not know it. A slower answer leaves the route unknown.

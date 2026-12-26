@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { exitReason } from "./piText";
+import { exitReason } from "./exitReason";
 
 describe("why Pi stopped", () => {
   it("says the last thing Pi printed, without its colors", () => {

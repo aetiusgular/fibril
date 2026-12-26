@@ -21,6 +21,7 @@ import {
   watchChild,
   writeChild,
 } from "../../core/child";
+import { exitReason, keepPrinted } from "../../core/exitReason";
 import {
   askUserQuestionAllowInput,
   asRecord,
@@ -920,6 +921,7 @@ async function ensureLive(
     chatFolders: chatFolders(input.cwd, input.extraDirs),
   };
   liveRef.current = live;
+  const printed: string[] = [];
 
   watchChild(
     input.sessionId,
@@ -954,6 +956,7 @@ async function ensureLive(
         current.initDone = null;
       }
     },
+    (line) => keepPrinted(printed, line),
   );
 
   await spawnChild(
@@ -990,6 +993,8 @@ async function ensureLive(
     // and Claude Code then tells the model that they are gone.
     await waitForServers(live, SERVERS_TIMEOUT_MS);
     if (live.lost) throw new LostConversation();
+    if (live.exited && !live.initialized && printed.length)
+      throw new Error(exitReason("Claude Code", printed));
     live.onEvent({
       type: "session.providerBound",
       providerSessionId: live.claudeSessionId,
@@ -999,11 +1004,16 @@ async function ensureLive(
   } catch (error) {
     // A program that ends at once says why on its way out, and what it said
     // can still be on its way here when the write to it fails.
-    if (canResume && !live.lost) await pause(150);
+    if (!live.initialized && !live.lost) await pause(150);
+    // Only of one that ended: what a program prints while it runs is no reason.
+    const why =
+      live.exited && !live.initialized && printed.length
+        ? new Error(exitReason("Claude Code", printed))
+        : error;
     const cancelled = cancelledThreads.has(input.sessionId);
     await stopClaudeSession(input.sessionId);
     if (cancelled) cancelledThreads.add(input.sessionId);
-    throw live.lost ? new LostConversation() : error;
+    throw live.lost ? new LostConversation() : why;
   }
 }
 
@@ -2535,7 +2545,7 @@ function waitForServers(live: Live, timeoutMs: number): Promise<void> {
 }
 
 function waitForInit(live: Live, timeoutMs: number): Promise<void> {
-  if (live.initialized) return Promise.resolve();
+  if (live.initialized || live.exited) return Promise.resolve();
   return new Promise((resolve) => {
     const timer = setTimeout(() => {
       live.initDone = null;

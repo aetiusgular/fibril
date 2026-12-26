@@ -26,7 +26,7 @@ import type { PiFlavor } from "./piFlavor";
 import { PiRpc } from "./piClient";
 import { piSubagentEvents } from "./piSubagents";
 import { beginAnew } from "../../core/recap";
-import { exitReason } from "./piText";
+import { exitReason, keepPrinted } from "../../core/exitReason";
 import {
   addPiTurnUsage,
   agentEndWillRetry,
@@ -629,8 +629,7 @@ async function startLive(
     },
     (line) => {
       console.debug(`[${flavor.id}]`, line);
-      printed.push(line);
-      if (printed.length > 20) printed.shift();
+      keepPrinted(printed, line);
     },
   );
 
