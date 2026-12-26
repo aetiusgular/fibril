@@ -39,6 +39,36 @@ it("shows all of a question that only the person may answer, its end too", () =>
   expect(card.querySelector("pre")!.textContent).toBe(text);
   expect([...card.querySelectorAll("button")].map((button) => button.textContent)).toEqual(["Deny", "Allow once"]);
 });
+it("takes a yes that only the person may give from a click of the mouse alone", () => {
+  const onApproval = vi.fn();
+  const press = (name: string, event?: { isTrusted: boolean; detail: number }) => {
+    const button = [...box.querySelectorAll("[data-ask-card] button")].find((item) => item.textContent === name) as HTMLButtonElement;
+    if (!event) return act(() => button.click());
+    const click = new MouseEvent("click", { bubbles: true, detail: event.detail });
+    Object.defineProperty(click, "isTrusted", { value: event.isTrusted });
+    act(() => void button.dispatchEvent(click));
+  };
+  const ask = (personOnly?: true) => {
+    onApproval.mockClear();
+    const block: Block = { id: "p", role: "tool", text: "May this run?", tool: { title: "May this run?", kind: "other" }, approval: { requestId: 7, ...(personOnly ? { personOnly } : {}) } };
+    act(() => root.render(createElement(WorkTrail, { blocks: [block], done: false, cwd: "/r", harness: "pi", onApproval, renderStep: () => null, renderQuestion: () => null, renderText: () => null })));
+  };
+  ask(true);
+  // A script, then Enter, Space or a press through the accessibility interface.
+  press("Allow once");
+  press("Allow once", { isTrusted: false, detail: 1 });
+  press("Allow once", { isTrusted: true, detail: 0 });
+  expect(onApproval).not.toHaveBeenCalled();
+  press("Allow once", { isTrusted: true, detail: 1 });
+  expect(onApproval).toHaveBeenCalledWith(7, "allow");
+  // A no is easy, and any other question is answered as before.
+  ask(true);
+  press("Deny");
+  expect(onApproval).toHaveBeenCalledWith(7, "deny");
+  ask();
+  press("Allow once");
+  expect(onApproval).toHaveBeenCalledWith(7, "allow");
+});
 it("gives the reason in the harness's own words", () => {
   show([edit({ reason: "retry without sandbox?" })]);
   expect(box.textContent).toContain("Codex says: “retry without sandbox?”");
