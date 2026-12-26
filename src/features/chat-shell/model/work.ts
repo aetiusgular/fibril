@@ -169,6 +169,8 @@ const COMMANDS: [RegExp, string][] = [
  */
 export function askFor(block: Block, harness?: HarnessId, cwd?: string): { title: string; detail: string } {
   const who = harness ? HARNESS_TITLE[harness] : "The agent";
+  // Words of an extension of the person's: shown as they are, whatever they sound like.
+  if (block.approval?.personOnly && !block.tool?.callId) return { title: `${who} is asking`, detail: block.text };
   const path = block.tool?.preview?.path ?? block.tool?.preview?.fileName;
   const category = isToolBlock(block) ? toolCategory(block) : "other";
   if (block.tool?.kind === "external_directory") {

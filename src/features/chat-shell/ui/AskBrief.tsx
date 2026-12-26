@@ -29,7 +29,7 @@ export function AskBrief({ block, session, onApproval, onOpen }: {
       {network ? <p className="break-all text-xs text-cs-muted">Network access to <span className="font-mono">{network.host}</span> ({network.protocol})</p> : null}
       {preview?.kind === "write" && preview.lines?.length ? <div className="relative z-10 -mx-3.5 mt-1 max-h-64 cs-well overflow-auto border-y border-cs-line"><DiffLines preview={preview} cwd={cwd} /></div> : null}
       <div className="relative z-10 flex min-w-0 items-center gap-2 py-1.5">
-        {approval.site || approval.signIn || approval.partial ? (
+        {approval.site || approval.signIn || approval.partial || approval.personOnly ? (
           // Its card in the chat has the page to look at first, or all of a long request.
           <button type="button" onClick={onOpen} className={YES}>Answer in the chat</button>
         ) : (

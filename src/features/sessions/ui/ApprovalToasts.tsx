@@ -217,9 +217,12 @@ export function ApprovalToastCard({
         ) : null}
         <span className="text-[11px] text-content/40">{harness}</span>
       </button>
-      {/* A sign-in is answered on its card, where the page can be opened. */}
+      {/* A sign-in is answered on its card, where the page can be opened, and
+          what only the person may answer where all of it stands. */}
       {notice.kind === "question" ||
-      (notice.kind === "approval" && notice.block?.approval?.signIn) ? null : (
+      (notice.kind === "approval" &&
+        (notice.block?.approval?.signIn ||
+          notice.block?.approval?.personOnly)) ? null : (
         <div className="flex gap-2 border-t border-stroke px-3.5 py-2.5">
           <button
             type="button"

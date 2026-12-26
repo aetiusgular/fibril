@@ -934,6 +934,17 @@ function attachApproval(
   session: Session,
   event: Extract<HarnessEvent, { type: "approval.requested" }>,
 ): Session {
+  if (event.personOnly && !event.callId) {
+    // Which step it is about is not known. Its own words stay whole, and no
+    // step that already ran gets it.
+    return appendBlock(session, {
+      id: crypto.randomUUID(),
+      role: "tool",
+      text: event.title,
+      tool: { title: event.title, kind: event.kind },
+      approval: approvalFromEvent(event),
+    });
+  }
   const index = findToolForApproval(session, event);
   if (index >= 0) {
     const blocks = session.blocks.slice();
