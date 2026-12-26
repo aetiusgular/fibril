@@ -557,6 +557,66 @@ describe("isRecoverableThreadResumeError", () => {
   });
 });
 
+describe("a call that a hook refused", () => {
+  // What Codex 0.180.0 sends then, for a command and for a server's tool alike:
+  // no step of its own, only this (recorded 26 Dec 2026).
+  const completed = (over: object = {}, entries: unknown = [{ kind: "feedback", text: "gate: rule * deny" }]) =>
+    mapCodexNotification("hook/completed", {
+      threadId: "t",
+      turnId: "u",
+      run: {
+        id: "pre-tool-use:0:/home/.codex/plugins/cache/x/x/0.2.3/hooks/hooks.json:call_08e74135",
+        eventName: "preToolUse",
+        handlerType: "command",
+        source: "plugin",
+        status: "blocked",
+        statusMessage: null,
+        entries,
+        ...over,
+      },
+    }).events;
+
+  it("shows as a failed step with the hook's reason", () => {
+    expect(completed()).toEqual([
+      {
+        type: "tool.updated",
+        callId: "call_08e74135",
+        title: "Refused by a hook",
+        kind: "other",
+        status: "failed",
+        detail: "gate: rule * deny",
+      },
+    ]);
+  });
+
+  it("shows all of a longer reason, as it was given", () => {
+    const text = "gate: input names a secret path; to answer it yourself, open `gate watch`";
+    expect(
+      completed({}, [
+        { kind: "warning", text: "slow" },
+        { kind: "feedback", text },
+        { kind: "feedback", text: "second" },
+      ]),
+    ).toMatchObject([{ detail: `${text}\nsecond` }]);
+  });
+
+  it("says so also where the hook gave no reason", () => {
+    for (const entries of [[], undefined, "no list", [null, { kind: "feedback" }]])
+      expect(completed({ entries })).toMatchObject([
+        { title: "Refused by a hook", status: "failed" },
+      ]);
+  });
+
+  it("is silent about a hook that let the call go, and about other events", () => {
+    expect(completed({ status: "completed" }, [])).toEqual([]);
+    expect(completed({ status: "failed" })).toEqual([]);
+    expect(completed({ eventName: "postToolUse" })).toEqual([]);
+    expect(completed({ eventName: "stop" })).toEqual([]);
+    expect(completed({ id: "" })).toEqual([]);
+    expect(mapCodexNotification("hook/completed", {}).events).toEqual([]);
+  });
+});
+
 describe("mapCodexNotification", () => {
   it("maps agent message deltas", () => {
     const mapped = mapCodexNotification("item/agentMessage/delta", {
