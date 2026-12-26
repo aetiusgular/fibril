@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Block } from "../model/session";
 import { ShellContext, type ShellContextValue } from "../../chat-shell/ui/ShellContext";
-import { AgentTranscript } from "./AgentTranscript";
+import { AgentTranscript, ApprovalControls } from "./AgentTranscript";
 
 let container: HTMLDivElement;
 let root: Root;
@@ -62,3 +62,34 @@ for (const [what, question] of [["an edit", edit("a", asks)], ["a command", comm
     expect(cards("command")).toEqual([expect.stringContaining("running")]);
   });
 }
+it("the older chat view too takes a yes from a click alone where the question asks for that", () => {
+  const onApproval = vi.fn();
+  const tool = { key: "bash", label: "bash" };
+  const names = () => [...container.querySelectorAll("button")].map((button) => button.textContent);
+  const ask = (more: Partial<NonNullable<Block["approval"]>>) => {
+    onApproval.mockClear();
+    const block: Block = { id: "p", role: "tool", text: "May this run?", tool: { title: "May this run?", kind: "other" }, approval: { requestId: 7, ...more } };
+    act(() => root.render(createElement(ApprovalControls, { block, onApproval })));
+  };
+  const press = (name: string, isTrusted: boolean, detail: number) => {
+    const button = [...container.querySelectorAll("button")].find((item) => item.textContent === name)!;
+    const click = new MouseEvent("click", { bubbles: true, detail });
+    Object.defineProperty(click, "isTrusted", { value: isTrusted });
+    act(() => void button.dispatchEvent(click));
+  };
+  const click = { personOnly: true, clickOnly: true, network: { host: "example.test", protocol: "https", amendments: [{ host: "example.test", action: "allow" }] } } as const;
+  ask({ ...click, tool } as Partial<NonNullable<Block["approval"]>>);
+  expect(names()).toEqual(["Allow", "Deny"]);
+  press("Allow", false, 1);
+  press("Allow", true, 0);
+  expect(onApproval).not.toHaveBeenCalled();
+  press("Allow", true, 1);
+  expect(onApproval).toHaveBeenCalledWith(7, "allow");
+  ask(click as Partial<NonNullable<Block["approval"]>>);
+  press("Deny", true, 0);
+  expect(onApproval).toHaveBeenCalledWith(7, "deny");
+  // Any other question takes a key, as before.
+  ask({ personOnly: true });
+  press("Allow", true, 0);
+  expect(onApproval).toHaveBeenCalledWith(7, "allow");
+});
