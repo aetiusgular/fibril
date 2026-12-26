@@ -3966,6 +3966,24 @@ mod tests {
         }));
     }
 
+    #[test]
+    fn only_pi_is_told_that_the_person_answers() {
+        let said = |provider: Option<&str>| {
+            let mut cmd = Command::new("true");
+            // A project's own variable says it of no agent.
+            cmd.env("FIBRIL_PERSON_ANSWERS", "1");
+            say_who_answers(&mut cmd, provider);
+            let own = cmd
+                .get_envs()
+                .find(|(key, _)| *key == std::ffi::OsStr::new("FIBRIL_PERSON_ANSWERS"));
+            own.map(|(_, value)| value.map(|v| v.to_string_lossy().into_owned()))
+        };
+        assert_eq!(said(Some("pi")), Some(Some("1".to_string())));
+        for other in [Some("claude"), Some("codex"), Some("omp"), Some("acp"), None] {
+            assert_eq!(said(other), Some(None), "{other:?}");
+        }
+    }
+
     /// A program that stands between Fibril and an agent goes by this: the number is its
     /// own parent's. One that starts a second program, instead of becoming it (`exec`),
     /// leaves that one with another parent.
