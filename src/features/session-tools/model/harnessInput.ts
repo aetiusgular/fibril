@@ -31,6 +31,9 @@ import {
 import { computerUseCliPath as computerUseCliPath_w3c } from "../../computer-use/model/client";
 import { pageLaunchServer } from "../../page-agent/model/pageServer";
 import { withPageServer } from "../../page-agent/model/pageTools";
+import { engineServers } from "../../handoff/model/engines";
+import { HISTORY_SERVER } from "../../handoff/model/historyTool";
+import { historyLaunchServer } from "../../handoff/model/lookup";
 import { ownChromeOn } from "../../own-chrome/model/ownChrome";
 import { IS_LINUX, IS_MAC } from "../../../platform/tauri/platform";
 
@@ -120,10 +123,23 @@ export function sessionToolsInput(
   // The app's own browser joins them the same way, last of all, unless the
   // chat works in the user's Chrome: two browsers would be mixed up.
   const ownChrome = ownChromeOn(session);
-  const servers = withPageServer(
+  const served = withPageServer(
     withComputerUseServer_w3c(gatewayConnectors, computerUse_w3c),
     ownChrome ? null : pageLaunchServer(session, workCwd),
   );
+  // Tools a chosen handoff engine brings, unless the chat has one of that name
+  // or switched it off, and the lookup into what happened before a handoff.
+  const lookup = historyLaunchServer(session, workCwd);
+  const servers = [
+    ...served,
+    ...engineServers(session.harness, workCwd).filter(
+      ({ name }) =>
+        !served.some((server) => server.name === name) &&
+        !session.disabledMcpServers?.includes(name),
+    ),
+  ]
+    .filter(({ name }) => name !== HISTORY_SERVER)
+    .concat(lookup ?? []);
   return {
     ...(extraDirs ? { extraDirs } : {}),
     ...(disabledMcpServers ? { disabledMcpServers } : {}),

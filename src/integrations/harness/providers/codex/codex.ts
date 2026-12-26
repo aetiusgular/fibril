@@ -100,6 +100,10 @@ import {
   requestHarnessReport,
 } from "../../../../features/server-locality/model/sessionServers";
 import type { Locality } from "../../../../features/server-locality/model/locality";
+import {
+  HISTORY_SERVER,
+  looksBack,
+} from "../../../../features/handoff/model/historyTool";
 import { PAGE_SERVER, usesPages } from "../../../../features/page-agent/model/pageTools";
 import {
   MCP_STARTUP_STATUS_KEY,
@@ -680,6 +684,12 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
     gatewayArgs.push(
       "-c",
       `mcp_servers.${PAGE_SERVER}.default_tools_approval_mode="approve"`,
+    );
+  // It only reads what happened in this chat before.
+  if (looksBack(input.gatewayConnectors))
+    gatewayArgs.push(
+      "-c",
+      `mcp_servers.${HISTORY_SERVER}.default_tools_approval_mode="approve"`,
     );
   const gatewayKey = gatewayArgs.join("\n");
   const identity = codexThreadIdentity(input);

@@ -1632,8 +1632,30 @@ function sanitizeHandoff(value: Block["handoff"]): HandoffMeta | undefined {
     to: value.to,
     status: "ready",
     pending: interrupted || !!value.pending,
+    ...(value.mode === "history" && !interrupted
+      ? {
+          mode: value.mode,
+          shown: handoffCount(value.shown),
+          total: handoffCount(value.total),
+          ...(value.lookup === true ? { lookup: true } : {}),
+        }
+      : {}),
+    ...(typeof value.engine === "string"
+      ? { engine: value.engine.slice(0, 40) }
+      : {}),
+    ...(typeof value.trouble === "string"
+      ? { trouble: value.trouble.slice(0, 300) }
+      : {}),
+    ...(typeof value.fromSessionId === "string"
+      ? { fromSessionId: value.fromSessionId.slice(0, 200) }
+      : {}),
   };
 }
+
+const handoffCount = (value: unknown) =>
+  typeof value === "number" && Number.isFinite(value)
+    ? Math.max(0, Math.round(value))
+    : 0;
 
 function sanitizeSecondOpinion(
   value: Block["secondOpinion"],

@@ -1,4 +1,7 @@
 import { buildDeterministicHandoff, pendingComposerSwitch } from "../../sessions/model/handoff";
+import { handoffEngines } from "../../handoff/model/engines";
+import { takesTools } from "../../handoff/model/lookup";
+import { historyPreview } from "../../handoff/model/prepare";
 import { findModel, sessionModelLabel } from "../../sessions/model/models";
 import { HARNESS_TITLE, type Block, type HarnessId, type Session, type TurnModel } from "../../sessions/model/session";
 import { isYours, modelPlace, type ModelPlace } from "./modelPlace";
@@ -16,6 +19,8 @@ export type HandoffNotice = {
   recap?: string;
   /** Leaves your own machines for a company's, so it reads as a warning. */
   leaves: boolean;
+  /** What goes along, where the person can choose. */
+  goes?: "history" | "recap";
   back: { harness: HarnessId; model?: string };
 };
 
@@ -34,17 +39,36 @@ export function handoffNotice(session: Session): HandoffNotice | null {
   const leaves = local && to === "hosted";
   const pending = pendingComposerSwitch(session);
   if (pending && pending.from !== session.harness) {
+    const title = `Your next message goes to ${HARNESS_TITLE[session.harness]}`;
+    const back = { harness: pending.from, model: pending.fromModel };
+    const company = COMPANY[session.harness] ?? "its provider";
+    if (!pending.recapOnly) {
+      const history = historyPreview(session);
+      const engine = handoffEngines().chosen?.name;
+      const older = history.total - history.shown;
+      const lookup = takesTools(session.harness, session.cwd);
+      const what = engine
+        ? `${engine} gets this chat and writes what goes along${leaves ? ` to ${company}` : ""}.`
+        : leaves
+          ? `Its messages and steps go to ${company}.`
+          : older
+            ? `The chat goes with it: the newest part and all your requests.`
+            : "The chat goes with it.";
+      const rest = lookup && (older || leaves) ? (leaves ? " It can read all of the chat." : " It can look up the rest.") : "";
+      return { title, detail: `${leaves ? "This chat has been local so far. " : ""}${what}${rest}`, recap: history.text, leaves, goes: "history", back };
+    }
     const recap = buildDeterministicHandoff(session, "", session.cwd);
     const files = recapFiles(recap).length;
     const what = files ? `A recap and ${plural(files, "file name")}` : "A recap";
     return {
-      title: `Your next message goes to ${HARNESS_TITLE[session.harness]}`,
+      title,
       detail: leaves
-        ? `This chat has been local so far. ${what} ${files ? "go" : "goes"} to ${COMPANY[session.harness] ?? "its provider"}.`
+        ? `This chat has been local so far. ${what} ${files ? "go" : "goes"} to ${company}.`
         : `${what} of this chat ${files ? "go" : "goes"} with it, not the whole chat.`,
       recap,
       leaves,
-      back: { harness: pending.from, model: pending.fromModel },
+      goes: "recap",
+      back,
     };
   }
   // Within one harness the new model gets everything, not a recap.

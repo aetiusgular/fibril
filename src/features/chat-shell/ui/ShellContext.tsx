@@ -36,7 +36,9 @@ export type ShellContextValue = {
   /** Another terminal beside this one, in the same tab. */
   splitTerminal: (paneId: string) => void;
   stop: (sessionId: string) => void;
-  /** Sends this chat's whole transcript as the next message. */
+  /** Whether a recap goes to the next agent, and not the chat itself. */
+  recapOnly: (sessionId: string, on: boolean) => void;
+  /** Sends this chat's history as the next message. */
   sendHistory: (sessionId: string) => void;
 };
 export const ShellContext = createContext<ShellContextValue | null>(null);

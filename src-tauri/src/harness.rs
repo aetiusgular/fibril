@@ -1914,9 +1914,13 @@ fn run_isolated_output(
 ) -> Result<std::process::Output, TimedRunError> {
     let mut child = spawn_managed(cmd).map_err(TimedRunError::Io)?;
     if let (Some(input), Some(mut stdin)) = (input, child.stdin.take()) {
-        // Small enough for the pipe buffer. A child that exits before reading
-        // reports its own error below; dropping the handle closes stdin.
-        let _ = stdin.write_all(input);
+        // Beside the wait: a child that does not read, or answers first, must
+        // not hold it up. One that exits before reading reports its own error
+        // below; dropping the handle closes stdin.
+        let input = input.to_vec();
+        thread::spawn(move || {
+            let _ = stdin.write_all(&input);
+        });
     }
     let pid = child.id();
     let (tx, rx) = mpsc::channel();

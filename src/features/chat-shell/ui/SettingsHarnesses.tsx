@@ -7,6 +7,7 @@ import {
   ACP_AGENTS_CHANGE, addAgent, loadAgents, loadRegistry, removeAgent, splitCommand, testAgent, type RegistryAgent,
 } from "../../../integrations/harness/providers/acp/acpAgents";
 import { getAllRateLimits, getCachedRateLimits, subscribeRateLimits } from "../../providers/model/rateLimitsCache";
+import { HandoffEngines } from "../../handoff/ui/HandoffEngines";
 import { defaultSessionChoice, getModelSnapshot, modelsFor, preferredModelId, saveDefaultHarness, saveLastModelChoice, subscribeModels } from "../../sessions/model/models";
 import { HARNESSES, HARNESS_TITLE, type HarnessId } from "../../sessions/model/session";
 import { isYours, modelPlace } from "../model/modelPlace";
@@ -131,6 +132,7 @@ export function HarnessSettings() {
       </ul>
       {!installed.length ? <p className="py-3 text-[13px] text-cs-muted">{hasProbedHarnessAvailability() ? "None found on this computer yet." : "Looking for them…"}</p> : null}
       <AddThroughAcp taken={agents.map((agent) => agent.command.join(" "))} />
+      <HandoffEngines />
       <div className="flex gap-5 pt-5"><button type="button" onClick={() => openFull("models")} className={LINK}>Models</button><button type="button" onClick={() => openFull("providers")} className={LINK}>Accounts, paths and install commands</button></div>
     </>
   );

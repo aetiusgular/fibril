@@ -14,10 +14,18 @@ describe("before a message goes to somebody new", () => {
   it("warns when a local chat is about to reach a company, and says what goes", () => {
     catalog();
     const edit: Block = { id: "e", role: "tool", text: "Edit a.py", tool: { callId: "1", kind: "edit", title: "Edit a.py", status: "completed", preview: { kind: "write", path: "/repo/a.py" } } };
-    const notice = handoffNotice(chat([asked("Fix it", "pi", "pi:rig/qwen", "Qwen4 35B"), edit], {
-      harness: "claude", model: "claude:opus-5", pendingSwitch: { from: "pi", fromModel: "pi:rig/qwen" },
+    const going = (recapOnly?: boolean) => handoffNotice(chat([asked("Fix it", "pi", "pi:rig/qwen", "Qwen4 35B"), edit], {
+      harness: "claude", model: "claude:opus-5", pendingSwitch: { from: "pi", fromModel: "pi:rig/qwen", fromSettings: {}, recapOnly },
     }));
+    expect(going()).toMatchObject({
+      title: "Your next message goes to Claude Code", leaves: true, goes: "history",
+      detail: "This chat has been local so far. Its messages and steps go to Anthropic. It can read all of the chat.",
+    });
+    expect(going()?.recap).toContain("#1 Person: Fix it");
+    // The person's choice for a chat that should not leave their machines whole.
+    const notice = going(true);
     expect(notice).toMatchObject({
+      goes: "recap",
       title: "Your next message goes to Claude Code", leaves: true, back: { harness: "pi", model: "pi:rig/qwen" },
       detail: "This chat has been local so far. A recap and 1 file name go to Anthropic.",
     });

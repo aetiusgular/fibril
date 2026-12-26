@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, type MutableRefObject } from "react";
 import { HARNESS_TITLE, sessionWorkCwd, type Session } from "../sessions/model/session";
 import { harnessReloadTurn, observeHarnessTurns } from "../../integrations/harness/core/registry";
 import { bindPages, releaseChat, type PageHost } from "./model/pageAgent";
+import { findHistoryServer } from "../handoff/model/lookup";
 import { findPageServer } from "./model/pageServer";
 
 /** The accent, and what can be read on it. */
@@ -29,6 +30,6 @@ export function usePageAgents({ sessionsRef, ...app }: { sessionsRef: MutableRef
       color: handColor,
     });
   });
-  useEffect(() => void findPageServer(), []);
+  useEffect(() => { void findPageServer(); void findHistoryServer(); }, []);
   useEffect(() => observeHarnessTurns((id, event) => { if (event.type === "turn.completed") releaseChat(id); }), []);
 }

@@ -19,6 +19,10 @@ fn main() {
             std::env::args().skip(2).collect(),
         ));
     }
+    // What happened earlier in a chat, for the agent that took it over.
+    if std::env::args().nth(1).as_deref() == Some("history-mcp") {
+        std::process::exit(fibril_lib::handoff::run(std::env::args().skip(2).collect()));
+    }
     if std::env::args().nth(1).as_deref() == Some("app") {
         std::process::exit(fibril_lib::control_cli::run_app(
             std::env::args().skip(2).collect(),

@@ -182,7 +182,10 @@ function stepLines(block: Block, maxDetail: number): string[] {
     case "image":
       return [`**Image**: ${oneLine(block.image?.name ?? block.text) || "image"}`];
     case "handoff":
-      return [`**Handoff**`, "", quote(block.text.trim())];
+      // A history is the conversation above it once more.
+      return block.handoff?.mode === "history"
+        ? [`**Handoff**: ${HARNESS_NAMES[block.handoff.to] ?? block.handoff.to} went on with this chat`]
+        : [`**Handoff**`, "", quote(block.text.trim())];
     case "assistant":
       return [
         `**${block.notice === "error" ? "Error" : "Stopped"}**`,

@@ -1,5 +1,6 @@
 import { stopStreaming } from "../../../integrations/harness/core/apply";
 import { forgetHarnessSession } from "../../../integrations/harness/core/registry";
+import { forgetHistory } from "../../handoff/model/lookup";
 import {
   buildDeterministicHandoff,
   completeHandoff,
@@ -157,6 +158,7 @@ async function removeSession(
     await orchestrator.deleteSession(sessionId, () =>
       deleteSession(sessionId, imagePaths),
     );
+    await forgetHistory(sessionId);
     options.workspace.apply({
       type: "orchestrationReleased",
       leadId: sessionId,

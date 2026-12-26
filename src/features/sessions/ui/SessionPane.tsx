@@ -440,7 +440,8 @@ const LocalSessionPane = memo(function LocalSessionPane({
     loadNewThreadBackgroundEffect,
     loadNewThreadBackgroundEffect,
   );
-  const chatShell = !!useShell();
+  const shell = useShell();
+  const chatShell = !!shell;
   const switchNotice = useMemo(
     () =>
       chatShell && !remoteSessionLoading ? handoffNotice(session) : null,
@@ -842,6 +843,9 @@ const LocalSessionPane = memo(function LocalSessionPane({
         switchNotice ? (
           <HandoffNoticeBar
             notice={switchNotice}
+            onRecapOnly={
+              shell ? (on) => shell.recapOnly(session.id, on) : undefined
+            }
             onUndo={() =>
               onModelChange(
                 session.id,

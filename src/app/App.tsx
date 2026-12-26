@@ -349,6 +349,7 @@ import {
   userMessagesAfterHandoff,
   wrapHandoffPrompt,
 } from "../features/sessions/model/handoff";
+import { historyPreview, prepareHistory } from "../features/handoff/model/prepare";
 import { requestOutgoingHandoff } from "../features/sessions/model/handoffTurn";
 import {
   applyBtwHarnessEvent,
@@ -535,6 +536,7 @@ import {
   type Block,
   type BtwThread,
   type ComposerTurnOptions,
+  type HandoffMeta,
   type HarnessId,
   type LinkedWorkItem,
   type ModelTarget,
@@ -695,7 +697,6 @@ import { lazySurface } from "../shared/ui/lazySurface";
 import { preloadNavigationWhenIdle } from "./model/preloadNavigation";
 import {
   conversationRecap,
-  conversationToMarkdown,
 } from "../features/conversation-export/model/exportMarkdown";
 import { requestTranscriptJump } from "../features/sessions/model/transcriptJump";
 import { ProjectInstructions } from "../features/chat-shell/ui/ProjectInstructions";
@@ -7118,6 +7119,12 @@ function Workspace({
                 sealed,
                 pendingSwitch.from,
                 next.harness,
+                {
+                  ...(pendingSwitch.recapOnly ? {} : { mode: "history" }),
+                  ...(pendingSwitch.fromProviderSessionId
+                    ? { fromSessionId: pendingSwitch.fromProviderSessionId }
+                    : {}),
+                },
               );
               return appendUser(prepared, visibleText, visible, cards);
             }
@@ -7322,14 +7329,53 @@ function Workspace({
             ),
           );
         }
-        let wrap = handoffCard
+        // What the turn is started with: the chat as it was sent, and after
+        // a handoff with history also the lookup into it.
+        let toolsOf: Session = current;
+        let handedOver: Partial<HandoffMeta> = {};
+        let wrap: {
+          from: HarnessId;
+          to: HarnessId;
+          text: string;
+          mode?: HandoffMeta["mode"];
+        } | null = handoffCard
           ? {
               from: handoffCard.from,
               to: current.harness,
               text: handoffCard.brief,
             }
           : queuedHandoff;
-        if (pendingSwitch) {
+        if (pendingSwitch && !pendingSwitch.recapOnly) {
+          const prepared = await prepareHistory({
+            session: current,
+            cwd: workCwd,
+            from: pendingSwitch.from,
+            fromModel: pendingSwitch.fromModel,
+            ...(pendingSwitch.fromProviderSessionId
+              ? { fromSessionId: pendingSwitch.fromProviderSessionId }
+              : {}),
+            request: text,
+          });
+          if (turnGen.current.get(sessionId) !== gen) return;
+          await forgetHarnessSession(pendingSwitch.from, sessionId);
+          if (turnGen.current.get(sessionId) !== gen) return;
+          handedOver = prepared.meta;
+          toolsOf = completeHandoff(
+            appendPreparingHandoff(
+              current,
+              pendingSwitch.from,
+              current.harness,
+            ),
+            prepared.text,
+            handedOver,
+          );
+          wrap = {
+            from: pendingSwitch.from,
+            to: current.harness,
+            text: prepared.text,
+            mode: "history",
+          };
+        } else if (pendingSwitch) {
           let agentText = "";
           if (
             shouldAskOutgoingAgent(current) &&
@@ -7367,7 +7413,10 @@ function Workspace({
           setSessions((prev) =>
             prev.map((s) => {
               if (s.id !== sessionId || !isPreparingHandoff(s)) return s;
-              return { ...completeHandoff(s, brief), busy: true };
+              return {
+                ...completeHandoff(s, brief, handedOver),
+                busy: true,
+              };
             }),
           );
         };
@@ -7595,7 +7644,7 @@ function Workspace({
                 operatorAccess ||
                 orchestrator.run(sessionId)?.status === "active",
               appAccess: operatorAccess,
-              ...sessionToolsInput(current, workCwd),
+              ...sessionToolsInput(toolsOf, workCwd),
               ...preambleNative,
               text,
               attachments: turnAttachments,
@@ -7621,6 +7670,7 @@ function Workspace({
                     wrap.from,
                     turnPrompt.trim() || CONTINUE_PROMPT,
                     earlier,
+                    wrap.mode,
                   )
                 : turnPrompt,
             ),
@@ -13195,13 +13245,26 @@ function Workspace({
       sendHistory: (sessionId: string) => {
         const session = sessionsRef.current.find((s) => s.id === sessionId);
         if (!session) return;
-        const text = conversationToMarkdown(session, { maxToolDetail: 1_500 });
         onSubmit(
           sessionId,
-          `This is the whole conversation from before the switch. Use it as background; there is nothing new to do yet.\n\n${text.slice(-120_000)}`,
+          `This is the conversation from before the switch, with its entries numbered. Use it as background; there is nothing new to do yet.\n\n${historyPreview(session).text}`,
           [],
         );
       },
+      recapOnly: (sessionId: string, on: boolean) =>
+        setSessions((prev) =>
+          prev.map((session) =>
+            session.id === sessionId && session.pendingSwitch
+              ? {
+                  ...session,
+                  pendingSwitch: {
+                    ...session.pendingSwitch,
+                    recapOnly: on || undefined,
+                  },
+                }
+              : session,
+          ),
+        ),
     }),
     [
       onSubmit,

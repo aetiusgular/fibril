@@ -22,7 +22,7 @@ const harmlessScript = (name: string, input: unknown) => name === "codemode" && 
 
 const SCREEN = "fibril_computer_use";
 // Pi shows a server's tools only to its scripts unless told otherwise. The app's own are used step by step.
-const DIRECT = new Set(["fibril_browser", SCREEN]);
+const DIRECT = new Set(["fibril_browser", "fibril_history", SCREEN]);
 
 // The extension pi-mcp-adapter takes the place of Pi's own MCP support, with one tool for every connection.
 const ADAPTER = "npm:pi-mcp-adapter";
@@ -30,6 +30,7 @@ const LOOKS = new Set(["search", "describe", "instructions", "server", "searchMo
 // The adapter shows a model the names of connections only, so what the app's own are for is said here.
 const PURPOSE: Record<string, string> = {
   fibril_browser: "the browser tab the person sees next to this chat: open pages, read them, click and type",
+  fibril_history: "what happened in this chat before you took it over: read_history gives any entry by number, or searches",
   [SCREEN]: "computer use, apps on this computer: open one, look at its window, click and type",
 };
 /** Only looking for a connection's tool. A search by meaning asks a model, which can spend money. */

@@ -125,6 +125,19 @@ export type HandoffMeta = {
   status: HandoffStatus;
   /** Inject this brief into prompts to `to` until that harness accepts a turn. */
   pending?: boolean;
+  /** The chat itself went along. Without it, a recap did. */
+  mode?: "history";
+  /** How many of the chat's entries the text shows, and how many there were. */
+  shown?: number;
+  total?: number;
+  /** The agent can look up the rest (`read_history`). */
+  lookup?: boolean;
+  /** The added program that wrote the text, or was asked to. */
+  engine?: string;
+  /** Why the engine's text was not used, so that Fibril's own went. */
+  trouble?: string;
+  /** The conversation id the agent that was left had for this chat. */
+  fromSessionId?: string;
 };
 
 /** One persisted question/answer in a completed turn's side conversation. */
@@ -676,6 +689,8 @@ export type PendingHarnessSwitch = {
   fromProviderAccountId?: string;
   /** The outgoing provider is exhausted; build the recap from the transcript. */
   skipOutgoingRecap?: boolean;
+  /** The person wants a recap to go along, and not the chat itself. */
+  recapOnly?: boolean;
 };
 
 export const HARNESS_LABEL: Record<HarnessId, string> = {

@@ -32,6 +32,7 @@ mod frame_prelude;
 mod fs;
 mod git_guard;
 mod gitlab;
+pub mod handoff;
 mod harness;
 mod harness_updates;
 mod inbox_media;
@@ -472,6 +473,10 @@ pub fn run() {
             control::control_turn_finished,
             control::app_cli_path,
             control::page_server,
+            handoff::history_server,
+            handoff::history_write,
+            handoff::history_forget,
+            handoff::handoff_engine_run,
             default_cwd,
             home_dir,
             notifications::notification_permission,

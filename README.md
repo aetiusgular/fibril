@@ -16,7 +16,7 @@ Fibril runs the coding agents you already have, with your own sign-ins or your o
 ## What it does
 
 - **One list of chats.** All projects together, by date or by project. Whatever waits for you is on top.
-- **Any agent, same chat.** Start with Pi on a local model and go on with Claude Code. The next agent gets a written handoff, or the full history if you want.
+- **Any agent, same chat.** Start with Pi on a local model and go on with Claude Code. The next agent gets the chat itself, sized to its model, and can look up the rest. Send only a recap if you like, or [plug in your own handoff engine](docs/handoff-engines.md).
 - **Approvals you can read.** The full command or the full change, with every line. Allow it once or for the whole chat, or set the chat to Never ask and let the agent work. Pi has no approvals of its own, so Fibril adds them.
 - **Tabs next to the chat.** Terminal, browser, Markdown, files, and an Android phone or iOS simulator. Drag a tab to split. Two projects can share a split.
 - **Pictures and videos in an answer.** They show in the chat, and a video that is still being written opens once it is done. On Linux, videos need the GStreamer plugins of your system (on Debian and Ubuntu `gstreamer1.0-plugins-good` and `gstreamer1.0-libav`).

@@ -13,6 +13,7 @@ import {
   promptText,
 } from "../../../../features/sessions/model/attachments";
 import { isTaskListToolName } from "../../../../features/sessions/model/taskList";
+import { HISTORY_SERVER } from "../../../../features/handoff/model/historyTool";
 import { PAGE_SERVER } from "../../../../features/page-agent/model/pageTools";
 import { isToolKey } from "../../../../features/tool-access/model/toolAccess";
 import type { ToolResultImage } from "../../../../features/tool-images/model/toolImages";
@@ -252,6 +253,12 @@ export function buildOpenCodePermissionRules(
     { permission: "read", pattern: "*.env.*", action: "ask" },
     { permission: "read", pattern: "*.env.example", action: "allow" },
   ];
+  // Only there after a handoff, and it only reads this chat.
+  rules.push({
+    permission: `${HISTORY_SERVER}_*`,
+    pattern: "*",
+    action: "allow",
+  });
   // The app's own browser, which asks for each site itself.
   if (pages)
     rules.push({
