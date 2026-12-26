@@ -195,6 +195,25 @@ describe("a question only the person may answer", () => {
     });
   });
 
+  it("is not taken by a later step of the same words", () => {
+    let session = applyHarnessEvent(newSession(), {
+      type: "approval.requested",
+      requestId: 7,
+      title: "ls",
+      kind: "other",
+      personOnly: true,
+    });
+    const card = session.blocks[0];
+    session = applyHarnessEvent(session, {
+      type: "tool.started",
+      callId: "call_2",
+      title: "ls",
+      kind: "execute",
+    });
+    expect(session.blocks).toHaveLength(2);
+    expect(session.blocks[0]).toEqual(card);
+  });
+
   it("stands on its step where it names the call", () => {
     const { blocks } = asked({ callId: "call_1", title: "ls" });
     expect(blocks).toHaveLength(1);
