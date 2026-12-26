@@ -38,6 +38,31 @@ describe("pendingApprovalForSession", () => {
       hiddenApprovalNotices([solo], otherTab.id, tabs, true)[0].sessionId,
     ).toBe("worker");
   });
+  it("shows a worker's question that only the person may answer", () => {
+    const tab = newTab("lead");
+    const asked = (...approvals: Block["approval"][]) =>
+      hiddenApprovalNotices(
+        [
+          {
+            ...newSession(),
+            id: "worker",
+            orchestrationLeadId: "lead",
+            blocks: approvals.map((approval) => block("tool", approval)),
+          },
+        ],
+        tab.id,
+        [tab],
+        true,
+      ).map((notice) => notice.requestId);
+    expect(asked({ requestId: 7, personOnly: true })).toEqual([7]);
+    // Never the lead's own, whichever came last.
+    expect(asked({ requestId: 7, personOnly: true }, { requestId: 8 })).toEqual(
+      [7],
+    );
+    expect(
+      asked({ requestId: 7, personOnly: true, decided: "deny" }),
+    ).toEqual([]);
+  });
   it("returns the latest undecided approval", () => {
     const session = newSession();
     session.blocks = [

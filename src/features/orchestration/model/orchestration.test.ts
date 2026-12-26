@@ -10,7 +10,7 @@ import {
   type OrchestrationRun,
   shellPath,
 } from "./orchestration";
-import { newSession } from "../../sessions/model/session";
+import { newSession, type Block } from "../../sessions/model/session";
 import type { OrchestrationProposal } from "./orchestrationPlan";
 import { normalizeOrchestrationRun } from "./orchestrationState";
 import { previewFromToolPart } from "../../../integrations/harness/providers/opencode/opencodeProtocol";
@@ -1279,6 +1279,94 @@ describe("local orchestration", () => {
       decision: "deny",
     });
     expect(f.host.respondApproval).toHaveBeenCalledWith(worker.id, 7, "deny");
+  });
+  describe("a question only the person may answer", () => {
+    const personOnly: Block = {
+      id: "person",
+      role: "tool",
+      text: "May this run?",
+      approval: { requestId: 7, personOnly: true },
+    };
+    const ordinary: Block = {
+      id: "ask",
+      role: "approval",
+      text: "Run the check",
+      approval: { requestId: 6 },
+    };
+    const blocked = async (...blocks: Block[]) => {
+      const f = setup();
+      await f.start();
+      await f.delegate(["a"]);
+      await vi.waitFor(() => expect(f.host.submit).toHaveBeenCalledTimes(1));
+      const task = f.tasks()[0];
+      f.sessions.find((session) => session.id === task.sessionId)!.blocks =
+        blocks;
+      return { ...f, task };
+    };
+    type View = { waitingFor?: string; needsInput?: { requestId: number } };
+
+    it("is not given to the lead, which reads who it waits for", async () => {
+      const f = await blocked(personOnly);
+      const seen = [
+        (await f.call("get", { taskId: f.task.id })) as View,
+        ((await f.call("list")) as { run: { tasks: View[] } }).run.tasks[0],
+        ((await f.call("wait", { timeoutSeconds: 0 })) as { tasks: View[] })
+          .tasks[0],
+      ];
+      for (const view of seen) {
+        expect(view.needsInput).toBeUndefined();
+        expect(view.waitingFor).toBe("The person's answer in Fibril");
+      }
+    });
+
+    it("does not wake the lead, as an ordinary one does", async () => {
+      for (const [block, woken] of [
+        [personOnly, 0],
+        [ordinary, 1],
+      ] as const) {
+        const f = await blocked(block);
+        f.lead.busy = false;
+        vi.useFakeTimers();
+        f.manager.sync();
+        await vi.runOnlyPendingTimersAsync();
+        vi.useRealTimers();
+        const toLead = vi
+          .mocked(f.host.submit)
+          .mock.calls.filter(([id]) => id === "lead");
+        expect(toLead).toHaveLength(woken);
+      }
+    });
+
+    it("cannot be answered by the lead with its real requestId", async () => {
+      const f = await blocked(personOnly);
+      await expect(
+        f.call("respond", {
+          taskId: f.task.id,
+          requestId: 7,
+          decision: "allow",
+        }),
+      ).rejects.toThrow("is not waiting on an approval");
+      expect(f.host.respondApproval).not.toHaveBeenCalled();
+    });
+
+    it("leaves the lead the ordinary ones beside it", async () => {
+      for (const blocks of [
+        [ordinary, personOnly],
+        [personOnly, ordinary],
+      ]) {
+        const f = await blocked(...blocks);
+        const view = (await f.call("get", { taskId: f.task.id })) as View;
+        expect(view.needsInput?.requestId).toBe(6);
+        await expect(
+          f.call("respond", {
+            taskId: f.task.id,
+            requestId: 7,
+            decision: "allow",
+          }),
+        ).rejects.toThrow("Stale requestId");
+        expect(f.host.respondApproval).not.toHaveBeenCalled();
+      }
+    });
   });
   it("returns from wait immediately when a worker already needs input", async () => {
     vi.useFakeTimers();

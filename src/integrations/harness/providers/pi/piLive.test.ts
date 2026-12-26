@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   close: vi.fn(),
@@ -220,6 +220,79 @@ describe("Pi live session", () => {
         );
       }
       await stopPiSession(id);
+    });
+  });
+
+  describe("a question from another extension", () => {
+    const ask = async (id: string, request: Record<string, unknown> = {}, runtimeMode = "full-access") => {
+      const events: HarnessEvent[] = [];
+      mocks.writeChild.mockReset();
+      mocks.writeChild.mockResolvedValue(undefined);
+      await compactPiContext({
+        sessionId: id, cwd: "/repo", model: "pi:default", runtimeMode,
+        onEvent: (event) => events.push(event),
+      } as Parameters<typeof compactPiContext>[0]);
+      mocks.frames[mocks.frames.length - 1]!({
+        type: "extension_ui_request", id: "ui-9", method: "confirm", title: "May I?", message: "Test", ...request,
+      });
+      const asked = () => events.find((event) => event.type === "approval.requested");
+      await vi.waitFor(() => expect(asked()).toBeDefined());
+      const replies = () => mocks.writeChild.mock.calls.map((call) => JSON.parse(call[1] as string));
+      const resolved = () => events.filter((event) => event.type === "approval.resolved");
+      return { asked: asked() as Extract<HarnessEvent, { type: "approval.requested" }>, replies, resolved };
+    };
+    const settle = () => vi.advanceTimersByTimeAsync(0);
+    afterEach(() => void vi.useRealTimers());
+
+    it("is for the person alone; Fibril's own is not", async () => {
+      const { asked } = await ask("pi-person");
+      expect(asked.personOnly).toBe(true);
+      const session = applyHarnessEvent(newSession(), asked);
+      expect(session.blocks.at(-1)!.approval).toMatchObject({ personOnly: true });
+      await stopPiSession("pi-person");
+
+      const own = await ask("pi-own", {
+        title: "fibril:tool-call",
+        message: JSON.stringify({ tool: "bash", callId: "call_1", input: { command: "ls" } }),
+      }, "supervised");
+      expect(own.asked).not.toHaveProperty("personOnly");
+      await stopPiSession("pi-own");
+    });
+
+    it("closes when its time is up, and a late yes does nothing", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const { asked, replies, resolved } = await ask("pi-late", { timeout: 10_000 });
+      await vi.advanceTimersByTimeAsync(9_000);
+      expect(resolved()).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(resolved()).toMatchObject([{ requestId: asked.requestId, decision: "deny" }]);
+      respondPiApproval("pi-late", asked.requestId, "allow");
+      await settle();
+      // Pi has ended the question by itself.
+      expect(replies()).toEqual([]);
+      expect(resolved()).toHaveLength(1);
+      await stopPiSession("pi-late");
+    });
+
+    it("writes a yes in time once and leaves no timer", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const { asked, replies, resolved } = await ask("pi-in-time", { timeout: 10_000 });
+      const waiting = vi.getTimerCount();
+      respondPiApproval("pi-in-time", asked.requestId, "allow");
+      await settle();
+      expect(vi.getTimerCount()).toBe(waiting - 1);
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(replies()).toEqual([{ type: "extension_ui_response", id: "ui-9", confirmed: true }]);
+      expect(resolved()).toHaveLength(1);
+      await stopPiSession("pi-in-time");
+    });
+
+    it("waits as long as it takes without a limit", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const { resolved } = await ask("pi-no-limit");
+      await vi.advanceTimersByTimeAsync(3_600_000);
+      expect(resolved()).toEqual([]);
+      await stopPiSession("pi-no-limit");
     });
   });
 

@@ -205,6 +205,21 @@ describe("RPC frames", () => {
     });
   });
 
+  it("reads how long a confirmation waits, where it says so", () => {
+    const read = (timeout?: unknown) =>
+      parseExtensionUiRequest({
+        type: "extension_ui_request",
+        id: "timed",
+        method: "confirm",
+        title: "May I?",
+        message: "",
+        ...(timeout === undefined ? {} : { timeout }),
+      });
+    expect(read(10_000)).toMatchObject({ timeoutMs: 10_000 });
+    for (const none of [undefined, 0, -1, "10000", null, NaN, Infinity])
+      expect(read(none)).not.toHaveProperty("timeoutMs");
+  });
+
   it("removes terminal styling and hyperlink controls from confirmation text", () => {
     const request = parseExtensionUiRequest({
       type: "extension_ui_request",
