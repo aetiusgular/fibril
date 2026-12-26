@@ -259,6 +259,25 @@ describe("Pi live session", () => {
       await stopPiSession("pi-own");
     });
 
+    it("takes a click alone where the extension asks for that, and does not show the mark", async () => {
+      const marked = await ask("pi-click", { title: "fibril:click:May I?" });
+      expect(marked.asked).toMatchObject({ title: "May I? — Test", personOnly: true, clickOnly: true });
+      const session = applyHarnessEvent(newSession(), marked.asked);
+      expect(session.blocks.at(-1)).toMatchObject({ text: "May I? — Test", approval: { personOnly: true, clickOnly: true } });
+      await stopPiSession("pi-click");
+      // Anywhere else it is a text like any other.
+      for (const [id, request] of [
+        ["pi-none", {}],
+        ["pi-later", { title: "May I fibril:click:?" }],
+        ["pi-message", { message: "fibril:click:" }],
+      ] as const) {
+        const { asked } = await ask(id, request);
+        expect(asked.personOnly).toBe(true);
+        expect(asked).not.toHaveProperty("clickOnly");
+        await stopPiSession(id);
+      }
+    });
+
     it("closes when its time is up, and a late yes does nothing", async () => {
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
       const { asked, replies, resolved } = await ask("pi-late", { timeout: 10_000 });

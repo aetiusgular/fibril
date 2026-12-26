@@ -39,7 +39,7 @@ it("shows all of a question that only the person may answer, its end too", () =>
   expect(card.querySelector("pre")!.textContent).toBe(text);
   expect([...card.querySelectorAll("button")].map((button) => button.textContent)).toEqual(["Deny", "Allow once"]);
 });
-it("takes a yes that only the person may give from a click of the mouse alone", () => {
+it("takes a yes from a click of the mouse alone where the question asks for that", () => {
   const onApproval = vi.fn();
   const press = (name: string, event?: { isTrusted: boolean; detail: number }) => {
     const button = [...box.querySelectorAll("[data-ask-card] button")].find((item) => item.textContent === name) as HTMLButtonElement;
@@ -48,12 +48,13 @@ it("takes a yes that only the person may give from a click of the mouse alone", 
     Object.defineProperty(click, "isTrusted", { value: event.isTrusted });
     act(() => void button.dispatchEvent(click));
   };
-  const ask = (personOnly?: true) => {
+  const ask = (more: Partial<NonNullable<Block["approval"]>> = {}) => {
     onApproval.mockClear();
-    const block: Block = { id: "p", role: "tool", text: "May this run?", tool: { title: "May this run?", kind: "other" }, approval: { requestId: 7, ...(personOnly ? { personOnly } : {}) } };
+    const block: Block = { id: "p", role: "tool", text: "May this run?", tool: { title: "May this run?", kind: "other" }, approval: { requestId: 7, ...more } };
     act(() => root.render(createElement(WorkTrail, { blocks: [block], done: false, cwd: "/r", harness: "pi", onApproval, renderStep: () => null, renderQuestion: () => null, renderText: () => null })));
   };
-  ask(true);
+  const click = { personOnly: true, clickOnly: true } as const;
+  ask(click);
   // A script, then Enter, Space or a press through the accessibility interface.
   press("Allow once");
   press("Allow once", { isTrusted: false, detail: 1 });
@@ -61,13 +62,15 @@ it("takes a yes that only the person may give from a click of the mouse alone", 
   expect(onApproval).not.toHaveBeenCalled();
   press("Allow once", { isTrusted: true, detail: 1 });
   expect(onApproval).toHaveBeenCalledWith(7, "allow");
-  // A no is easy, and any other question is answered as before.
-  ask(true);
+  // A no is easy, and any other question is answered as before, by keyboard too.
+  ask(click);
   press("Deny");
   expect(onApproval).toHaveBeenCalledWith(7, "deny");
-  ask();
-  press("Allow once");
-  expect(onApproval).toHaveBeenCalledWith(7, "allow");
+  for (const other of [{}, { personOnly: true } as const]) {
+    ask(other);
+    press("Allow once", { isTrusted: true, detail: 0 });
+    expect(onApproval).toHaveBeenCalledWith(7, "allow");
+  }
 });
 it("gives the reason in the harness's own words", () => {
   show([edit({ reason: "retry without sandbox?" })]);
