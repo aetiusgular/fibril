@@ -1352,6 +1352,7 @@ function findToolIndex(
     if (block.role !== "tool" || !block.approval || block.tool?.callId) {
       return false;
     }
+    if (block.approval.personOnly) return false;
     return normalizeLabel(block.text || block.tool?.title || "") === needle;
   });
 }
