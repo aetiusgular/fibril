@@ -15,6 +15,10 @@ it("answers nothing under another setting, or when no turn runs", () => {
   expect(answeredByNeverAsk(chat([user(), ask(2)], { busy: false }))).toEqual([]);
 });
 
+it("leaves to you what only you may answer", () => {
+  expect(answeredByNeverAsk(chat([user(), ask(8, { personOnly: true }), ask(9)]))).toEqual([9]);
+});
+
 it("leaves a sign-in and a web site to you, and lets a plan only read", () => {
   expect(answeredByNeverAsk(chat([user(), ask(4, { signIn: { server: "s", host: "h" } }), ask(5, { site: { server: "s", host: "h" } })]))).toEqual([]);
   expect(answeredByNeverAsk(chat([user({ id: "old" }), user({ intent: "plan" }), ask(6)]))).toEqual([]);

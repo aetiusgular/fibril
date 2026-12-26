@@ -5,6 +5,7 @@ import {
 } from "../../../features/sessions/model/session";
 import { planTurnKey } from "../../../features/sessions/model/plan";
 import { sanitizeSessionForPersist } from "../../../features/sessions/data/sessionStore";
+import { askFor } from "../../../features/chat-shell/model/work";
 import { previewFromTool } from "../providers/claude/claudeProtocol";
 import {
   appendUser,
@@ -155,6 +156,49 @@ describe("turn duration", () => {
       text: "Codex app-server exited",
       notice: "error",
     });
+  });
+});
+
+describe("a question only the person may answer", () => {
+  const text = `derm: allow bash? — bash: secrets\n\n${"x".repeat(300)}\n\nNo answer in 60 s counts as no.`;
+  const asked = (over: object = {}) => {
+    const session = applyHarnessEvent(newSession(), {
+      type: "tool.started",
+      callId: "call_1",
+      title: "ls",
+      kind: "execute",
+      preview: { kind: "terminal", command: "ls" } as never,
+    });
+    const before = session.blocks[0];
+    const after = applyHarnessEvent(session, {
+      type: "approval.requested",
+      requestId: 7,
+      title: text,
+      kind: "other",
+      personOnly: true,
+      ...over,
+    });
+    return { before, blocks: after.blocks };
+  };
+
+  it("has a card of its own with its whole text, and leaves the step before it alone", () => {
+    const { before, blocks } = asked();
+    expect(blocks).toHaveLength(2);
+    expect(blocks[0]).toEqual(before);
+    expect(blocks[1]).toMatchObject({
+      text,
+      approval: { requestId: 7, personOnly: true },
+    });
+    expect(askFor(blocks[1], "pi")).toEqual({
+      title: "Pi is asking",
+      detail: text,
+    });
+  });
+
+  it("stands on its step where it names the call", () => {
+    const { blocks } = asked({ callId: "call_1", title: "ls" });
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0].approval).toMatchObject({ personOnly: true });
   });
 });
 

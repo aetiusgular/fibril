@@ -16,6 +16,10 @@ describe("why Pi stopped", () => {
     expect(exitReason("Pi", printed)).toBe('Pi exited: Model "rig/nano" not found. Use --list-models to see available models.');
     expect(exitReason("Pi", printed.slice(1))).toContain("No models available");
   });
+  it("leaves out links, titles and other controls of a terminal", () => {
+    const printed = ["\u001b]0;title\u0007\u001b]8;;https://example.com\u001b\\not\u001b]8;;\u0007 today\u0000\u202e\r"];
+    expect(exitReason("Codex", printed)).toBe("Codex exited: not today");
+  });
   it("says only that it exited when it printed nothing", () => expect(exitReason("Pi", [])).toBe("Pi exited"));
   it("keeps a long line short", () => expect(exitReason("Pi", ["x".repeat(900)]).length).toBeLessThan(320));
 });

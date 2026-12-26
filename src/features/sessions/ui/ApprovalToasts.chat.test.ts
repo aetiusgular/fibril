@@ -52,6 +52,22 @@ describe("the floating card of the chat layout", () => {
     expect(card.textContent).toContain("Pi wants to write a file");
     expect(card.textContent).toContain("one line");
   });
+  it("leads to the chat for a question that only you may answer", () => {
+    const block: Block = {
+      id: "b",
+      role: "tool",
+      text: "May this run?",
+      tool: { title: "May this run?", kind: "other" },
+      approval: { requestId: 7, personOnly: true },
+    };
+    const card = show(undefined, { block })!;
+    expect(card.textContent).toContain("May this run?");
+    expect(card.textContent).not.toContain("Allow");
+    expect(card.textContent).not.toContain("Deny");
+    press("Answer in the chat");
+    expect(onFocusSession).toHaveBeenCalledWith("s1");
+    expect(onApproval).not.toHaveBeenCalled();
+  });
   it("leads to the chat for a question", () => {
     const card = show(undefined, { kind: "question", label: "Which source?", block: undefined })!;
     expect(card.textContent).toContain("Which source?");
