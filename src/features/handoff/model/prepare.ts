@@ -1,19 +1,16 @@
 import { isYours, modelPlace } from "../../chat-shell/model/modelPlace";
-import { loadToolDetail } from "../../sessions/data/sessionStore";
+import { loadToolDetails } from "../../sessions/data/sessionStore";
 import { findModel, modelContextWindow } from "../../sessions/model/models";
 import type { Block, HandoffMeta, HarnessId, Session } from "../../sessions/model/session";
 import { engineText, handoffEngines } from "./engines";
 import { buildHistory, historyBudget, historyEntries, historyLines } from "./history";
 import { keepHistory, takesTools } from "./lookup";
 
-/** Long outputs stay in the store until somebody opens them. The newest ones are read back. */
-const MOST_OUTPUTS = 300;
+/** Long outputs stay in the store until somebody opens them. A handoff reads all of them back at once. */
 async function withOutputs(sessionId: string, blocks: readonly Block[]): Promise<Block[]> {
-  const missing = blocks.filter((block) => block.tool?.detailOmitted).slice(-MOST_OUTPUTS);
-  const read = new Map<string, string>();
-  for (let at = 0; at < missing.length; at += 20)
-    await Promise.all(missing.slice(at, at + 20).map(async ({ id }) => { const text = await loadToolDetail(sessionId, id).catch(() => null); if (text) read.set(id, text); }));
-  return blocks.map((block) => (block.tool && read.has(block.id) ? { ...block, tool: { ...block.tool, detail: read.get(block.id) } } : block));
+  if (!blocks.some((block) => block.tool?.detailOmitted)) return [...blocks];
+  const read = new Map(Object.entries(await loadToolDetails(sessionId)));
+  return blocks.map((block) => (block.tool?.detailOmitted && read.has(block.id) ? { ...block, tool: { ...block.tool, detail: read.get(block.id) } } : block));
 }
 
 const budgetFor = (harness: HarnessId, model: string) => {
@@ -24,7 +21,7 @@ const budgetFor = (harness: HarnessId, model: string) => {
 /** What would go now, for the notice above the chat box. */
 export function historyPreview(session: Pick<Session, "blocks" | "harness" | "model" | "cwd">) {
   const { budget } = budgetFor(session.harness, session.model);
-  return buildHistory(historyEntries(session.blocks), budget, takesTools(session.harness, session.cwd));
+  return buildHistory(historyEntries(session.blocks), budget);
 }
 
 export type PreparedHistory = { text: string; meta: Pick<HandoffMeta, "mode" | "shown" | "total" | "lookup" | "engine" | "trouble"> };
@@ -38,7 +35,7 @@ export async function prepareHistory(input: { session: Session; cwd: string; fro
   const { yours, budget } = budgetFor(session.harness, session.model);
   const entries = historyEntries(await withOutputs(session.id, session.blocks));
   const lookup = takesTools(session.harness, input.cwd) && entries.length > 0 && (await keepHistory(session.id, historyLines(entries)));
-  const own = buildHistory(entries, budget, lookup);
+  const own = buildHistory(entries, budget);
   const meta: PreparedHistory["meta"] = { mode: "history", shown: own.shown, total: own.total, ...(lookup ? { lookup } : {}) };
   const engine = handoffEngines().chosen;
   if (!engine) return { text: own.text, meta };

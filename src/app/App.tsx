@@ -7338,6 +7338,7 @@ function Workspace({
           to: HarnessId;
           text: string;
           mode?: HandoffMeta["mode"];
+          lookup?: boolean;
         } | null = handoffCard
           ? {
               from: handoffCard.from,
@@ -7374,6 +7375,7 @@ function Workspace({
             to: current.harness,
             text: prepared.text,
             mode: "history",
+            lookup: prepared.meta.lookup,
           };
         } else if (pendingSwitch) {
           let agentText = "";
@@ -7670,7 +7672,7 @@ function Workspace({
                     wrap.from,
                     turnPrompt.trim() || CONTINUE_PROMPT,
                     earlier,
-                    wrap.mode,
+                    wrap,
                   )
                 : turnPrompt,
             ),

@@ -47,6 +47,8 @@ for (const harness of ["pi", "opencode"]) test(`the plus menu is the same with $
     await menu.locator("[data-plus-group=tools]").hover();
     const tools = page.getByRole("group", { name: "Tools" });
     await expect(tools).toBeVisible();
+    // Where they come to rest, not where they are while they open.
+    for (const part of [menu, tools]) await part.evaluate((element) => Promise.all(element.getAnimations().map((animation) => animation.finished)));
     const places = async (part: typeof menu) => part.getByRole("button").evaluateAll((rows) => rows.map((row) => {
       const box = row.getBoundingClientRect();
       return [row.querySelector(".truncate")?.textContent, Math.round(box.x), Math.round(box.height)];

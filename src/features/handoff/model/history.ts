@@ -52,7 +52,7 @@ function step(block: Block): Pick<HistoryEntry, "text" | "line"> {
   const result = detail ? tail(detail, failed(block) ? 600 : 160) : "";
   return {
     line: `${cut(oneLine(what), 400)}${state ? ` [${state}]` : ""}${result ? ` -> ${result}` : ""}`,
-    text: [what, state && `Status: ${state}`, detail].filter(Boolean).join("\n\n"),
+    text: [what, state && `Status: ${state}`, detail || (block.tool?.detailOmitted ? "(Its output is not here. It was too much to keep.)" : "")].filter(Boolean).join("\n\n"),
   };
 }
 
@@ -92,7 +92,7 @@ export type History = { text: string; shown: number; total: number };
  * other request come before anything else; the newest of the rest fill what is
  * left. A gap says which numbers are missing.
  */
-export function buildHistory(entries: readonly HistoryEntry[], budget: number, lookup = false): History {
+export function buildHistory(entries: readonly HistoryEntry[], budget: number): History {
   const total = entries.length;
   const row = (entry: HistoryEntry) => {
     const most = entry.who === "you" ? REQUEST_CUT : ANSWER_CUT;
@@ -104,7 +104,7 @@ export function buildHistory(entries: readonly HistoryEntry[], budget: number, l
   const answer = newest.find((entry) => entry.who === "agent");
   const order = [requests[0], answer, first, ...requests, ...newest].filter((entry): entry is HistoryEntry => !!entry);
   const rows = new Map<number, string>();
-  // Room for the lines about gaps and the lookup.
+  // Room for the lines about gaps.
   let left = budget - 400;
   let full = false;
   for (const entry of order) {
@@ -127,7 +127,6 @@ export function buildHistory(entries: readonly HistoryEntry[], budget: number, l
     out.push(text);
   }
   close(total + 1);
-  if (lookup && total) out.push("", "Entries left out or cut, and full outputs: call read_history of fibril_history with their numbers, or with words to search for.");
   return { text: out.join("\n\n"), shown: rows.size, total };
 }
 

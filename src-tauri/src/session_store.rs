@@ -452,6 +452,21 @@ pub fn session_tool_detail(
         .map_err(|e| e.to_string())
 }
 
+/// As much output as goes with a chat to another agent.
+const MAX_HANDOFF_DETAILS: usize = 12 * 1024 * 1024;
+
+/// All outputs the transcript omitted on load, for a handoff to another agent.
+#[tauri::command(async)]
+pub fn session_tool_details(
+    store: State<'_, SessionStore>,
+    session_id: String,
+) -> Result<HashMap<String, String>, String> {
+    validate_id(&session_id, "session")?;
+    let conn = store.conn.lock().map_err(|_| "Session store is locked")?;
+    crate::tool_detail::stored_details(&conn, &session_id, MAX_HANDOFF_DETAILS)
+        .map_err(|e| e.to_string())
+}
+
 const MAX_SEARCH_SCAN: usize = 400;
 const MAX_CONVERSATION_HITS: usize = 40;
 const MAX_MESSAGE_HITS: usize = 40;
@@ -2636,8 +2651,11 @@ mod tests {
         assert_eq!(stored[2]["text"], "done");
         assert_eq!(
             crate::tool_detail::stored_detail(&conn, "s1", "t", None).unwrap(),
-            Some(output)
+            Some(output.clone())
         );
+        let all = |limit| crate::tool_detail::stored_details(&conn, "s1", limit).unwrap();
+        assert_eq!(all(1 << 20).get("t"), Some(&output));
+        assert!(all(10).is_empty());
     }
 
     #[test]

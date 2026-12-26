@@ -61,6 +61,7 @@ Asked when you add it.
 - `chat.sessions` has the ids the agents themselves gave the conversation, oldest first, so that a tool with its own records can find them.
 - `to.yours` is false when the new model runs at a company. What you return goes there.
 - `who` is `you`, `agent`, `step`, `plan` or `note`. `by` names the agent and model.
+- Fibril itself tells the agent about `read_history`, before your text.
 - Answer `{ "error": "..." }` to say why there is no text.
 
 An engine runs with your rights and reads the whole chat. Add only programs you trust.

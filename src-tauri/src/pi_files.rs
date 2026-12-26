@@ -77,10 +77,15 @@ pub fn connectors(agent: &Path, home: &Path, cwd: &Path) -> Vec<PiConnector> {
         cwd.join(".pi/mcp.json"),
         cwd.join(".pi/mcp-adapter.json"),
     ] {
-        let Some(config) = read_json(&path) else { continue };
-        let Some(servers) = config.get("mcpServers").and_then(Value::as_object) else { continue };
+        let Some(config) = read_json(&path) else {
+            continue;
+        };
+        let Some(servers) = config.get("mcpServers").and_then(Value::as_object) else {
+            continue;
+        };
         for (name, entry) in servers {
-            if found.len() >= MAX_NAMES || name.is_empty() || name.len() > 200 || !entry.is_object() {
+            if found.len() >= MAX_NAMES || name.is_empty() || name.len() > 200 || !entry.is_object()
+            {
                 continue;
             }
             let text = |key: &str| entry.get(key).and_then(Value::as_str);
@@ -97,7 +102,15 @@ pub fn connectors(agent: &Path, home: &Path, cwd: &Path) -> Vec<PiConnector> {
             } else {
                 (command, url)
             };
-            found.insert(name.clone(), PiConnector { name: name.clone(), enabled: on, command, url });
+            found.insert(
+                name.clone(),
+                PiConnector {
+                    name: name.clone(),
+                    enabled: on,
+                    command,
+                    url,
+                },
+            );
         }
     }
     found.into_values().collect()
@@ -107,9 +120,18 @@ pub fn connectors(agent: &Path, home: &Path, cwd: &Path) -> Vec<PiConnector> {
 pub fn packages(agent: &Path, cwd: &Path) -> Vec<String> {
     let mut names: Vec<String> = Vec::new();
     for path in [agent.join("settings.json"), cwd.join(".pi/settings.json")] {
-        let Some(settings) = read_json(&path) else { continue };
-        for entry in settings.get("packages").and_then(Value::as_array).into_iter().flatten() {
-            let Some(source) = entry.as_str().or_else(|| entry.get("source")?.as_str()) else { continue };
+        let Some(settings) = read_json(&path) else {
+            continue;
+        };
+        for entry in settings
+            .get("packages")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            let Some(source) = entry.as_str().or_else(|| entry.get("source")?.as_str()) else {
+                continue;
+            };
             let name = match source.split_once("://") {
                 Some((scheme, rest)) => {
                     let place = rest.split(['?', '#']).next().unwrap_or(rest);
@@ -138,7 +160,9 @@ fn is_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 128
         && id.as_bytes()[0].is_ascii_alphanumeric()
-        && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
 /// The session files of a folder, newest first: time of the last change, id, path.
@@ -148,7 +172,12 @@ fn session_files(agent: &Path, cwd: &str) -> Vec<(u64, String, PathBuf)> {
         return Vec::new();
     }
     let mut files = Vec::new();
-    for entry in fs::read_dir(&dir).into_iter().flatten().flatten().take(5_000) {
+    for entry in fs::read_dir(&dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .take(5_000)
+    {
         let name = entry.file_name();
         // `<time>_<id>.jsonl`, and the time has no underscore.
         let Some(id) = name
@@ -159,7 +188,9 @@ fn session_files(agent: &Path, cwd: &str) -> Vec<(u64, String, PathBuf)> {
         else {
             continue;
         };
-        let Ok(meta) = fs::symlink_metadata(entry.path()) else { continue };
+        let Ok(meta) = fs::symlink_metadata(entry.path()) else {
+            continue;
+        };
         if !is_id(id) || !meta.is_file() {
             continue;
         }
@@ -205,7 +236,10 @@ fn user_text(entry: &Value) -> Option<String> {
 fn is_for(header: &str, cwd: &str) -> bool {
     serde_json::from_str::<Value>(header).is_ok_and(|entry| {
         entry.get("type").and_then(Value::as_str) == Some("session")
-            && entry.get("cwd").and_then(Value::as_str).map(|at| at.trim_end_matches('/'))
+            && entry
+                .get("cwd")
+                .and_then(Value::as_str)
+                .map(|at| at.trim_end_matches('/'))
                 == Some(cwd.trim_end_matches('/'))
     })
 }
@@ -213,16 +247,26 @@ fn is_for(header: &str, cwd: &str) -> bool {
 pub fn sessions(agent: &Path, cwd: &str) -> Vec<PiSessionRow> {
     let mut rows = Vec::new();
     for (updated_at, id, path) in session_files(agent, cwd).into_iter().take(MAX_FILES) {
-        let Ok(file) = fs::File::open(&path) else { continue };
-        let mut lines = BufReader::new(file.take(HEAD_BYTES)).lines().map_while(Result::ok);
+        let Ok(file) = fs::File::open(&path) else {
+            continue;
+        };
+        let mut lines = BufReader::new(file.take(HEAD_BYTES))
+            .lines()
+            .map_while(Result::ok);
         if !lines.next().is_some_and(|header| is_for(&header, cwd)) {
             continue;
         }
         let mut title = None;
         for line in lines {
-            let Ok(entry) = serde_json::from_str::<Value>(&line) else { continue };
+            let Ok(entry) = serde_json::from_str::<Value>(&line) else {
+                continue;
+            };
             if entry.get("type").and_then(Value::as_str) == Some("session_info") {
-                title = entry.get("name").and_then(Value::as_str).map(str::to_string).or(title);
+                title = entry
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+                    .or(title);
             }
             if title.is_none() {
                 title = user_text(&entry);
@@ -233,7 +277,11 @@ pub fn sessions(agent: &Path, cwd: &str) -> Vec<PiSessionRow> {
         }
         // A session nobody wrote in is a probe.
         let Some(title) = title else { continue };
-        rows.push(PiSessionRow { id, title: capped(&title, MAX_TITLE_CHARS), updated_at });
+        rows.push(PiSessionRow {
+            id,
+            title: capped(&title, MAX_TITLE_CHARS),
+            updated_at,
+        });
         if rows.len() >= MAX_ROWS {
             break;
         }
@@ -261,13 +309,21 @@ pub fn turns(agent: &Path, cwd: &str, id: &str) -> Result<Vec<PiTurn>, String> {
     let mut entries: HashMap<String, (Option<String>, Said)> = HashMap::new();
     let mut last = None;
     for line in lines {
-        let Ok(entry) = serde_json::from_str::<Value>(&line) else { continue };
-        let Some(own) = entry.get("id").and_then(Value::as_str) else { continue };
-        let parent = entry.get("parentId").and_then(Value::as_str).map(str::to_string);
+        let Ok(entry) = serde_json::from_str::<Value>(&line) else {
+            continue;
+        };
+        let Some(own) = entry.get("id").and_then(Value::as_str) else {
+            continue;
+        };
+        let parent = entry
+            .get("parentId")
+            .and_then(Value::as_str)
+            .map(str::to_string);
         let said = user_text(&entry).map(|text| (true, text)).or_else(|| {
             let message = entry.get("message")?;
             let text = text_of(message.get("content"));
-            (message.get("role")?.as_str()? == "assistant" && !text.trim().is_empty()).then_some((false, text))
+            (message.get("role")?.as_str()? == "assistant" && !text.trim().is_empty())
+                .then_some((false, text))
         });
         let said = said.map(|(person, text)| (person, capped(&text, MAX_TEXT_CHARS)));
         entries.insert(own.to_string(), (parent, said));
@@ -282,7 +338,10 @@ pub fn turns(agent: &Path, cwd: &str, id: &str) -> Result<Vec<PiTurn>, String> {
     let mut turns: Vec<PiTurn> = Vec::new();
     for (person, text) in said.into_iter().rev() {
         match turns.last_mut() {
-            _ if person => turns.push(PiTurn { user: text, assistant: String::new() }),
+            _ if person => turns.push(PiTurn {
+                user: text,
+                assistant: String::new(),
+            }),
             Some(turn) => {
                 if !turn.assistant.is_empty() {
                     turn.assistant.push_str("\n\n");
@@ -302,8 +361,9 @@ fn places(cwd: &str) -> Result<(PathBuf, PathBuf, PathBuf), String> {
         return Err("The folder must be an absolute path".into());
     }
     let home = crate::dirs_home().ok_or("Home directory is unavailable")?;
-    let agent = crate::pi_usage::agent_dir(std::env::var_os("PI_CODING_AGENT_DIR"), Some(home.clone()))
-        .ok_or("Pi's folder is unavailable")?;
+    let agent =
+        crate::pi_usage::agent_dir(std::env::var_os("PI_CODING_AGENT_DIR"), Some(home.clone()))
+            .ok_or("Pi's folder is unavailable")?;
     Ok((agent, home.into(), cwd))
 }
 
@@ -336,7 +396,8 @@ mod tests {
     use super::*;
 
     fn place(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("fibril-pi-files-{name}-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("fibril-pi-files-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
@@ -350,16 +411,31 @@ mod tests {
     fn connections_come_without_their_secrets() {
         let home = place("connections");
         let (agent, cwd) = (home.join("agent"), home.join("work"));
-        write(agent.join("mcp-adapter.json"), r#"{"mcpServers":{
+        write(
+            agent.join("mcp-adapter.json"),
+            r#"{"mcpServers":{
             "exa":{"url":"https://me:pw@mcp.exa.ai/mcp?key=SECRET","headers":{"Authorization":"SECRET"}},
             "notes":{"command":"/opt/bin/node","args":["--token","SECRET"],"env":{"K":"SECRET"}},
-            "old":{"command":"x","enabled":false}}}"#);
-        write(cwd.join(".pi/mcp-adapter.json"), r#"{"mcpServers":{"exa":{"disabled":true}}}"#);
+            "old":{"command":"x","enabled":false}}}"#,
+        );
+        write(
+            cwd.join(".pi/mcp-adapter.json"),
+            r#"{"mcpServers":{"exa":{"disabled":true}}}"#,
+        );
         write(home.join(".config/mcp/mcp.json"), "not json");
         let found = connectors(&agent, &home, &cwd);
         let shown = serde_json::to_string(&found).unwrap();
-        assert!(!shown.contains("SECRET") && !shown.contains("pw"), "{shown}");
-        assert_eq!(found.iter().map(|s| (s.name.as_str(), s.enabled)).collect::<Vec<_>>(), [("exa", false), ("notes", true), ("old", false)]);
+        assert!(
+            !shown.contains("SECRET") && !shown.contains("pw"),
+            "{shown}"
+        );
+        assert_eq!(
+            found
+                .iter()
+                .map(|s| (s.name.as_str(), s.enabled))
+                .collect::<Vec<_>>(),
+            [("exa", false), ("notes", true), ("old", false)]
+        );
         assert_eq!(found[0].url.as_deref(), Some("https://mcp.exa.ai"));
         assert_eq!(found[1].command.as_deref(), Some("node"));
         fs::remove_dir_all(home).unwrap();
@@ -368,8 +444,18 @@ mod tests {
     #[test]
     fn packages_are_named_as_in_the_settings() {
         let home = place("packages");
-        write(home.join("settings.json"), r#"{"packages":["npm:pi-plan",{"source":"git:github.com/a/b"},"https://u:pw@example.com/a@v1?x=1",3]}"#);
-        assert_eq!(packages(&home, &home), ["npm:pi-plan", "git:github.com/a/b", "https://example.com/a@v1"]);
+        write(
+            home.join("settings.json"),
+            r#"{"packages":["npm:pi-plan",{"source":"git:github.com/a/b"},"https://u:pw@example.com/a@v1?x=1",3]}"#,
+        );
+        assert_eq!(
+            packages(&home, &home),
+            [
+                "npm:pi-plan",
+                "git:github.com/a/b",
+                "https://example.com/a@v1"
+            ]
+        );
         fs::remove_dir_all(home).unwrap();
     }
 
@@ -377,20 +463,51 @@ mod tests {
     fn a_session_shows_the_branch_it_ended_on() {
         let agent = place("sessions");
         let dir = agent.join("sessions/--work-kit--");
-        let say = |id: &str, parent: &str, role: &str, text: &str| format!(r#"{{"type":"message","id":"{id}","parentId":"{parent}","message":{{"role":"{role}","content":[{{"type":"text","text":"{text}"}}]}}}}"#);
-        let header = |cwd: &str| format!(r#"{{"type":"session","version":3,"id":"x","cwd":"{cwd}"}}"#);
-        write(dir.join("2026-01-01T00-00-00-000Z_one-1.jsonl"), &[
-            header("/work/kit"),
-            say("a", "", "user", "First"), say("b", "a", "assistant", "Yes"),
-            say("c", "b", "user", "Dropped"), say("d", "c", "assistant", "No"),
-            say("e", "b", "user", "Second"), say("f", "e", "toolResult", "Out"), say("g", "f", "assistant", "Done"), say("h", "g", "assistant", "Also"),
-        ].join("\n"));
-        write(dir.join("2026-01-02T00-00-00-000Z_two.jsonl"), &[header("/work-kit"), say("a", "", "user", "Elsewhere")].join("\n"));
-        write(dir.join("2026-01-03T00-00-00-000Z_three.jsonl"), &header("/work/kit"));
+        let say = |id: &str, parent: &str, role: &str, text: &str| {
+            format!(
+                r#"{{"type":"message","id":"{id}","parentId":"{parent}","message":{{"role":"{role}","content":[{{"type":"text","text":"{text}"}}]}}}}"#
+            )
+        };
+        let header =
+            |cwd: &str| format!(r#"{{"type":"session","version":3,"id":"x","cwd":"{cwd}"}}"#);
+        write(
+            dir.join("2026-01-01T00-00-00-000Z_one-1.jsonl"),
+            &[
+                header("/work/kit"),
+                say("a", "", "user", "First"),
+                say("b", "a", "assistant", "Yes"),
+                say("c", "b", "user", "Dropped"),
+                say("d", "c", "assistant", "No"),
+                say("e", "b", "user", "Second"),
+                say("f", "e", "toolResult", "Out"),
+                say("g", "f", "assistant", "Done"),
+                say("h", "g", "assistant", "Also"),
+            ]
+            .join("\n"),
+        );
+        write(
+            dir.join("2026-01-02T00-00-00-000Z_two.jsonl"),
+            &[header("/work-kit"), say("a", "", "user", "Elsewhere")].join("\n"),
+        );
+        write(
+            dir.join("2026-01-03T00-00-00-000Z_three.jsonl"),
+            &header("/work/kit"),
+        );
         let rows = sessions(&agent, "/work/kit/");
-        assert_eq!(rows.iter().map(|row| (row.id.as_str(), row.title.as_str())).collect::<Vec<_>>(), [("one-1", "First")]);
-        let turn = |user: &str, assistant: &str| PiTurn { user: user.into(), assistant: assistant.into() };
-        assert_eq!(turns(&agent, "/work/kit", "one-1").unwrap(), [turn("First", "Yes"), turn("Second", "Done\n\nAlso")]);
+        assert_eq!(
+            rows.iter()
+                .map(|row| (row.id.as_str(), row.title.as_str()))
+                .collect::<Vec<_>>(),
+            [("one-1", "First")]
+        );
+        let turn = |user: &str, assistant: &str| PiTurn {
+            user: user.into(),
+            assistant: assistant.into(),
+        };
+        assert_eq!(
+            turns(&agent, "/work/kit", "one-1").unwrap(),
+            [turn("First", "Yes"), turn("Second", "Done\n\nAlso")]
+        );
         assert!(turns(&agent, "/work/kit", "../one-1").is_err());
         assert!(turns(&agent, "/work/kit", "two").is_err());
         fs::remove_dir_all(agent).unwrap();

@@ -636,6 +636,17 @@ const TOOL_DETAIL_CACHE_CHARS = 2_000_000;
 const toolDetailCache = new Map<string, string | null>();
 let toolDetailCacheChars = 0;
 
+/** Every output of a chat that was left in storage, by block, the newest first up to a limit. */
+export async function loadToolDetails(
+  sessionId: string,
+): Promise<Record<string, string>> {
+  return (
+    (await invoke<Record<string, string> | null>("session_tool_details", {
+      sessionId,
+    }).catch(() => null)) ?? {}
+  );
+}
+
 /**
  * Output a loaded transcript omitted (`detailOmitted`), read when its row is
  * expanded. `stepId` names a step inside the block's subagent run.

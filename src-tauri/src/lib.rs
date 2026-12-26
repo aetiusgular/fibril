@@ -722,6 +722,7 @@ pub fn run() {
             session_store::cancel_session_search,
             session_store::session_get,
             session_store::session_tool_detail,
+            session_store::session_tool_details,
             session_store::session_delete,
             session_store::session_set_archived,
             session_store::session_set_pinned,

@@ -215,7 +215,7 @@ fn answer(file: Option<&Path>, message: &Value) -> Option<Value> {
             "inputSchema": { "type": "object", "properties": {
                 "from": { "type": "integer", "minimum": 1, "description": "First entry number" },
                 "to": { "type": "integer", "minimum": 1, "description": "Last entry number; the same as from when left out" },
-                "search": { "type": "string", "description": "Words to look for; answers with the numbers and the text around them" },
+                "search": { "type": "string", "description": "Words to look for, in any order; answers with the numbers and a piece of the text around them" },
                 "offset": { "type": "integer", "minimum": 0, "description": "Where to go on in one long entry, in characters" }
             } },
             "annotations": { "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false }
@@ -240,6 +240,48 @@ fn answer(file: Option<&Path>, message: &Value) -> Option<Value> {
     })
 }
 
+/// One letter for one letter, so that a place in the small text is the same in the real one.
+fn small(letter: char) -> char {
+    let mut lower = letter.to_lowercase();
+    match (lower.next(), lower.next()) {
+        (Some(one), None) => one,
+        _ => letter,
+    }
+}
+
+fn lower(text: &str) -> Vec<char> {
+    text.chars().map(small).collect()
+}
+
+fn find(text: &[char], part: &[char]) -> Option<usize> {
+    text.windows(part.len()).position(|window| window == part)
+}
+
+/// The word on its own: part-36, not part-360.
+fn find_word(text: &[char], word: &[char]) -> Option<usize> {
+    let edge = |letter: Option<&char>| !letter.is_some_and(|l| l.is_alphanumeric());
+    (0..(text.len() + 1).saturating_sub(word.len())).find(|&at| {
+        text[at..].starts_with(word)
+            && edge(at.checked_sub(1).and_then(|before| text.get(before)))
+            && edge(text.get(at + word.len()))
+    })
+}
+
+/// The text around a hit. A piece says that it is one, or an agent takes it for everything there is.
+fn around(entry: &Value, text: &[char], at: usize) -> String {
+    let start = at.saturating_sub(100);
+    let end = (start + 300).min(text.len());
+    let piece: String = text[start..end].iter().collect();
+    let piece = piece.split_whitespace().collect::<Vec<_>>().join(" ");
+    if start == 0 && end == text.len() {
+        return format!(": {piece}");
+    }
+    format!(
+        " (only a piece, ask for from: {} to read all of it): {piece}",
+        entry["n"]
+    )
+}
+
 fn look_up(kept: &str, asked: &Value) -> Result<String, String> {
     let entries: Vec<Value> = kept
         .lines()
@@ -262,21 +304,87 @@ fn look_up(kept: &str, asked: &Value) -> Result<String, String> {
         .map(str::trim)
         .filter(|w| !w.is_empty())
     {
-        let needle = words.to_lowercase();
-        let hits: Vec<String> = entries
+        let phrase = lower(words);
+        let each: Vec<Vec<char>> = words.split_whitespace().map(lower).collect();
+        let texts: Vec<(&Value, Vec<char>, Vec<char>)> = entries
             .iter()
             .filter_map(|entry| {
-                let text = entry["text"].as_str()?.to_lowercase();
-                let at = text.find(&needle)?;
-                let before = text[..at].chars().count().saturating_sub(100);
-                let around: String = text.chars().skip(before).take(300).collect();
-                Some(format!(
-                    "{}: {}",
-                    head(entry),
-                    around.split_whitespace().collect::<Vec<_>>().join(" ")
-                ))
+                let text: Vec<char> = entry["text"].as_str()?.chars().collect();
+                let small = text.iter().copied().map(small).collect();
+                Some((entry, text, small))
             })
             .collect();
+        let hits: Vec<String> = texts
+            .iter()
+            .filter_map(|(entry, text, small)| {
+                // The words as they stand, or else all of them, wherever they are.
+                // The last one that was found is shown: the first are often a name
+                // that the whole entry is about.
+                let at = find(small, &phrase).or_else(|| {
+                    each.iter()
+                        .map(|word| find(small, word))
+                        .collect::<Option<Vec<_>>>()?
+                        .into_iter()
+                        .max()
+                })?;
+                Some(format!("{}{}", head(entry), around(entry, text, at)))
+            })
+            .collect();
+        let absent: Vec<&str> = words
+            .split_whitespace()
+            .filter(|word| {
+                let word = lower(word);
+                !texts
+                    .iter()
+                    .any(|(_, _, small)| find(small, &word).is_some())
+            })
+            .collect();
+        // Half of what was asked for would pass for the rest of it.
+        if !absent.is_empty() {
+            return Ok(format!(
+                "Nothing among the {last} entries has \"{}\".",
+                absent.join("\" or \"")
+            ));
+        }
+        if hits.is_empty() && each.len() > 1 {
+            // Two things asked for at once stand in different entries.
+            let share = (MAX_HITS / each.len()).max(1);
+            let mut some: Vec<(usize, String)> = Vec::new();
+            for word in &each {
+                let found: Vec<(usize, usize, bool)> = texts
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(index, (_, _, small))| {
+                        find_word(small, word)
+                            .map(|at| (index, at, true))
+                            .or_else(|| find(small, word).map(|at| (index, at, false)))
+                    })
+                    .collect();
+                let whole = found.iter().any(|(_, _, whole)| *whole);
+                for (index, at, _) in found
+                    .iter()
+                    .rev()
+                    .filter(|(_, _, is_whole)| *is_whole || !whole)
+                    .take(share)
+                {
+                    if !some.iter().any(|(other, _)| other == index) {
+                        let (entry, text, _) = &texts[*index];
+                        some.push((
+                            *index,
+                            format!("{}{}", head(entry), around(entry, text, *at)),
+                        ));
+                    }
+                }
+            }
+            if !some.is_empty() {
+                some.sort_by_key(|(index, _)| *index);
+                let shown: Vec<String> = some.into_iter().map(|(_, text)| text).collect();
+                return Ok(format!(
+                    "Nothing among the {last} entries has all of \"{words}\" together. The newest with one of the words:\n\n{}",
+                    shown.join("\n\n")
+                ));
+            }
+        }
         if hits.is_empty() {
             return Ok(format!("Nothing among the {last} entries has \"{words}\"."));
         }
@@ -355,6 +463,66 @@ mod tests {
         assert!(ask(json!({"from":9})).unwrap_err().contains("1 to 4"));
         assert!(ask(json!({"from":0})).is_err());
         assert!(ask(json!({})).is_err());
+    }
+
+    #[test]
+    fn a_search_keeps_the_letters_as_they_are_and_takes_words_in_any_order() {
+        let kept = [
+            json!({"n":1,"who":"step","text":"part-32 opened\nİ torque ok\nserial of part-32 is S164867"}),
+            json!({"n":2,"who":"step","text":"part-33 opened, no number"}),
+        ]
+        .map(|v| v.to_string())
+        .join("\n");
+        let ask = |words: &str| look_up(&kept, &json!({ "search": words })).unwrap();
+        for words in ["SERIAL OF part-32", "part-32 serial", "s164867"] {
+            let found = ask(words);
+            assert!(
+                found.starts_with("#1 step") && found.contains("S164867"),
+                "{found}"
+            );
+            assert!(!found.contains("#2"), "{found}");
+        }
+        assert!(ask("part-33 serial").contains("Nothing among the 2"));
+    }
+
+    #[test]
+    fn a_piece_says_so_and_two_things_can_be_asked_at_once() {
+        let filler = "torque ok. ".repeat(60);
+        let kept = [
+            ("part-36", 1),
+            ("part-360", 2),
+            ("bolt-7", 3),
+            ("bolt-70", 4),
+        ]
+        .map(|(name, n)| {
+            json!({"n":n,"who":"step","text":format!("./check {name}\n{filler}\nserial is X{n}")})
+                .to_string()
+        })
+        .join("\n");
+        let found = look_up(&kept, &json!({"search":"part-36 bolt-7"})).unwrap();
+        assert!(
+            found.starts_with("Nothing among the 4 entries has all of"),
+            "{found}"
+        );
+        assert!(
+            found.contains("#1 step (only a piece, ask for from: 1 "),
+            "{found}"
+        );
+        assert!(
+            found.contains("#3 step") && !found.contains("#2") && !found.contains("#4"),
+            "{found}"
+        );
+        assert!(look_up(&kept, &json!({"search":"nut-1 nut-2"}))
+            .unwrap()
+            .contains("Nothing among the 4"));
+        let half = look_up(&kept, &json!({"search":"part-36 nut-1"})).unwrap();
+        assert_eq!(half, "Nothing among the 4 entries has \"nut-1\".");
+        // One that is all there does not say so.
+        let short = json!({"n":1,"who":"you","text":"Skip empty rows"}).to_string();
+        assert_eq!(
+            look_up(&short, &json!({"search":"empty"})).unwrap(),
+            "#1 you: Skip empty rows"
+        );
     }
 
     #[test]

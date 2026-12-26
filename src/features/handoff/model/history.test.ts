@@ -29,20 +29,19 @@ describe("the history a new agent gets", () => {
 
   it("keeps the first request, the last answer and the newest steps of a long chat, and names what is missing", () => {
     const long = [you("The goal"), ...Array.from({ length: 400 }, (_, at) => ran(`step ${at + 1}`, "completed", "y".repeat(300))), agent("The answer")];
-    const history = buildHistory(historyEntries(long), 10_000, true);
+    const history = buildHistory(historyEntries(long), 10_000);
     expect(history.text.length).toBeLessThanOrEqual(10_000);
     expect(history.text).toContain("The goal");
     expect(history.text).toContain("The answer");
     expect(history.text).toContain("step 400 ");
     expect(history.text).not.toContain("step 5 ");
     expect(history.text).toMatch(/\(#2 to #\d+ left out\)/);
-    expect(history.text).toContain("read_history");
     expect(history.shown).toBeLessThan(history.total);
   });
 
   it("stays in the budget whatever is asked for", () => {
     const wall = Array.from({ length: 60 }, (_, at) => you(`${at} ${"long ".repeat(2000)}`));
-    for (const budget of [2_000, 24_000, 96_000]) expect(buildHistory(historyEntries(wall), budget, true).text.length).toBeLessThanOrEqual(budget);
+    for (const budget of [2_000, 24_000, 96_000]) expect(buildHistory(historyEntries(wall), budget).text.length).toBeLessThanOrEqual(budget);
     expect(buildHistory([], 1000).text).toBe("");
   });
 
@@ -60,6 +59,11 @@ describe("the history a new agent gets", () => {
     const look: Block = { id: "l", role: "tool", text: "Read mcp__fibril_history__read_history", tool: { kind: "read", status: "completed", detail: "row 1 row 2" } };
     const [entry] = historyEntries([look]);
     expect(entry).toMatchObject({ line: "Looked back in this chat", text: "Looked back in this chat" });
+  });
+
+  it("says so when a step's output could not be read back", () => {
+    const [entry] = historyEntries([{ id: "o", role: "tool", text: "npm test", tool: { command: "npm test", status: "completed", detailOmitted: true } }]);
+    expect(entry.text).toContain("output is not here");
   });
 
   it("is sized for the model that gets it", () => {

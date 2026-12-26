@@ -132,6 +132,41 @@ fn restore(holder: &mut Value, previous: Option<&Value>) {
     fields.remove(OMITTED);
 }
 
+/// Every stored output a loaded chat left out, by block, for a handoff to
+/// another agent. The newest come first, up to `limit` bytes in all.
+pub(crate) fn stored_details(
+    conn: &Connection,
+    session_id: &str,
+    limit: usize,
+) -> rusqlite::Result<HashMap<String, String>> {
+    let blocks: Option<String> = conn
+        .query_row(
+            "SELECT blocks_json FROM sessions WHERE id = ?1",
+            [session_id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let blocks: Value = blocks
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default();
+    let mut left = limit;
+    let mut found = HashMap::new();
+    for block in blocks.as_array().into_iter().flatten().rev() {
+        let id = block.get("id").and_then(Value::as_str);
+        let detail = block.pointer("/tool/detail").and_then(Value::as_str);
+        let (Some(id), Some(detail)) = (id, detail) else {
+            continue;
+        };
+        // One that is too long does not keep out the ones before it.
+        if detail.len() <= INLINE_DETAIL_BYTES || detail.len() > left {
+            continue;
+        }
+        left -= detail.len();
+        found.insert(id.to_string(), detail.to_string());
+    }
+    Ok(found)
+}
+
 /// The stored output of one tool block, or of one step inside its subagent run.
 pub(crate) fn stored_detail(
     conn: &Connection,

@@ -72,7 +72,10 @@ pub async fn fetch_pi_usage(provider: PiUsageProvider) -> PiUsageResult {
 }
 
 /// Pi's own folder, `~/.pi/agent` unless `PI_CODING_AGENT_DIR` says otherwise.
-pub(crate) fn agent_dir(override_dir: Option<std::ffi::OsString>, home: Option<String>) -> Option<PathBuf> {
+pub(crate) fn agent_dir(
+    override_dir: Option<std::ffi::OsString>,
+    home: Option<String>,
+) -> Option<PathBuf> {
     if let Some(value) = override_dir.filter(|v| !v.is_empty()) {
         let path = PathBuf::from(value);
         if let Ok(suffix) = path.strip_prefix("~") {

@@ -309,8 +309,11 @@ function WebPopover({
     if (beside !== null) for (const part of surface.current?.children ?? []) observer.observe(part);
     window.addEventListener("resize", place);
     window.addEventListener("scroll", place, true);
+    // The menu it stands beside may still be growing into place.
+    if (beside !== null) window.addEventListener("animationend", place, true);
     return () => {
       observer.disconnect();
+      window.removeEventListener("animationend", place, true);
       window.removeEventListener("resize", place);
       window.removeEventListener("scroll", place, true);
     };
