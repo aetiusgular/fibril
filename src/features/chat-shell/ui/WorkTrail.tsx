@@ -11,6 +11,7 @@ import { ASK_CARD_CLASS } from "../../sessions/model/transcriptEnd";
 import { AllowForChatButton } from "../../tool-access/ui/AllowForChatButton";
 import { ApprovalRuleMenu } from "../../tool-access/ui/ApprovalRuleMenu";
 import { alwaysAllowHostOptions, networkApprovalView, type ApprovalOptions } from "../../tool-access/model/networkApproval";
+import { yesCounts } from "../../tool-access/model/pointerClick";
 import type { ToolImageRef } from "../../tool-images/model/toolImages";
 import { openToolImageGallery } from "../../tool-images/ui/toolImageGalleryStore";
 import { useToolImageThumbnail } from "../../tool-images/ui/useToolImage";
@@ -342,13 +343,6 @@ export function AskedText({ text, lines = DIFF_LINES }: { text: string; lines?: 
   );
 }
 
-/**
- * Whether a person clicked with a mouse or a trackpad. A key on a button that has the
- * focus, and a press through the accessibility interface, come as a click with no count.
- * A program that macOS lets control the pointer cannot be told apart.
- */
-const isPointerClick = (event: { detail: number; nativeEvent: { isTrusted: boolean } }) => event.nativeEvent.isTrusted && event.detail > 0;
-
 /** The agent stopped to ask. What it will do is shown whole, above the answer. */
 function AskCard({ block, cwd, harness, onApproval, renderQuestion }: Shared & { block: Block }) {
   const approval = block.approval;
@@ -382,7 +376,7 @@ function AskCard({ block, cwd, harness, onApproval, renderQuestion }: Shared & {
             </div>
             <div className="flex shrink-0 items-center gap-1">
               <button type="button" onClick={() => onApproval(approval.requestId, "deny")} className="h-[30px] cursor-default rounded-[7px] px-2.5 text-cs-muted outline-none hover:text-cs-text focus-visible:ring-1 focus-visible:ring-cs-local">Deny</button>
-              <button type="button" title={approval.clickOnly ? "Takes a click, not a key" : undefined} onClick={(event) => (!approval.clickOnly || isPointerClick(event)) && onApproval(approval.requestId, "allow")} className="h-[30px] cursor-default rounded-[7px] bg-cs-text px-3 font-medium text-cs-canvas outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-cs-local">Allow once</button>
+              <button type="button" title={approval.clickOnly ? "Takes a click, not a key" : undefined} onClick={(event) => yesCounts(approval, event) && onApproval(approval.requestId, "allow")} className="h-[30px] cursor-default rounded-[7px] bg-cs-text px-3 font-medium text-cs-canvas outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-cs-local">Allow once</button>
             </div>
           </div>
         )}

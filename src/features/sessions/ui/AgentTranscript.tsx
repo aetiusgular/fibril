@@ -194,6 +194,7 @@ import {
   networkApprovalView,
   type ApprovalOptions,
 } from "../../tool-access/model/networkApproval";
+import { yesCounts } from "../../tool-access/model/pointerClick";
 import { AllowForChatButton } from "../../tool-access/ui/AllowForChatButton";
 import { SignInControls } from "../../mcp-signin/ui/SignInControls";
 import { SiteControls } from "../../browser-tools/ui/SiteControls";
@@ -4714,12 +4715,18 @@ export function ApprovalControls({
       <button
         type="button"
         className="rounded-md bg-content px-2.5 py-0.5 text-[11px] hover:bg-content/80     text-background-base"
-        onClick={() => onApproval(approval.requestId, "allow")}
+        title={approval.clickOnly ? "Takes a click, not a key" : undefined}
+        onClick={(event) => {
+          if (yesCounts(approval, event))
+            onApproval(approval.requestId, "allow");
+        }}
       >
         Allow
       </button>
-      <AllowForChatButton approval={approval} onApproval={onApproval} />
-      {network?.alwaysAllowHost ? (
+      {approval.clickOnly ? null : (
+        <AllowForChatButton approval={approval} onApproval={onApproval} />
+      )}
+      {network?.alwaysAllowHost && !approval.clickOnly ? (
         <button
           type="button"
           className="max-w-[16rem] truncate rounded-md bg-content/10 px-2.5 py-0.5 text-[11px] text-content/80 hover:bg-content/20"
@@ -4741,7 +4748,9 @@ export function ApprovalControls({
       >
         Deny
       </button>
-      <ApprovalRuleMenu approval={approval} onApproval={onApproval} />
+      {approval.clickOnly ? null : (
+        <ApprovalRuleMenu approval={approval} onApproval={onApproval} />
+      )}
     </div>
   );
   if (!network) return controls;
