@@ -142,6 +142,8 @@ export type HarnessEvent =
       command?: string;
       /** Why it asks, such as a retry outside its sandbox. Untrusted text. */
       reason?: string;
+      /** Only the person may answer it: never a lead agent. */
+      personOnly?: true;
       /**
        * The tool being asked about, when the harness names one a per-chat
        * rule can be kept for. Absent on requests no rule can answer.

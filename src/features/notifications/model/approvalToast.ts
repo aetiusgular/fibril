@@ -10,11 +10,15 @@ export type PendingApprovalNotice = {
   block?: Block;
 };
 
-/** Latest undecided approval or clarifying question in a session, if any. */
+/**
+ * Latest undecided approval or clarifying question in a session, if any. For a
+ * worker, `only` tells apart what its lead answers and what the person does.
+ */
 export function pendingApprovalForSession(
   session: Session,
+  only?: "lead" | "person",
 ): PendingApprovalNotice | null {
-  if (session.pendingQuestion) {
+  if (session.pendingQuestion && only !== "person") {
     return {
       sessionId: session.id,
       requestId: session.pendingQuestion.requestId,
@@ -28,6 +32,7 @@ export function pendingApprovalForSession(
   for (let i = session.blocks.length - 1; i >= 0; i--) {
     const block = session.blocks[i];
     if (!block.approval || block.approval.decided) continue;
+    if (only && (only === "person") !== !!block.approval.personOnly) continue;
     return {
       sessionId: session.id,
       requestId: block.approval.requestId,
@@ -64,9 +69,11 @@ export function hiddenApprovalNotices(
   const notices: Array<PendingApprovalNotice & { session: Session }> = [];
   for (const session of sessions) {
     if (session.inboxAsk) continue;
-    // An orchestrated worker answers to its lead, never to the user directly.
-    if (session.orchestrationLeadId) continue;
-    const pending = pendingApprovalForSession(session);
+    // An orchestrated worker answers to its lead, but for what only the person may answer.
+    const pending = pendingApprovalForSession(
+      session,
+      session.orchestrationLeadId ? "person" : undefined,
+    );
     if (!pending) continue;
     const inView = onScreen
       ? onScreen.has(session.id)

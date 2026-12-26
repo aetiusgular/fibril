@@ -391,6 +391,8 @@ export type Block = {
     partial?: true;
     /** Why the harness asks, in its own words. Untrusted: plain text only. */
     reason?: string;
+    /** Only the person may answer it: never a lead agent. */
+    personOnly?: true;
     /** What the request is for, where the harness names it; see `ToolAccess`. */
     tool?: ApprovalTool;
     /** What "Allow for this chat" keeps instead of `tool`. Live only. */

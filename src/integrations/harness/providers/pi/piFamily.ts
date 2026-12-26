@@ -1223,6 +1223,8 @@ async function handleExtensionUi(
       ? toolTitle(call.tool, call.input)
       : extensionUiTitle(request),
     kind: call?.kind ?? "other",
+    // An extension of the person's own asks them, not the agent that leads this one.
+    ...(flavor.id === "pi" && !call ? { personOnly: true as const } : {}),
     ...(call
       ? {
           ...(call.callId ? { callId: call.callId } : {}),

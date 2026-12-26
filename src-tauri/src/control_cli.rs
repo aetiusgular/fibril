@@ -27,9 +27,10 @@ Actions, with the JSON object each one takes:
             Block until a task changes state, or until the timeout (0-25).
             Returns at once when paused, stopped, or nothing is running or queued.
   respond   {"taskId":"...","requestId":7,"decision":"allow"|"deny"}
-            Answer an approval an agent is blocked on. Agents never prompt the
-            user; list, get and wait report the prompt as that task's
-            "needsInput", and it stays stopped until you decide.
+            Answer an approval an agent is blocked on. list, get and wait
+            report the prompt as that task's "needsInput", and it stays
+            stopped until you decide. Some approvals are the person's alone:
+            "waitingFor" says so then, and you cannot answer.
   answer    {"taskId":"...","requestId":9,"answers":{"<questionId>":["<optionId>"]}}
             Answer a question an agent asked, or pass "skip":true instead of
             "answers". The question and its options come from needsInput.
