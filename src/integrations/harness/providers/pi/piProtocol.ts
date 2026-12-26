@@ -59,6 +59,8 @@ export type PiExtensionUiRequest =
       method: "confirm";
       title: string;
       message: string;
+      /** Pi takes it as a no after this long, and says nothing then. */
+      timeoutMs?: number;
     }
   | {
       id: string;
@@ -317,11 +319,15 @@ export function parseExtensionUiRequest(
     };
   }
   if (method === "confirm") {
+    const limit = rec.timeout;
     return {
       id,
       method,
       title: stringField(rec, "title") ?? "Confirm",
       message: stringField(rec, "message") ?? "",
+      ...(typeof limit === "number" && Number.isFinite(limit) && limit > 0
+        ? { timeoutMs: limit }
+        : {}),
     };
   }
   if (method === "input" || method === "editor") {

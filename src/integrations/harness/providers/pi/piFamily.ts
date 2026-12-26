@@ -1121,6 +1121,9 @@ async function settleTurn(live: Live): Promise<void> {
   if (live.settleToken === token) live.settling = false;
 }
 
+/** The longest a timer can be set for; a longer one would fire at once. */
+const MAX_TIMER_MS = 2 ** 31 - 1;
+
 async function handleExtensionUi(
   flavor: PiFlavor,
   sessionId: string,
@@ -1234,11 +1237,24 @@ async function handleExtensionUi(
         }
       : {}),
   });
+  const limit = request.method === "confirm" ? request.timeoutMs : undefined;
+  let expired = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   const decision = await new Promise<ApprovalDecision>((resolve) => {
     live.approvals.set(uiId, { request, resolve });
+    if (limit === undefined) return;
+    // A little before Pi, so that a yes in the last moment is not shown and lost.
+    const wait = Math.min(Math.max(0, limit - 500), MAX_TIMER_MS);
+    timer = setTimeout(() => {
+      expired = true;
+      resolve("deny");
+    }, wait);
   });
+  clearTimeout(timer);
   live.approvals.delete(uiId);
   live.onEvent({ type: "approval.resolved", requestId: uiId, decision });
+  // Pi ends the question by itself.
+  if (expired) return;
   await writeChild(
     sessionId,
     JSON.stringify(extensionUiResponse(request, decision)),
