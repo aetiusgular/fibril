@@ -749,6 +749,40 @@ export type MappedCodexNotification = {
 };
 
 /**
+ * A call that a hook refused. Codex sends no step for it, so without this the
+ * chat would not say that anything was stopped. The reason is the hook's own
+ * words: plain text only.
+ */
+function refusedByHook(value: unknown): HarnessEvent[] {
+  const run = asRecord(value);
+  if (
+    stringField(run, "status") !== "blocked" ||
+    stringField(run, "eventName") !== "preToolUse"
+  )
+    return [];
+  // The id ends with the call's: `pre-tool-use:0:<file>:<call id>`.
+  const callId = stringField(run, "id")?.split(":").pop();
+  if (!callId) return [];
+  const entries = Array.isArray(run?.entries) ? run.entries : [];
+  const reason = entries
+    .map(asRecord)
+    .filter((entry) => stringField(entry, "kind") === "feedback")
+    .map((entry) => stringField(entry, "text"))
+    .filter(Boolean)
+    .join("\n");
+  return [
+    {
+      type: "tool.updated",
+      callId,
+      title: "Refused by a hook",
+      kind: "other",
+      status: "failed",
+      ...(reason ? { detail: reason } : {}),
+    },
+  ];
+}
+
+/**
  * Translate a Codex app-server notification into Fibril HarnessEvents.
  * Unknown methods return empty events (non-fatal).
  */
@@ -824,6 +858,8 @@ export function mapCodexNotification(
   if (method === "item/started" || method === "item/completed") {
     return mapItemLifecycle(method, rec);
   }
+
+  if (method === "hook/completed") return { events: refusedByHook(rec.run) };
 
   if (method === "item/commandExecution/outputDelta") {
     const itemId = stringField(rec, "itemId") ?? "";
