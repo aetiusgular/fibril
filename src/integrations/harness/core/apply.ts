@@ -1008,6 +1008,7 @@ function approvalFromEvent(
     requestId: event.requestId,
     ...(event.reason ? { reason: event.reason } : {}),
     ...(event.personOnly ? { personOnly: true as const } : {}),
+    ...(event.clickOnly ? { clickOnly: true as const } : {}),
     ...(event.tool ? { tool: event.tool } : {}),
     ...(event.chatRule ? { chatRule: event.chatRule } : {}),
     ...(event.network ? { network: event.network } : {}),

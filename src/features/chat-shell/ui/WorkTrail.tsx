@@ -382,7 +382,7 @@ function AskCard({ block, cwd, harness, onApproval, renderQuestion }: Shared & {
             </div>
             <div className="flex shrink-0 items-center gap-1">
               <button type="button" onClick={() => onApproval(approval.requestId, "deny")} className="h-[30px] cursor-default rounded-[7px] px-2.5 text-cs-muted outline-none hover:text-cs-text focus-visible:ring-1 focus-visible:ring-cs-local">Deny</button>
-              <button type="button" title={approval.personOnly ? "Takes a click, not a key" : undefined} onClick={(event) => (!approval.personOnly || isPointerClick(event)) && onApproval(approval.requestId, "allow")} className="h-[30px] cursor-default rounded-[7px] bg-cs-text px-3 font-medium text-cs-canvas outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-cs-local">Allow once</button>
+              <button type="button" title={approval.clickOnly ? "Takes a click, not a key" : undefined} onClick={(event) => (!approval.clickOnly || isPointerClick(event)) && onApproval(approval.requestId, "allow")} className="h-[30px] cursor-default rounded-[7px] bg-cs-text px-3 font-medium text-cs-canvas outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-cs-local">Allow once</button>
             </div>
           </div>
         )}

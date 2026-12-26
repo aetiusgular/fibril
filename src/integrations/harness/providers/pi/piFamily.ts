@@ -1120,6 +1120,12 @@ async function settleTurn(live: Live): Promise<void> {
   if (live.settleToken === token) live.settling = false;
 }
 
+/**
+ * An extension that wants a yes from a hand on the pointer begins its title with this. Any
+ * extension can: it only makes its own question harder to allow.
+ */
+const CLICK_ONLY = "fibril:click:";
+
 /** The longest a timer can be set for; a longer one would fire at once. */
 const MAX_TIMER_MS = 2 ** 31 - 1;
 
@@ -1127,8 +1133,15 @@ async function handleExtensionUi(
   flavor: PiFlavor,
   sessionId: string,
   live: Live,
-  request: PiExtensionUiRequest,
+  asked: PiExtensionUiRequest,
 ): Promise<void> {
+  const clickOnly =
+    flavor.id === "pi" &&
+    asked.method === "confirm" &&
+    asked.title.startsWith(CLICK_ONLY);
+  const request = clickOnly
+    ? { ...asked, title: asked.title.slice(CLICK_ONLY.length) }
+    : asked;
   if (!needsExtensionUiReply(request)) {
     const text = request.title ? extensionUiTitle(request) : "";
     if (request.method === "setStatus" && request.statusKey)
@@ -1207,7 +1220,7 @@ async function handleExtensionUi(
     return;
   }
 
-  const call = flavor.id === "pi" ? toolCallFromConfirm(request) : null;
+  const call = flavor.id === "pi" ? toolCallFromConfirm(asked) : null;
   const answer = call && (await answerToolCall(call, live));
   if (answer) {
     await writeChild(
@@ -1227,6 +1240,7 @@ async function handleExtensionUi(
     kind: call?.kind ?? "other",
     // An extension of the person's own asks them, not the agent that leads this one.
     ...(flavor.id === "pi" && !call ? { personOnly: true as const } : {}),
+    ...(clickOnly && !call ? { clickOnly: true as const } : {}),
     ...(call
       ? {
           ...(call.callId ? { callId: call.callId } : {}),

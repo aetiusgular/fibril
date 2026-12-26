@@ -393,6 +393,8 @@ export type Block = {
     reason?: string;
     /** Only the person may answer it: never a lead agent. */
     personOnly?: true;
+    /** Its yes takes a click with a pointer, no key. */
+    clickOnly?: true;
     /** What the request is for, where the harness names it; see `ToolAccess`. */
     tool?: ApprovalTool;
     /** What "Allow for this chat" keeps instead of `tool`. Live only. */

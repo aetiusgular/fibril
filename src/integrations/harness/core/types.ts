@@ -144,6 +144,8 @@ export type HarnessEvent =
       reason?: string;
       /** Only the person may answer it: never a lead agent. */
       personOnly?: true;
+      /** Its yes takes a click with a pointer, no key. */
+      clickOnly?: true;
       /**
        * The tool being asked about, when the harness names one a per-chat
        * rule can be kept for. Absent on requests no rule can answer.
