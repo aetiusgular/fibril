@@ -3966,6 +3966,31 @@ mod tests {
         }));
     }
 
+    /// A program that stands between Fibril and an agent goes by this: the number is its
+    /// own parent's. One that starts a second program, instead of becoming it (`exec`),
+    /// leaves that one with another parent.
+    #[cfg(unix)]
+    #[test]
+    fn the_marker_is_the_parent_of_what_fibril_starts() {
+        let run = |script: &str| {
+            let mut cmd = Command::new("/bin/sh");
+            cmd.args(["-c", script]).stdin(Stdio::null());
+            isolate_child(&mut cmd);
+            let out = cmd.output().unwrap();
+            let text = String::from_utf8(out.stdout).unwrap();
+            let words: Vec<String> = text.split_whitespace().map(String::from).collect();
+            (words[0].clone(), words[1].clone())
+        };
+        let ours = std::process::id().to_string();
+        let says = "echo $PPID $FIBRIL_HARNESS_PARENT";
+        assert_eq!(run(says), (ours.clone(), ours.clone()));
+        let (parent, marker) = run(&format!("exec /bin/sh -c '{says}'"));
+        assert_eq!((parent, marker), (ours.clone(), ours.clone()));
+        let (parent, marker) = run(&format!("/bin/sh -c '{says}'; :"));
+        assert_eq!(marker, ours);
+        assert_ne!(parent, ours);
+    }
+
     #[test]
     fn runtime_binary_paths_stay_fixed_for_the_process() {
         let runtime = Mutex::new(None);
