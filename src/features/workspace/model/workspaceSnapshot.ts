@@ -58,6 +58,7 @@ export type WorkspaceSessionStub = {
   model: string;
   modelSettings: Record<string, string>;
   runtimeMode: RuntimeMode;
+  accessFromSettings?: true;
   title: string;
   providerSessionId?: string;
   providerAccountId?: string;
@@ -391,6 +392,7 @@ function sessionStub(session: Session): WorkspaceSessionStub | null {
     modelSettings: { ...session.modelSettings },
     runtimeMode: session.runtimeMode,
     title: session.title,
+    ...(session.accessFromSettings ? { accessFromSettings: true } : {}),
     ...(session.inboxAsk ? { inboxAsk: session.inboxAsk } : {}),
     ...(session.providerSessionId
       ? { providerSessionId: session.providerSessionId }
@@ -438,6 +440,7 @@ function sessionFromStub(stub: WorkspaceSessionStub): Session {
     model: stub.model || session.model,
     modelSettings: { ...stub.modelSettings },
     title: stub.title,
+    ...(stub.accessFromSettings ? { accessFromSettings: true } : {}),
     ...(stub.inboxAsk ? { inboxAsk: stub.inboxAsk } : {}),
     ...(stub.providerSessionId
       ? { providerSessionId: stub.providerSessionId }
@@ -501,6 +504,7 @@ function sanitizeStub(raw: unknown): WorkspaceSessionStub | null {
     modelSettings,
     runtimeMode,
     title: typeof value.title === "string" ? value.title : "",
+    ...(value.accessFromSettings === true ? { accessFromSettings: true } : {}),
     ...(value.inboxAsk && typeof value.inboxAsk === "object"
       ? { inboxAsk: value.inboxAsk as InboxAskContext }
       : {}),

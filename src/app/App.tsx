@@ -1242,7 +1242,7 @@ function Workspace({
   );
   const [seed] = useState(() => {
     const cwd = lastProjectPath() ?? "~";
-    const session = newDefaultSession(cwd);
+    const session = newChatFromSettings(cwd);
     const tab = newTab(session.id);
     return { session, tab };
   });

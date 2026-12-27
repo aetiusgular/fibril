@@ -155,7 +155,7 @@ export function CapabilitySettings() {
   const { access, off, live } = useShellSettings();
   return (
     <>
-      <p className="pb-4 text-sm text-cs-muted">What agents may do in new chats. You can change it in each chat.</p>
+      <p className="pb-4 text-sm text-cs-muted">What agents may do in new chats. Chats that have begun keep theirs. You can change it in each chat.</p>
       <SettingRow title="Run commands" note={`Ask first shows a card before each command or change.${loadAgents().length ? " An agent you added decides itself when to ask." : ""}`}>
         <Choice label="Run commands" value={access} options={[["supervised", "Ask first"], ["auto-accept-edits", "Edit without asking"], ["full-access", "Never ask"]]} onChange={(next) => saveShellSettings({ access: next })} />
       </SettingRow>
