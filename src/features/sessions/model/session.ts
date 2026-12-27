@@ -858,7 +858,7 @@ export function retargetSessionToProject(
       resolved,
       carriesSeed ? session.modelSettings : undefined,
     ),
-    title: HARNESS_LABEL[harness],
+    title: titleForHarness(session, harness),
     ...(harness === session.harness
       ? {}
       : { providerSessionId: undefined, providerAccountId: undefined }),
@@ -926,27 +926,28 @@ export function canReplaceSessionTitle(
   );
 }
 
-/** Whether a chat has no name yet as its first message goes out, so that one is made up. */
+/**
+ * Whether a chat has no name yet as its first message goes out, so that one is made up.
+ * A saved draft gives its chat a title of its own, its first line. Any other title is
+ * the person's.
+ */
 export function awaitsTitle(
   session: Pick<Session, "title" | "harness">,
   /** The saved draft that is being sent, when it is one. */
   sentDraft?: Pick<Block, "text" | "attachments">,
 ): boolean {
-  return (
-    canReplaceSessionTitle(
-      session.title,
-      session.harness,
-      HARNESS_LABEL[session.harness],
-    ) || !!sentDraft
-  );
+  const seed = sentDraft
+    ? titleFromPrompt(sentDraft.text, session.harness, sentDraft.attachments)
+    : HARNESS_LABEL[session.harness];
+  return canReplaceSessionTitle(session.title, session.harness, seed);
 }
 
-/** The chat's title once `harness` has it. */
+/** The chat's title once `harness` has it. A name goes along, also before the first message. */
 export function titleForHarness(
-  session: Pick<Session, "title" | "harness" | "blocks">,
+  session: Pick<Session, "title" | "harness">,
   harness: HarnessId,
 ): string {
-  return session.blocks.length === 0
+  return awaitsTitle(session)
     ? HARNESS_LABEL[harness]
     : formatSessionTitle(
         harness,

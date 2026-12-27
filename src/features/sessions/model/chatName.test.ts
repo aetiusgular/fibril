@@ -62,5 +62,8 @@ describe("a chat that nobody named", () => {
     const blank = newSession("codex", "/repo/a");
     expect(titleForHarness(blank, "claude")).toBe("claude");
     expect(retargetSessionToProject(blank, "/repo/b").title).toBe("codex");
+    // A line of the app's own is no message.
+    const told = { ...blank, blocks: [{ id: "s1", role: "system", text: "not connected" } as Block] };
+    expect(retargetSessionToProject(told, "/repo/b").title).toBe("codex");
   });
 });
