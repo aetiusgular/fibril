@@ -926,6 +926,34 @@ export function canReplaceSessionTitle(
   );
 }
 
+/** Whether a chat has no name yet as its first message goes out, so that one is made up. */
+export function awaitsTitle(
+  session: Pick<Session, "title" | "harness">,
+  /** The saved draft that is being sent, when it is one. */
+  sentDraft?: Pick<Block, "text" | "attachments">,
+): boolean {
+  return (
+    canReplaceSessionTitle(
+      session.title,
+      session.harness,
+      HARNESS_LABEL[session.harness],
+    ) || !!sentDraft
+  );
+}
+
+/** The chat's title once `harness` has it. */
+export function titleForHarness(
+  session: Pick<Session, "title" | "harness" | "blocks">,
+  harness: HarnessId,
+): string {
+  return session.blocks.length === 0
+    ? HARNESS_LABEL[harness]
+    : formatSessionTitle(
+        harness,
+        sessionDisplayTitle(session.title, session.harness),
+      );
+}
+
 export function hasPendingApproval(blocks: Block[]): boolean {
   return blocks.some((block) => block.approval && !block.approval.decided);
 }

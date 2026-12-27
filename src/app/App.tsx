@@ -521,12 +521,14 @@ import {
   HARNESSES,
   HARNESS_LABEL,
   HARNESS_TITLE,
+  awaitsTitle,
   canReplaceSessionTitle,
   formatSessionTitle,
   sessionNeedsInput,
   newDefaultSession,
   newSession,
   retargetSessionToProject,
+  titleForHarness,
   removeSessionDraft,
   sessionDisplayTitle,
   sessionDraftBlock,
@@ -1094,13 +1096,7 @@ function withHarnessChoice(
     harness,
     model,
     modelSettings,
-    title:
-      session.blocks.length === 0
-        ? HARNESS_LABEL[harness]
-        : formatSessionTitle(
-            harness,
-            sessionDisplayTitle(session.title, session.harness),
-          ),
+    title: titleForHarness(session, harness),
     ...(session.model === model
       ? {}
       : { context: dropContextWindow(session.context) }),
@@ -6971,12 +6967,7 @@ function Workspace({
           }
         : undefined;
       const isFirstTurn = current.blocks.length === 0;
-      const placeholderTitle =
-        canReplaceSessionTitle(
-          current.title,
-          current.harness,
-          HARNESS_LABEL[current.harness],
-        ) || !!draftBlock;
+      const placeholderTitle = awaitsTitle(current, draftBlock);
       const titleSeed =
         isFirstTurn &&
         !current.inboxCard &&
