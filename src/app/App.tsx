@@ -463,7 +463,7 @@ import {
 import { useCollapsedProjectTabGroups } from "../features/workspace/model/collapsedProjectTabs";
 import { useTabsAcrossProjects } from "../features/settings/model/displayPrefs";
 import { applyAddToChatRequest } from "../features/sessions/model/addChatToWorkspace";
-import { newWorkspaceSession } from "./model/newWorkspaceSession";
+import { newChatFromSettings, newWorkspaceSession } from "./model/newWorkspaceSession";
 import { chatState } from "../features/chat-shell/model/chatGroups";
 import {
   chatsAcrossProjects,
@@ -511,6 +511,7 @@ import {
 } from "../features/sessions/model/quoteDraft";
 import { createSessionRemover } from "../features/sessions/model/sessionRemoval";
 import { shouldGenerateSessionTitle } from "../features/sessions/model/sessionTitle";
+import { followAccessSetting } from "../features/sessions/model/accessSetting";
 import {
   providerAccountExists,
   sameProviderAccountId,
@@ -733,7 +734,7 @@ import {
   NotificationSettings,
   UsageSettings,
 } from "../features/chat-shell/ui/SettingsPages";
-import { loadShellSettings } from "../features/chat-shell/model/shellSettings";
+import { useShellSettings } from "../features/chat-shell/model/shellSettings";
 import { SidePanel } from "../features/chat-shell/ui/SidePanel";
 import { SessionTab } from "../features/chat-shell/ui/SessionTab";
 import { ChecksTab } from "../features/chat-shell/ui/ChecksTab";
@@ -6400,11 +6401,21 @@ function Workspace({
         neverAskNow.current.set(sessionId, new Set());
       else neverAskNow.current.delete(sessionId);
       setSessions((prev) =>
-        prev.map((s) => (s.id === sessionId ? { ...s, runtimeMode } : s)),
+        prev.map((s) =>
+          s.id === sessionId
+            ? { ...s, runtimeMode, accessFromSettings: undefined }
+            : s,
+        ),
       );
     },
     [],
   );
+  const { access: accessSetting } = useShellSettings();
+  useEffect(() => {
+    updateSessionState(sessionsRef, setSessions, (current) =>
+      followAccessSetting(current, accessSetting),
+    );
+  }, [accessSetting, sessionsRef, setSessions]);
 
   // Both handlers below also write the ref. A harness event flush rebuilds
   // state from it, and can land before React renders this update: the folder
@@ -12888,7 +12899,7 @@ function Workspace({
     const beside = activeTabIdRef.current;
     const from = sessionsRef.current.find((entry) => entry.id === activeSessionIdRef.current);
     const cwd = from?.cwd ?? projectCwdRef.current;
-    const session = newWorkspaceSession(cwd, loadShellSettings().access);
+    const session = newChatFromSettings(cwd);
     const tab = newTab(session.id);
     setSessions((prev) => [...prev, session]);
     appendTab(tab, cwd);
@@ -12941,10 +12952,7 @@ function Workspace({
       const cwd = path ?? (await chatPlace());
       if (!cwd) return undefined;
       const session = {
-        ...newWorkspaceSession(
-          cwd,
-          loadShellSettings().access,
-        ),
+        ...newChatFromSettings(cwd),
         ...(branch
           ? {
               workspaceMode: "worktree" as const,
@@ -13120,7 +13128,7 @@ function Workspace({
     sessions,
     setSessions,
     held: skipForgetSessionIds,
-    create: (path) => newWorkspaceSession(path, loadShellSettings().access),
+    create: newChatFromSettings,
   });
   /** The project page's chat has begun, so it moves to a tab of its own. */
   const showProjectDraft = useCallback(

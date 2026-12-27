@@ -559,6 +559,11 @@ export type Session = {
   model: string;
   modelSettings: Record<string, string>;
   runtimeMode: RuntimeMode;
+  /**
+   * `runtimeMode` came from the app's setting for new chats and was not picked
+   * here. Until its first message such a chat follows the setting.
+   */
+  accessFromSettings?: true;
   title: string;
   /** Project / working directory for this session. */
   cwd: string;
