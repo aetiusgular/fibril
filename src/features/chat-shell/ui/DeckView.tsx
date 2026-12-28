@@ -77,6 +77,20 @@ export function DeckView(props: DeckViewProps) {
   }, [heights]);
   const isLow = new Set(low.split(" "));
 
+  // Going to a chat of a folded project opens the project. Not when the chat
+  // came up by itself, at the start or because the one before it was closed.
+  const { collapsed, onFold } = props;
+  const shown = useRef<ReadonlyMap<string, string>>(new Map());
+  useEffect(() => {
+    const before = shown.current;
+    shown.current = new Map(panes.map((pane) => [pane.id, pane.activeId]));
+    for (const pane of panes) {
+      const last = before.get(pane.id);
+      const key = byId.get(pane.activeId)?.projectKey;
+      if (last && last !== pane.activeId && byId.has(last) && key && collapsed.has(key)) onFold(key, false);
+    }
+  });
+
   // The cursor does not stay behind in another pane, where typing would still land.
   useEffect(() => {
     const at = document.activeElement;
@@ -251,7 +265,7 @@ export function DeckView(props: DeckViewProps) {
       {drag ? <DragGhost drag={drag} color={drag.tab.projectPath ? props.projectOf(drag.tab.projectPath)?.color : undefined} /> : null}
       {menu ? (
         <TabMenu
-          {...menu} deck={deck} collapsed={props.collapsed} tabs={tabs}
+          {...menu} deck={deck} collapsed={props.collapsed}
           onClose={() => setMenu(null)}
           onPick={(id) => {
             const { tab, paneId } = menu;
@@ -297,14 +311,13 @@ function PaneMore({ pane, onMenu }: { pane: DeckPane; onMenu: (x: number, y: num
   );
 }
 
-function TabMenu({ tab, paneId, x, y, deck, collapsed, tabs, canPopOut, onPick, onClose }: {
-  tab: StripTab; paneId: string; x: number; y: number; deck: Deck; collapsed: ReadonlySet<string>; tabs: readonly StripTab[];
+function TabMenu({ tab, paneId, x, y, deck, collapsed, canPopOut, onPick, onClose }: {
+  tab: StripTab; paneId: string; x: number; y: number; deck: Deck; collapsed: ReadonlySet<string>;
   canPopOut: boolean; onPick: (id: string) => void; onClose: () => void;
 }) {
   const pane = deckPanes(deck.root).find((entry) => entry.id === paneId);
   const count = pane?.tabIds.length ?? 0;
   const at = pane?.tabIds.indexOf(tab.id) ?? 0;
-  const elsewhere = tabs.some((other) => other.projectKey !== tab.projectKey && pane?.tabIds.includes(other.id));
   const isFolded = !!tab.projectKey && collapsed.has(tab.projectKey);
   const items: ExplorerMenuItem[] = [
     ...(tab.preview ? [{ kind: "item" as const, id: "keep", label: "Keep open" }] : []),
@@ -312,7 +325,7 @@ function TabMenu({ tab, paneId, x, y, deck, collapsed, tabs, canPopOut, onPick, 
     { kind: "item", id: "split-down", label: "Split down", disabled: count < 2 },
     ...(tab.icon === "terminal" ? [{ kind: "item" as const, id: "terminal", label: "Another terminal beside" }] : []),
     ...(canPopOut ? [{ kind: "item" as const, id: "pop", label: "Move to new window" }] : []),
-    ...(tab.projectKey ? [{ kind: "item" as const, id: "fold", label: isFolded ? "Unfold this project" : "Fold this project", disabled: !isFolded && !elsewhere }] : []),
+    ...(tab.projectKey ? [{ kind: "item" as const, id: "fold", label: isFolded ? "Unfold this project" : "Fold this project" }] : []),
     { kind: "sep" },
     { kind: "item", id: "close", label: "Close", disabled: !tab.closable },
     { kind: "item", id: "others", label: "Close others", disabled: count < 2 },

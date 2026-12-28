@@ -13332,27 +13332,6 @@ function Workspace({
     );
     return () => void heard.then((stop) => stop());
   }, []);
-  const foldProject = useCallback(
-    (key: string, folded: boolean) => {
-      // Folding the project on screen first moves to another one's tab.
-      if (folded) {
-        const pane = deckPanes(deck.root).find((entry) =>
-          entry.tabIds.includes(activeTabId),
-        );
-        const mine = stripTabs.find((tab) => tab.id === activeTabId);
-        if (mine?.projectKey === key) {
-          const next = pane?.tabIds
-            .map((id) => stripTabs.find((tab) => tab.id === id))
-            .filter((tab) => tab && tab.projectKey !== key)
-            .sort((a, b) => tabLastSeen(b!.id) - tabLastSeen(a!.id))[0];
-          if (!next) return;
-          activateTab(next.id);
-        }
-      }
-      setProjectTabGroupCollapsed(key, folded);
-    },
-    [activateTab, activeTabId, deck.root, stripTabs, tabLastSeen],
-  );
   const shellPageName: ShellPage = searchViewOpen
     ? "search"
     : artifactsViewOpen
@@ -13601,7 +13580,7 @@ sidebarOpener
         );
         if (file) onPinFile(file.id);
       }}
-      onFold={foldProject}
+      onFold={setProjectTabGroupCollapsed}
       onPlus={(paneId, anchor) => {
         const pane = deckPanes(deck.root).find((entry) => entry.id === paneId);
         if (pane && pane.activeId !== activeTabId) activateTab(pane.activeId);

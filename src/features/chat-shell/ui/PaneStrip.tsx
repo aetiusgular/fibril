@@ -66,16 +66,16 @@ export function PaneStrip(props: PaneStripProps) {
     return () => observer.disconnect();
   }, []);
   const runs = stripRuns(tabs);
-  // The project on screen is never folded away under itself.
-  const folded = (run: StripRun<StripTab>) =>
-    !!run.key && collapsed.has(run.key) && !run.tabs.some((tab) => tab.id === pane.activeId);
+  const folded = (run: StripRun<StripTab>) => !!run.key && collapsed.has(run.key);
+  // The chat on screen is the one looked at last.
+  const lastSeen = (id: string) => (id === pane.activeId ? Infinity : props.lastSeen(id));
   const stacks = runs.filter(folded).length;
   const openTabs = runs.filter((run) => !folded(run)).reduce((n, run) => n + run.tabs.length, 0);
   const density = stripDensity(width, { openTabs, stacks });
 
   useEffect(() => {
-    strip.current?.querySelector(`[data-strip-tab="${CSS.escape(pane.activeId)}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [pane.activeId, tabs.length]);
+    strip.current?.querySelector(`[data-strip-tab="${CSS.escape(pane.activeId)}"], [data-project-stack][aria-current]`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [pane.activeId, tabs.length, collapsed]);
 
   return (
     <div
@@ -100,13 +100,14 @@ export function PaneStrip(props: PaneStripProps) {
           if (folded(run) && run.key)
             return (
               <ProjectStack
-                key={key} tabs={run.tabs} project={project} lastSeen={props.lastSeen} short={density === "short"}
+                key={key} tabs={run.tabs} project={project} lastSeen={lastSeen} short={density === "short"}
+                active={run.tabs.some((tab) => tab.id === pane.activeId)}
                 onOpen={() => {
-                  const top = stackTop(run.tabs, props.lastSeen);
+                  const top = stackTop(run.tabs, lastSeen);
                   props.onFold(run.key!, false);
                   props.onSelect(top.id);
                 }}
-                onMenu={(x, y) => props.onMenu(stackTop(run.tabs, props.lastSeen), x, y)}
+                onMenu={(x, y) => props.onMenu(stackTop(run.tabs, lastSeen), x, y)}
               />
             );
           return (
@@ -229,8 +230,10 @@ function TabButton({ tab, active, focused, project, drop, onSelect, onClose, onK
 }
 
 /** A folded project: a small stack of cards with its most urgent tab on top. */
-function ProjectStack({ tabs, project, lastSeen, short, onOpen, onMenu }: {
+function ProjectStack({ tabs, project, lastSeen, short, active, onOpen, onMenu }: {
   tabs: readonly StripTab[]; project: ShellProject | null; lastSeen: (id: string) => number; short: boolean;
+  /** One of its tabs is on screen. */
+  active: boolean;
   onOpen: () => void; onMenu: (x: number, y: number) => void;
 }) {
   const top = stackTop(tabs, lastSeen);
@@ -240,12 +243,14 @@ function ProjectStack({ tabs, project, lastSeen, short, onOpen, onMenu }: {
   const ink = `color-mix(in srgb, ${color} 45%, var(--color-cs-text))`;
   const note = stateLabel(top.state);
   const cards = Math.min(tabs.length, 3);
+  const alsoDone = tabs.some((tab) => tab !== top && tab.state === "done");
   return (
     <button
       type="button"
       data-project-stack={project?.key ?? ""}
       data-tauri-drag-region="false"
-      aria-label={`Open ${project?.name ?? "project"}, ${tabs.length} ${tabs.length === 1 ? "tab" : "tabs"}. On top: ${top.title}${note ? `, ${note}` : ""}`}
+      aria-current={active || undefined}
+      aria-label={`Open ${project?.name ?? "project"}, ${tabs.length} ${tabs.length === 1 ? "tab" : "tabs"}. On top: ${top.title}${note ? `, ${note}` : ""}${alsoDone ? ". Another one finished" : ""}`}
       title={`${project?.name ?? "Project"}: ${top.title}${note ? ` (${note})` : ""}`}
       onClick={onOpen}
       onContextMenu={(event) => {
@@ -261,10 +266,10 @@ function ProjectStack({ tabs, project, lastSeen, short, onOpen, onMenu }: {
         className={`absolute left-0 top-[9px] flex h-8 items-center rounded-[7px] border border-cs-line group-focus-visible/stack:ring-1 group-focus-visible/stack:ring-cs-local ${
           short ? "justify-center gap-1.5" : "gap-2 pl-2.5 pr-2"
         }`}
-        style={{ width, background: short ? tint : "color-mix(in srgb, var(--color-cs-text) 4%, var(--cs-solid-raised))", borderBottom: `2px solid var(--cs-run-line, ${color})` }}
+        style={{ width, background: short ? tint : `color-mix(in srgb, var(--color-cs-text) ${active ? 11 : 4}%, var(--cs-solid-raised))`, borderBottom: `2px solid var(--cs-run-line, ${color})` }}
       >
         <StateDot state={top.state} />
-        {short ? null : <span className="min-w-0 flex-1 truncate text-left text-[13px] leading-[18px] text-cs-text/85">{top.title}</span>}
+        {short ? null : <span className={`min-w-0 flex-1 truncate text-left text-[13px] leading-[18px] ${active ? "font-medium text-cs-text" : "text-cs-text/85"}`}>{top.title}</span>}
         <span
           data-stack-count
           className={`grid h-[18px] place-items-center rounded-[5px] text-xs font-semibold tabular-nums ${short ? "min-w-2" : "min-w-[18px] px-1"}`}
@@ -272,6 +277,7 @@ function ProjectStack({ tabs, project, lastSeen, short, onOpen, onMenu }: {
         >
           {tabs.length}
         </span>
+        {alsoDone && !short ? <span aria-hidden data-stack-done className="size-[7px] shrink-0 rounded-full bg-cs-ok" /> : null}
       </span>
     </button>
   );
