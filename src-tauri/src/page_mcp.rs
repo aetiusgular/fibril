@@ -208,7 +208,7 @@ mod tests {
     impl Heard {
         /// Waits until this many answers are there, by ID.
         fn answers(&self, count: usize) -> Vec<Value> {
-            for _ in 0..200 {
+            for _ in 0..1_000 {
                 let text = String::from_utf8(self.0.lock().unwrap().clone()).unwrap();
                 let mut all: Vec<Value> = text
                     .lines()

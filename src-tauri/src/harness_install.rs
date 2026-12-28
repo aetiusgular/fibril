@@ -180,7 +180,8 @@ pub fn harness_install_cancel(provider: String) {
 }
 
 /// Runs `cmd` and hands on each line of either stream as it comes. Fails with
-/// the last thing said when the program does.
+/// the last thing said when the program does: on its error stream, if it used
+/// that one. The two streams are read apart, so neither is known to be last.
 fn run_lines(
     cmd: &mut Command,
     timeout: Duration,
@@ -191,14 +192,15 @@ fn run_lines(
         spawn_managed(cmd).map_err(|e| format!("The installer could not start: {e}"))?;
     let pid = child.id();
     on_start(pid);
-    let (tx, rx) = mpsc::channel::<String>();
-    let streams: [Option<Box<dyn Read + Send>>; 2] = [
-        child.stdout.take().map(|s| Box::new(s) as _),
-        child.stderr.take().map(|s| Box::new(s) as _),
+    let (tx, rx) = mpsc::channel::<(bool, String)>();
+    let streams: [(bool, Option<Box<dyn Read + Send>>); 2] = [
+        (false, child.stdout.take().map(|s| Box::new(s) as _)),
+        (true, child.stderr.take().map(|s| Box::new(s) as _)),
     ];
-    for stream in streams.into_iter().flatten() {
+    for (is_error, stream) in streams {
+        let Some(stream) = stream else { continue };
         let tx = tx.clone();
-        thread::spawn(move || read_lines(stream, |line| tx.send(line).is_ok()));
+        thread::spawn(move || read_lines(stream, |line| tx.send((is_error, line)).is_ok()));
     }
     drop(tx);
     let status = Arc::new(Mutex::new(None));
@@ -213,8 +215,13 @@ fn run_lines(
     };
     let end = std::time::Instant::now() + timeout;
     let mut last = String::new();
-    let mut take = |line: String| {
-        last.clone_from(&line);
+    let mut last_error = String::new();
+    let mut take = |(is_error, line): (bool, String)| {
+        if is_error {
+            last_error.clone_from(&line);
+        } else {
+            last.clone_from(&line);
+        }
         on_line(line);
     };
     loop {
@@ -238,6 +245,9 @@ fn run_lines(
     let status = status.lock().unwrap_or_else(|e| e.into_inner()).take();
     if status.is_some_and(|status| status.success()) {
         return Ok(());
+    }
+    if !last_error.is_empty() {
+        return Err(last_error);
     }
     Err(if last.is_empty() {
         "The installer stopped without saying why.".into()
