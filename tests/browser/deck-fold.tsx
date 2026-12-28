@@ -1,10 +1,14 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
+import { paintChatTheme } from "../../src/features/chat-shell/model/chatLayout";
 import type { ChatState } from "../../src/features/chat-shell/model/chatGroups";
 import { selectDeckTab, type Deck } from "../../src/features/chat-shell/model/deck";
 import { DeckView } from "../../src/features/chat-shell/ui/DeckView";
 import type { StripTab } from "../../src/features/chat-shell/ui/PaneStrip";
 import "../../src/styles/index.css";
+import "../../src/features/chat-shell/ui/chatShell.css";
+
+paintChatTheme("dark");
 
 // `?tabs=aab&active=1&states=idle,done,idle&folded=a`: two chats of project a, then one of project b.
 const query = new URLSearchParams(location.search);
