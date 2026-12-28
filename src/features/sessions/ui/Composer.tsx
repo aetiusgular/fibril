@@ -1,4 +1,4 @@
-import { StartScreenBare } from "../../chat-shell/ui/StartScreen";
+import { InStartScreen, StartScreenBare } from "../../chat-shell/ui/StartScreen";
 import {
   ArrowUp,
   AiIdea,
@@ -118,6 +118,7 @@ import { useShell } from "../../chat-shell/ui/ShellContext";
 import { ShellIcon } from "../../chat-shell/ui/ShellIcon";
 import { PlaceBar } from "../../chat-shell/ui/PlaceBar";
 import { HarnessMenu } from "../../chat-shell/ui/HarnessMenu";
+import { HarnessSetup } from "../../chat-shell/ui/HarnessSetup";
 import { AccessPicker } from "./AccessPicker";
 import { registerChatBox } from "../../chat-shell/model/chatAttach";
 import { ComposerRunner } from "./ComposerRunner";
@@ -2156,6 +2157,7 @@ export function Composer({
   const shellContext = useShell();
   const chatBox = shellContext != null;
   const pageProject = useContext(StartScreenBare);
+  const unused = useContext(InStartScreen);
   const workspaceBarOutside = !chatBox;
   // Without the bar above it, the field's own top padding is the box's top
   // edge. The field also starts two lines tall there, whether it is centred
@@ -2622,6 +2624,14 @@ export function Composer({
               onPick={pickMention}
             />
           </div>
+        ) : null}
+        {chatBox && unused && !remote ? (
+          <HarnessSetup
+            key={harness}
+            harness={harness}
+            className="mb-2"
+            onPick={onModelChange}
+          />
         ) : null}
         <div
           ref={boxRef}

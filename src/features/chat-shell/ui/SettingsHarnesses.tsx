@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
-import { harnessSignedIn, supportsHarnessLogin } from "../../../integrations/harness/core/auth";
+import { supportsHarnessLogin } from "../../../integrations/harness/core/auth";
 import { probeHarnessAvailability } from "../../../integrations/harness/core/availability";
 import { getHarnessAvailabilitySnapshot, hasProbedHarnessAvailability, isHarnessAvailable, subscribeHarnessAvailability } from "../../../integrations/harness/core/availabilityState";
 import { inspectHarnessBinary } from "../../../integrations/harness/core/child";
@@ -13,6 +13,10 @@ import { HARNESSES, HARNESS_TITLE, type HarnessId } from "../../sessions/model/s
 import { isYours, modelPlace } from "../model/modelPlace";
 import { ShellIcon } from "./ShellIcon";
 import { useOpenFullSettings } from "./SettingsWindow";
+import { checkSignedIn, harnessInstallCommand } from "../../../integrations/harness/core/install";
+import { getSignedIn, subscribeSignedIn } from "../../../integrations/harness/core/signInState";
+import { ConnectProvider, hasProviderSignIn } from "./ConnectProvider";
+import { HarnessSetup, SignInHelp } from "./HarnessSetup";
 import { useSignIn } from "./useSignIn";
 
 const BUTTON = "h-7 shrink-0 cursor-default rounded-[7px] bg-cs-selected px-3 text-[13px] font-medium outline-none hover:brightness-110 focus-visible:ring-2 focus-visible:ring-cs-local disabled:opacity-50";
@@ -63,8 +67,8 @@ function useVersions(ids: HarnessId[]) {
 }
 /** Who is signed in, as the programs say themselves; asked again after a sign-in. */
 function useSignedIn(ids: HarnessId[]) {
-  const [known, setKnown] = useState<Partial<Record<HarnessId, boolean>>>({});
-  const ask = useCallback((id: HarnessId) => void harnessSignedIn(id).then((signedIn) => setKnown((now) => ({ ...now, [id]: signedIn }))), []);
+  const known = useSyncExternalStore(subscribeSignedIn, getSignedIn, getSignedIn);
+  const ask = useCallback((id: HarnessId) => void checkSignedIn(id), []);
   const key = ids.join();
   useEffect(() => {
     ids.forEach(ask);
@@ -131,10 +135,23 @@ export function HarnessSettings() {
         ))}
       </ul>
       {!installed.length ? <p className="py-3 text-[13px] text-cs-muted">{hasProbedHarnessAvailability() ? "None found on this computer yet." : "Looking for them…"}</p> : null}
+      <NotInstalled />
       <AddThroughAcp taken={agents.map((agent) => agent.command.join(" "))} />
       <HandoffEngines />
       <div className="flex gap-5 pt-5"><button type="button" onClick={() => openFull("models")} className={LINK}>Models</button><button type="button" onClick={() => openFull("providers")} className={LINK}>Accounts, paths and install commands</button></div>
     </>
+  );
+}
+
+/** What the app can install by itself, the way a terminal would. */
+function NotInstalled() {
+  const missing = HARNESSES.filter((id) => !isHarnessAvailable(id) && harnessInstallCommand(id));
+  if (!hasProbedHarnessAvailability() || !missing.length) return null;
+  return (
+    <section aria-label="Install a harness" className="pt-6">
+      <h2 className="pb-2.5 text-sm font-semibold">Install a harness</h2>
+      {missing.map((id) => <HarnessSetup key={id} harness={id} className="mb-2" />)}
+    </section>
   );
 }
 
@@ -146,6 +163,7 @@ function InstalledRow({ id, version, signedIn, onSignedIn, children }: { id: Har
     if (step === "done") onSignedIn();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step]);
+  const [connecting, setConnecting] = useState(false);
   const waiting = step === "browser";
   const line = waiting ? { text: "Finish in your browser" } : modelsLine(id, signedIn ?? (step === "done" || undefined));
   const name = HARNESS_TITLE[id];
@@ -159,8 +177,12 @@ function InstalledRow({ id, version, signedIn, onSignedIn, children }: { id: Har
           <span className="flex justify-end"><button type="button" aria-label={`Stop signing in to ${name}`} onClick={signIn.cancel} className={LINK}>Cancel</button></span>
         ) : line.warn && supportsHarnessLogin(id) ? (
           <span className="flex justify-end"><button type="button" aria-label={`Sign in to ${name}`} onClick={signIn.start} className={BUTTON}>Sign in</button></span>
+        ) : line.warn && hasProviderSignIn(id) ? (
+          <span className="flex justify-end"><button type="button" aria-label={`Sign in to ${name}`} onClick={() => setConnecting(true)} className={BUTTON}>Sign in</button></span>
         ) : children}
       </div>
+      {waiting ? <div className="pb-3"><SignInHelp harness={id} /></div> : null}
+      {connecting ? <ConnectProvider harness={id} onClose={() => setConnecting(false)} /> : null}
       {signIn.trouble ? <p role="alert" className="pb-3 text-cs-wait">{signIn.trouble}</p> : null}
     </li>
   );

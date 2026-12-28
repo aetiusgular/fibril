@@ -144,7 +144,8 @@ import {
   enforceHarnessIdleLimit,
   refreshHarnessCatalogs,
 } from "../../../integrations/harness/core/registry";
-import { loginHarness } from "../../../integrations/harness/core/auth";
+import { HarnessSetup, SignInHelp } from "../../chat-shell/ui/HarnessSetup";
+import { cancelHarnessLogin, loginHarness } from "../../../integrations/harness/core/auth";
 import {
   firstEnabledHarness,
   getModelSnapshot,
@@ -2639,6 +2640,7 @@ function ProviderAccountsSettings() {
   const [version, setVersion] = useState(0);
   const [editor, setEditor] = useState<AccountEditor | null>(null);
   const [working, setWorking] = useState<string | null>(null);
+  const [signingIn, setSigningIn] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(
@@ -2673,19 +2675,31 @@ function ProviderAccountsSettings() {
         renameProviderAccount(editor.provider, editor.accountId, editor.label);
       } else {
         const account = newProviderAccount(editor.provider, editor.label);
+        setSigningIn(account.id);
         await loginHarness(editor.provider, account.id);
         saveProviderAccount(account);
       }
       setEditor(null);
     } catch (caught) {
-      setError(
+      const reason =
         caught instanceof Error
           ? caught.message
-          : "Could not save this account",
-      );
+          : "Could not save this account";
+      if (!/was given up\.$/.test(reason)) setError(reason);
     } finally {
       setWorking(null);
+      setSigningIn(null);
     }
+  };
+
+  /** A sign-in that waits for the browser ends with it, and says nothing. */
+  const cancelEditor = () => {
+    if (editor && signingIn) {
+      void cancelHarnessLogin(editor.provider, signingIn).then(() => {
+        setError(null);
+      });
+    }
+    setEditor(null);
   };
 
   const removeAccount = async (account: ProviderAccount) => {
@@ -2791,7 +2805,7 @@ function ProviderAccountsSettings() {
                         current ? { ...current, label } : current,
                       )
                     }
-                    onCancel={() => setEditor(null)}
+                    onCancel={cancelEditor}
                     onSubmit={submitEditor}
                   />
                 ) : (
@@ -2872,9 +2886,14 @@ function ProviderAccountsSettings() {
                       current ? { ...current, label } : current,
                     )
                   }
-                  onCancel={() => setEditor(null)}
+                  onCancel={cancelEditor}
                   onSubmit={submitEditor}
                 />
+              ) : null}
+              {adding && editor && signingIn ? (
+                <div className="px-4 pb-2.5">
+                  <SignInHelp harness={editor.provider} accountId={signingIn} />
+                </div>
               ) : null}
             </div>
           </div>
@@ -2931,7 +2950,6 @@ function ProviderAccountEditor({
         </label>
         <button
           type="button"
-          disabled={working}
           onClick={onCancel}
           className="flex h-6 shrink-0 items-center rounded-[4.5px] bg-content/[0.05] px-2.5 text-[11px] text-content/45 transition-transform duration-150 hover:bg-content/10 hover:text-content active:scale-[0.97] disabled:opacity-40"
         >
@@ -3018,7 +3036,7 @@ function ProviderRow({
     void refreshHarnessCatalogs([harness]);
   }, [available, harness]);
 
-  return (
+  const row = (
     <Row
       label={
         <span className="flex items-center gap-2">
@@ -3083,6 +3101,16 @@ function ProviderRow({
         </div>
       ) : null}
     </Row>
+  );
+  return available ? (
+    row
+  ) : (
+    <>
+      {row}
+      <div className="border-b border-content/5 px-4 pb-3 last:border-b-0">
+        <HarnessSetup harness={harness} />
+      </div>
+    </>
   );
 }
 

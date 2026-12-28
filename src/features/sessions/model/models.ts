@@ -283,6 +283,7 @@ let overlayDefaults: Partial<Record<HarnessId, string>> = {};
  * raw id and the mark of a cloud model. They do not count as live.
  */
 let lastCatalogs = loadLastCatalogs();
+let builtIn: Partial<Record<HarnessId, AgentModel[]>> = {};
 let catalogVersion = 0;
 const listeners = new Set<() => void>();
 
@@ -305,8 +306,23 @@ export function getModelSnapshot(): number {
   return catalogVersion;
 }
 
-export function setHarnessModels(harness: HarnessId, models: AgentModel[]) {
+/**
+ * `builtIn`: the app's own list, for a program that did not answer. It fills
+ * an empty place and counts as no answer: not live, not kept for the next
+ * start, and never in place of what the program itself said.
+ */
+export function setHarnessModels(
+  harness: HarnessId,
+  models: AgentModel[],
+  options?: { builtIn?: boolean },
+) {
   if (models.length === 0) return;
+  if (options?.builtIn) {
+    if (overlays[harness] || lastCatalogs[harness]) return;
+    builtIn = { ...builtIn, [harness]: models };
+    emit();
+    return;
+  }
   overlays = { ...overlays, [harness]: models };
   overlayDefaults = {
     ...overlayDefaults,
@@ -354,6 +370,7 @@ export function resetHarnessModelOverlays() {
   overlays = {};
   overlayDefaults = {};
   lastCatalogs = {};
+  builtIn = {};
   emit();
 }
 
@@ -384,7 +401,12 @@ function baseModelsFor(harness: HarnessId): AgentModel[] {
 }
 
 export function modelsFor(harness: HarnessId): AgentModel[] {
-  return overlays[harness] ?? lastCatalogs[harness] ?? baseModelsFor(harness);
+  return (
+    overlays[harness] ??
+    lastCatalogs[harness] ??
+    builtIn[harness] ??
+    baseModelsFor(harness)
+  );
 }
 
 export function allModels(): AgentModel[] {

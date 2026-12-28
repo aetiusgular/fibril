@@ -220,9 +220,16 @@ let inflight: Promise<void> | null = null;
 
 export function refreshClaudeCatalog(): Promise<void> {
   if (inflight) return inflight;
-  inflight = discoverClaudeModels()
+  inflight = discoverViaListModels()
     .then((models) => {
-      if (models.length > 0) setHarnessModels("claude", models);
+      if (models.length === 0) throw new Error("Claude Code listed no models");
+      setHarnessModels("claude", models);
+    })
+    .catch(async (error: unknown) => {
+      // A slow start or a refused helper. The built-in list only fills in, so
+      // the next look asks Claude Code again.
+      console.debug("[fibril] claude list_models catalog failed", error);
+      setHarnessModels("claude", await discoverViaVersion(), { builtIn: true });
     })
     .catch((error: unknown) => {
       console.debug("[fibril] claude catalog", error);

@@ -1,3 +1,4 @@
+import { noteSignedIn } from "../../core/signInState";
 import { homeDir } from "../../../../platform/tauri/fs";
 import {
   setHarnessModels,
@@ -54,6 +55,8 @@ function refreshCatalog(flavor: PiFlavor): Promise<void> {
   const run = discoverModels(flavor)
     .then((models) => {
       if (models.length > 0) setHarnessModels(flavor.id, models);
+      // Pi lists what it has a sign-in or a key for: none means neither.
+      if (flavor.id === "pi") noteSignedIn("pi", models.length > 0);
     })
     .catch((error: unknown) => {
       console.debug(`[fibril] ${flavor.id} catalog`, error);

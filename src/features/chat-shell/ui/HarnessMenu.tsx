@@ -10,6 +10,9 @@ import { HARNESSES, HARNESS_TITLE, type HarnessId } from "../../sessions/model/s
 import { HarnessIcon } from "../../sessions/ui/HarnessIcon";
 import { useModelSource } from "../../sessions/ui/modelSource";
 import { isYours, modelPlace, PLACE_LABEL, type ModelPlace } from "../model/modelPlace";
+import { getSignedIn, subscribeSignedIn } from "../../../integrations/harness/core/signInState";
+import { ConnectProvider } from "./ConnectProvider";
+import { HarnessSetup } from "./HarnessSetup";
 import { ShellIcon } from "./ShellIcon";
 import { useShell } from "./ShellContext";
 
@@ -25,7 +28,10 @@ export function HarnessMenu({ harness, model, values, project, allowed, disabled
   useSyncExternalStore(subscribeModels, getModelSnapshot, getModelSnapshot);
   useSyncExternalStore(subscribeHarnessAvailability, getHarnessAvailabilitySnapshot, getHarnessAvailabilitySnapshot);
   useSyncExternalStore(subscribePickerVisibility, getPickerVisibilitySnapshot, getPickerVisibilitySnapshot);
+  const signedIn = useSyncExternalStore(subscribeSignedIn, getSignedIn, getSignedIn);
   const [open, setOpen] = useState(false);
+  // Beside the menu, not in it: a click in that window would close the menu.
+  const [connecting, setConnecting] = useState<HarnessId | null>(null);
   const [shown, setShown] = useState<HarnessId>(harness);
   const [query, setQuery] = useState("");
   const button = useRef<HTMLButtonElement>(null);
@@ -135,6 +141,7 @@ export function HarnessMenu({ harness, model, values, project, allowed, disabled
         {effort ? <span className="shrink-0 @max-sm:hidden">{effort}</span> : null}
         <ShellIcon name="down" size={12} className="text-cs-faint @max-3xs:hidden" />
       </button>
+      {connecting ? <ConnectProvider harness={connecting} onClose={() => setConnecting(null)} /> : null}
       {open ? (
         <Popover anchor={button} side="top" align="end" gap={8} width={540} rounded="rounded-xl" role="dialog" aria-label="Harness and model" onDismiss={close} onKeyDown={move} data-harness-popover>
           <div className="flex h-[min(340px,56vh)] bg-cs-raised text-cs-text">
@@ -149,7 +156,7 @@ export function HarnessMenu({ harness, model, values, project, allowed, disabled
                       className={`flex h-[34px] w-full cursor-default items-center gap-2 rounded-lg px-2.5 text-left text-[13px] outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-cs-local ${id === shown ? "bg-cs-selected font-medium" : ready ? "hover:bg-cs-selected/55" : "text-cs-muted hover:bg-cs-selected/55"}`}
                     >
                       <span className="flex-1 truncate">{HARNESS_TITLE[id]}</span>
-                      <span className="text-xs font-normal text-cs-faint">{id === harness ? "in use" : ready ? "" : "install"}</span>
+                      <span className="text-xs font-normal text-cs-faint">{!ready ? "install" : !source.machine && signedIn[id] === false ? "sign in" : id === harness ? "in use" : ""}</span>
                     </button>
                   );
                 })}
@@ -170,6 +177,7 @@ export function HarnessMenu({ harness, model, values, project, allowed, disabled
                 ) : null}
               </div>
               <div ref={list} className="cs-scroll min-h-0 flex-1 overflow-y-auto">
+                {source.machine ? null : <HarnessSetup key={shown} harness={shown} className="mx-1 mb-1.5" onConnect={(id) => { close(); setConnecting(id); }} />}
                 {source.available(shown) || !source.probed() ? (
                   models.map((item) => {
                     const on = shown === harness && item.id === current.id;
@@ -187,12 +195,9 @@ export function HarnessMenu({ harness, model, values, project, allowed, disabled
                       </button>
                     );
                   })
-                ) : (
-                  <div className="px-2.5 py-2 text-[13px] leading-[19px] text-cs-muted">
-                    {HARNESS_TITLE[shown]} isn't installed on {source.machine ?? "this computer"}.
-                    {source.machine ? null : <button type="button" onClick={() => { close(); shell?.addHarness(); }} className="mt-2 block h-7 cursor-default rounded-md bg-cs-selected px-3 font-medium text-cs-text">How to install it</button>}
-                  </div>
-                )}
+                ) : source.machine ? (
+                  <div className="px-2.5 py-2 text-[13px] leading-[19px] text-cs-muted">{HARNESS_TITLE[shown]} isn't installed on {source.machine}.</div>
+                ) : null}
                 {source.available(shown) && models.length === 0 ? <p className="px-2.5 py-2 text-[13px] text-cs-muted">{query ? "No model matches." : "Asking it for its models…"}</p> : null}
               </div>
               {effortSetting ? (

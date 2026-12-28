@@ -34,6 +34,7 @@ mod git_guard;
 mod gitlab;
 pub mod handoff;
 mod harness;
+mod harness_install;
 mod harness_updates;
 mod inbox_media;
 mod jira;
@@ -674,6 +675,8 @@ pub fn run() {
             harness::harness_sse_open,
             harness::harness_sse_close,
             harness::harness_exec,
+            harness_install::harness_install,
+            harness_install::harness_install_cancel,
             harness_updates::harness_latest_version,
             harness_updates::harness_update_check_claim,
             harness_updates::harness_update,

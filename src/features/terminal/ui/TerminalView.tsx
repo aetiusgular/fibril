@@ -9,6 +9,7 @@ import {
   spawnPty,
   subscribePty,
   writePty,
+  type PtyCommand,
 } from "../../../platform/tauri/pty";
 import { isOscColorQuery, oscColorReply, shellLineHeight } from "../model/terminalChrome";
 import {
@@ -41,6 +42,9 @@ type Props = {
   onMetaChange?: (patch: TerminalMetaPatch) => void;
   /** A command to run when the shell is up, once for this terminal. */
   typed?: string;
+  /** Runs this in place of the shell. */
+  command?: PtyCommand;
+  onEnd?: (code: number | null) => void;
 };
 
 function cssColor(expr: string, fallback: string): string {
@@ -170,7 +174,7 @@ function openTerminalLink(uri: string) {
 /** Terminals whose opening command has been typed; a view can be drawn anew. */
 const typedInto = new Set<string>();
 
-export function TerminalView({ id, cwd, active, onMetaChange, typed }: Props) {
+export function TerminalView({ id, cwd, active, onMetaChange, typed, command, onEnd }: Props) {
   const outerRef = useRef<HTMLDivElement>(null);
   const hostRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<Terminal | null>(null);
@@ -180,6 +184,9 @@ export function TerminalView({ id, cwd, active, onMetaChange, typed }: Props) {
   onMetaChangeRef.current = onMetaChange;
   const runningProcessRef = useRef<string | null>(null);
   const typedRef = useRef(typed);
+  const commandRef = useRef(command);
+  const onEndRef = useRef(onEnd);
+  onEndRef.current = onEnd;
 
   useEffect(() => {
     const outer = outerRef.current;
@@ -290,12 +297,16 @@ export function TerminalView({ id, cwd, active, onMetaChange, typed }: Props) {
         },
         (code) => {
           if (closed) return;
+          onEndRef.current?.(code);
+          if (commandRef.current) return;
           const status = code == null ? "" : ` (${code})`;
           term.writeln(`\r\n[process exited${status}]`);
         },
       );
       didStart = true;
-      return spawnPty(id, cwd, term.cols, term.rows);
+      return commandRef.current
+        ? spawnPty(id, cwd, term.cols, term.rows, commandRef.current)
+        : spawnPty(id, cwd, term.cols, term.rows);
     };
 
     const starting = (stoppingPtys.get(id) ?? Promise.resolve())

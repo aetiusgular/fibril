@@ -20,6 +20,20 @@ export function supportsHarnessLogin(harness: HarnessId): boolean {
   return LOGIN_ARGS[harness] != null;
 }
 
+/**
+ * The programs that take a code from the sign-in page on their input, for a
+ * browser that cannot reach them. Claude Code says so in its own prompt.
+ */
+export function harnessLoginTakesCode(harness: HarnessId): boolean {
+  return harness === "claude";
+}
+
+/** The page to sign in on, from a line a program prints. */
+export function harnessLoginLink(line: string): string | undefined {
+  const found = /https:\/\/[^\s"'<>]+/.exec(line)?.[0];
+  return found && URL.canParse(found) ? found : undefined;
+}
+
 /** Exposed for login execution, settings copy, and regression tests. */
 export function harnessLoginArgs(harness: HarnessId): readonly string[] | null {
   return LOGIN_ARGS[harness] ?? null;

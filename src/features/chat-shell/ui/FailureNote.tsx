@@ -1,4 +1,4 @@
-import { createContext, useContext, type ReactNode } from "react";
+import { createContext, useContext, useState, type ReactNode } from "react";
 import { harnessAuthEnded, harnessLoginCommand, isHarnessAuthError, supportsHarnessLogin } from "../../../integrations/harness/core/authSupport";
 import { connectionWords } from "../../../shared/lib/connectionWords";
 import { parseRemotePath } from "../../connections/model/remoteProjects";
@@ -6,6 +6,8 @@ import { machineName } from "../../connections/model/runsOn";
 import { HARNESS_TITLE, type HarnessId } from "../../sessions/model/session";
 import { ShellIcon } from "./ShellIcon";
 import { useShell } from "./ShellContext";
+import { ConnectProvider, hasProviderSignIn } from "./ConnectProvider";
+import { SignInHelp } from "./HarnessSetup";
 import { useSignIn } from "./useSignIn";
 
 /** Sends the last message again, where that can be done. */
@@ -30,6 +32,9 @@ export function FailureNote({ text, embedded }: { text: string; embedded?: boole
   if (chat && supportsHarnessLogin(chat.harness) && isHarnessAuthError(text)) {
     return <SignInNote text={text} chat={chat} embedded={embedded} retry={retry} />;
   }
+  if (chat?.last && hasProviderSignIn(chat.harness) && !(chat.cwd && parseRemotePath(chat.cwd)) && /\bno api key found\b|\bno models available\b|\buse \/login\b/i.test(text)) {
+    return <ProviderNote harness={chat.harness} embedded={embedded} retry={retry} />;
+  }
   const words = connectionWords(text);
   const said = text.trim() || "The agent stopped without saying why.";
   return (
@@ -46,6 +51,17 @@ export function FailureNote({ text, embedded }: { text: string; embedded?: boole
   );
 }
 
+/** Pi or OpenCode without a provider for the model: its own sign-in, in a window of the app. */
+function ProviderNote({ harness, embedded, retry }: { harness: HarnessId; embedded?: boolean; retry: (() => void) | null }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Note tone="wait" embedded={embedded} lines={[`${HARNESS_TITLE[harness]} has no sign-in for this model.`]} ways={<><SwitchModel />{retry ? <Way onClick={retry}>Try again</Way> : null}<Way onClick={() => setOpen(true)} main>Sign in</Way></>} />
+      {open ? <ConnectProvider harness={harness} onClose={() => setOpen(false)} /> : null}
+    </>
+  );
+}
+
 /** A missing sign-in in the app's words: "run /login" names a command a chat does not have. */
 function SignInNote({ text, chat, embedded, retry }: { text: string; chat: NoteChatValue; embedded?: boolean; retry: (() => void) | null }) {
   const shell = useShell();
@@ -57,7 +73,7 @@ function SignInNote({ text, chat, embedded, retry }: { text: string; chat: NoteC
   const refused = /\b(?:incorrect|invalid) api key\b/i.test(text) ? `The API key of ${name}${place} was refused.` : undefined;
   if (!chat.last) return <Note tone="wait" embedded={embedded} lines={[refused ?? `${name} was not signed in${place}.`]} />;
   if (signIn.step === "browser") {
-    return <Note tone="wait" embedded={embedded} lines={[`Finish signing in to ${name} in your browser.`]} ways={<Way onClick={signIn.cancel}>Cancel</Way>} />;
+    return <Note tone="wait" embedded={embedded} lines={[`Finish signing in to ${name} in your browser.`]} ways={<Way onClick={signIn.cancel}>Cancel</Way>} more={<SignInHelp harness={chat.harness} accountId={chat.accountId} />} />;
   }
   if (signIn.step === "done") {
     return <Note tone="ok" embedded={embedded} lines={[`Signed in to ${name}.`]} ways={retry ? <Way onClick={retry} main>Try again</Way> : null} />;
@@ -84,7 +100,7 @@ const TONES = {
   ok: { icon: "check", ink: "text-cs-ok", box: "border-cs-line" },
 } as const;
 
-function Note({ tone = "bad", lines, ways, embedded }: { tone?: keyof typeof TONES; lines: string[]; ways?: ReactNode; embedded?: boolean }) {
+function Note({ tone = "bad", lines, ways, more, embedded }: { tone?: keyof typeof TONES; lines: string[]; ways?: ReactNode; more?: ReactNode; embedded?: boolean }) {
   const look = TONES[tone];
   return (
     <div className={embedded ? "py-1.5" : "px-4 py-1.5"}>
@@ -94,6 +110,7 @@ function Note({ tone = "bad", lines, ways, embedded }: { tone?: keyof typeof TON
           {lines.map((line, at) => <p key={at} className={at ? "text-cs-muted" : undefined}>{line}</p>)}
         </div>
         {ways ? <span className="ml-auto flex min-w-0 flex-wrap justify-end gap-1.5">{ways}</span> : null}
+        {more ? <div className="w-full">{more}</div> : null}
       </div>
     </div>
   );

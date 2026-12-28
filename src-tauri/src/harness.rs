@@ -1981,7 +1981,7 @@ fn isolate_child(cmd: &mut Command) {
     }
 }
 
-fn spawn_managed(cmd: &mut Command) -> std::io::Result<std::process::Child> {
+pub(crate) fn spawn_managed(cmd: &mut Command) -> std::io::Result<std::process::Child> {
     #[cfg(windows)]
     {
         crate::windows::spawn_managed(cmd)
@@ -2019,7 +2019,7 @@ fn is_text_file_busy(error: &std::io::Error) -> bool {
     error.raw_os_error() == Some(libc::ETXTBSY)
 }
 
-fn terminate(pid: u32) {
+pub(crate) fn terminate(pid: u32) {
     terminate_after(pid, KILL_ESCALATE);
 }
 
@@ -3409,7 +3409,7 @@ pub(crate) fn apply_gui_env(cmd: &mut Command) {
     }
 }
 
-fn prepare_child(cmd: &mut Command, command: &str) {
+pub(crate) fn prepare_child(cmd: &mut Command, command: &str) {
     apply_gui_env(cmd);
     if command_basename(command) == "fx" {
         apply_fx_env(cmd);
@@ -3477,6 +3477,17 @@ fn peek_login_shell_path(cache: &Mutex<Option<HashMap<String, String>>>) -> Opti
         .get("PATH")
         .cloned()
         .filter(|value| !value.is_empty())
+}
+
+/// Reads the shell's environment again next time: an installer can add a
+/// folder to the PATH while the app runs.
+pub(crate) fn forget_login_shell_env() {
+    *LOGIN_SHELL_ENV.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+/// Where the app finds an agent's program, or `None` when it is not there.
+pub(crate) fn installed_binary(provider: &str) -> Option<PathBuf> {
+    resolve_harness_binary_default(provider)
 }
 
 fn login_shell_env(name: &str) -> Option<String> {

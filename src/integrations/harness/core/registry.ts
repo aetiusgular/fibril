@@ -780,10 +780,26 @@ export async function transferHarnessSessionAccount(input: {
  * Boot used to refresh every adapter; that spawned unused CLIs (Pi with
  * extensions can sit at ~1GB) even when the workspace never touched them.
  */
-/** `force` re-reads a catalog that already loaded, e.g. after a CLI update. */
+/**
+ * How long a list is taken as it is when the person looks at it. A program
+ * can update itself, or be signed in from a terminal, while the app runs.
+ */
+const CATALOG_FRESH_MS = 60_000;
+const catalogReadAt = new Map<HarnessId, number>();
+
+/** Test seam. */
+export function resetCatalogAges(): void {
+  catalogReadAt.clear();
+}
+
+/**
+ * `force` re-reads a catalog that already loaded, e.g. after a CLI update.
+ * `recheck` does so when it is older than a minute, for the moment the person
+ * opens the model menu.
+ */
 export async function refreshHarnessCatalogs(
   ids: Iterable<HarnessId>,
-  options?: { force?: boolean },
+  options?: { force?: boolean; recheck?: boolean },
 ): Promise<void> {
   const wanted = new Set(ids);
   if (wanted.size === 0) return;
@@ -794,7 +810,10 @@ export async function refreshHarnessCatalogs(
         if (!adapter.refreshCatalog) return;
         // `force` marks an explicit user action (opening the model dropdown);
         // routine refreshes keep skipping adapters with a live catalog.
-        if (!options?.force && hasLiveCatalog(adapter.id)) return;
+        const age = Date.now() - (catalogReadAt.get(adapter.id) ?? -Infinity);
+        const old = options?.recheck === true && age > CATALOG_FRESH_MS;
+        if (!options?.force && !old && hasLiveCatalog(adapter.id)) return;
+        catalogReadAt.set(adapter.id, Date.now());
         await adapter.refreshCatalog().catch((error: unknown) => {
           console.debug(`[fibril] ${adapter.id} catalog`, error);
         });

@@ -37,7 +37,7 @@ export const LOCAL_MODEL_SOURCE: ModelSource = {
   probed: hasProbedHarnessAvailability,
   refresh: (harnesses) => {
     void probeHarnessAvailability();
-    void refreshHarnessCatalogs(harnesses);
+    void refreshHarnessCatalogs(harnesses, { recheck: true });
   },
 };
 

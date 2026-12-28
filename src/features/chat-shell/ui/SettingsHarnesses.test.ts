@@ -26,6 +26,7 @@ vi.mock("../../providers/model/rateLimitsFetch", () => ({
   fetchDevinRateLimits: vi.fn(),
   fetchOpencodeGoRateLimits: vi.fn(),
 }));
+const { resetSignedIn } = await import("../../../integrations/harness/core/signInState");
 const { HarnessSettings } = await import("./SettingsHarnesses");
 const { clearCachedRateLimits, setCachedRateLimits } = await import("../../providers/model/rateLimitsCache");
 const { unavailableRateLimits } = await import("../../providers/model/rateLimits");
@@ -36,6 +37,7 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   container = document.body.appendChild(document.createElement("div"));
   root = createRoot(container);
+  resetSignedIn();
   auth.signedIn.mockReset();
   auth.start.mockReset();
   clearCachedRateLimits();

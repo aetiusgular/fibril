@@ -3,7 +3,9 @@ import { homeDir } from "../../../platform/tauri/fs";
 import { supportsAccountProfiles } from "../../../features/providers/model/providerAccounts";
 import { HARNESS_TITLE, type HarnessId } from "../../../features/sessions/model/session";
 import * as child from "./child";
-import { harnessLoginArgs } from "./authSupport";
+import { harnessLoginArgs, harnessLoginLink, harnessLoginTakesCode } from "./authSupport";
+import { refreshHarnessCatalogs } from "./registry";
+import { noteSignedIn } from "./signInState";
 
 export {
   harnessAuthEnded,
@@ -47,6 +49,47 @@ const LOGIN_RESOLVERS: Partial<
 
 const inflight = new Map<string, Promise<void>>();
 
+export type HarnessLoginProgress = {
+  /** The page to open by hand when no browser came up. */
+  url?: string;
+  /** The program takes a code that page can show. */
+  takesCode: boolean;
+};
+
+const progress = new Map<string, HarnessLoginProgress>();
+const progressListeners = new Set<() => void>();
+
+function setProgress(childId: string, next: HarnessLoginProgress | null): void {
+  if (next) progress.set(childId, next);
+  else progress.delete(childId);
+  for (const listener of progressListeners) listener();
+}
+
+/** Where a sign-in that waits for the browser stands; undefined when none does. */
+export function harnessLoginProgress(
+  harness: HarnessId,
+  accountId?: string,
+): HarnessLoginProgress | undefined {
+  return progress.get(loginChildId(harness, accountId));
+}
+
+export function subscribeHarnessLogin(listener: () => void): () => void {
+  progressListeners.add(listener);
+  return () => progressListeners.delete(listener);
+}
+
+/** Hands the code of the sign-in page to the program that waits for it. */
+export async function submitHarnessLoginCode(
+  harness: HarnessId,
+  code: string,
+  accountId?: string,
+): Promise<void> {
+  const childId = loginChildId(harness, accountId);
+  const typed = code.trim();
+  if (!typed || /\s/.test(typed) || !progress.get(childId)?.takesCode) return;
+  await child.writeChild(childId, typed);
+}
+
 /**
  * Launch the provider's own login flow. The child owns browser opening and
  * credential storage; Fibril only supervises its exit status. Duplicate
@@ -60,9 +103,15 @@ export function loginHarness(
   const current = inflight.get(key);
   if (current) return current;
 
-  const run = runHarnessLogin(harness, accountId).finally(() => {
-    if (inflight.get(key) === run) inflight.delete(key);
-  });
+  const run = runHarnessLogin(harness, accountId)
+    .then(() => {
+      if (!accountId || accountId === "default") noteSignedIn(harness, true);
+      // A list read without a sign-in is shorter, or not there at all.
+      void refreshHarnessCatalogs([harness], { force: true });
+    })
+    .finally(() => {
+      if (inflight.get(key) === run) inflight.delete(key);
+    });
   inflight.set(key, run);
   return run;
 }
@@ -135,6 +184,7 @@ async function runHarnessLogin(
       settled = true;
       if (timer) clearTimeout(timer);
       giveUp.delete(childId);
+      setProgress(childId, null);
       child.unwatchChild(childId);
       if (error) reject(error);
       else resolve();
@@ -143,9 +193,15 @@ async function runHarnessLogin(
     giveUp.set(childId, () =>
       finish(new Error(`${HARNESS_TITLE[harness]} sign-in was given up.`)),
     );
+    const takesCode = harnessLoginTakesCode(harness);
+    const heard = (line: string) => {
+      const url = harnessLoginLink(line);
+      if (url && !settled) setProgress(childId, { url, takesCode });
+    };
+    setProgress(childId, { url: undefined, takesCode });
     child.watchChild(
       childId,
-      () => undefined,
+      heard,
       (code) => {
         if (code === 0) {
           finish();
@@ -160,6 +216,7 @@ async function runHarnessLogin(
         );
       },
       (line) => {
+        heard(line);
         if (line.trim()) lastError = line.trim();
       },
     );
@@ -210,4 +267,5 @@ function safeLoginDetail(value: string): string {
 export function resetHarnessLoginState(): void {
   inflight.clear();
   giveUp.clear();
+  progress.clear();
 }

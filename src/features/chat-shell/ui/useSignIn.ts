@@ -1,5 +1,5 @@
-import { useRef, useState } from "react";
-import { cancelHarnessLogin, loginHarness } from "../../../integrations/harness/core/auth";
+import { useRef, useState, useSyncExternalStore } from "react";
+import { cancelHarnessLogin, harnessLoginProgress, loginHarness, subscribeHarnessLogin } from "../../../integrations/harness/core/auth";
 import type { RateLimitProvider } from "../../providers/model/rateLimits";
 import { loadRateLimits } from "../../providers/model/rateLimitsCache";
 import type { HarnessId } from "../../sessions/model/session";
@@ -15,6 +15,8 @@ export function useSignIn(harness: HarnessId, accountId?: string) {
   const [step, setStep] = useState<"idle" | "browser" | "done">("idle");
   const [trouble, setTrouble] = useState("");
   const givenUp = useRef(false);
+  // Started from another place in the app, it is the same sign-in.
+  const elsewhere = useSyncExternalStore(subscribeHarnessLogin, () => harnessLoginProgress(harness, accountId), () => undefined);
   const start = () => {
     givenUp.current = false;
     setTrouble("");
@@ -34,5 +36,5 @@ export function useSignIn(harness: HarnessId, accountId?: string) {
     givenUp.current = true;
     void cancelHarnessLogin(harness, accountId);
   };
-  return { step, trouble, start, cancel };
+  return { step: elsewhere ? "browser" as const : step, trouble, start, cancel };
 }
