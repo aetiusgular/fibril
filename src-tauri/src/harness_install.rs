@@ -359,6 +359,12 @@ mod tests {
             Err("no space left".into())
         );
         assert!(sh("exit 1").0.unwrap_err().contains("without saying why"));
+        // Two streams have no order between them.
+        assert_eq!(
+            sh("echo no space left >&2; sleep 0.3; echo one; exit 3").0,
+            Err("no space left".into())
+        );
+        assert_eq!(sh("echo one; exit 3").0, Err("one".into()));
     }
 
     #[cfg(unix)]
