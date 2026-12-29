@@ -304,7 +304,7 @@ type Props = SessionPaneProps & {
 
 const NOTHING_OFFERED: readonly (keyof ByItself)[] = [];
 /** A chat on this computer goes on only while Fibril is open, so a restart is not for it. */
-const OFFERED_HERE: readonly (keyof ByItself)[] = ["limit"];
+const OFFERED_HERE: readonly (keyof ByItself)[] = ["limit", "later"];
 
 export const SessionPane = memo(function SessionPane(input: SessionPaneProps) {
   const session = useSessionSnapshot(input.session, input.visible);
@@ -1008,6 +1008,8 @@ const LocalSessionPane = memo(function LocalSessionPane({
       onSendWaitingNow={(messageId) =>
         onSteerQueuedMessage(session.id, messageId)
       }
+      lookAgain={session.lookAgain}
+      onLookAgainCancel={onSessionToolsChange ? () => onSessionToolsChange(session.id, { dismissLook: true }) : undefined}
       usageLimit={session.usageLimit}
       onUsageLimitResume={() => onUsageLimitResume(session.id)}
       onUsageLimitResumeAtReset={(enabled) =>

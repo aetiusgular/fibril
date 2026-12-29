@@ -941,6 +941,8 @@ import {
   prepareSessionPreamble,
   type PreparedPreamble,
 } from "../features/session-preamble/model/sessionPreamble";
+import { withLookAgainHint } from "../features/by-itself/model/lookAgain";
+import { useLookAgain } from "../features/by-itself/ui/useLookAgain";
 import { withPreambleBlock } from "../features/session-preamble/model/preamble";
 import { withoutFenceFor } from "../integrations/harness/core/noteFence";
 import { chatContextPrefs } from "../features/session-preamble/model/chatContext";
@@ -7660,6 +7662,7 @@ function Workspace({
           // write (typed, pasted, sent by another agent, a CI log), so it may
           // not carry the lines that fence Fibril's own note.
           sendText = withoutFenceFor(sessionId, sendText);
+          if (!rawCommand) sendText = withLookAgainHint(current, sendText);
           if (appContext.length)
             sendText += `\n\n${appContext.join("\n\n")}`;
           if (preamble?.messageBlock)
@@ -8687,6 +8690,11 @@ function Workspace({
     },
     [submitSession, onUsageLimitDismiss],
   );
+
+  const onLookAgainChange = useCallback((id: string, change: (session: Session) => Session) => {
+    updateSessionState(sessionsRef, setSessions, (prev) => prev.map((entry) => (entry.id === id ? change(entry) : entry)));
+  }, []);
+  useLookAgain({ sessions, update: onLookAgainChange, send: submitSession });
 
   mobileUsageActions.current = { resume: onUsageLimitResume, automatic: onUsageLimitResumeAtReset };
 

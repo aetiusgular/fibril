@@ -35,6 +35,9 @@ it("keeps what a chat may do by itself, and only what it knows", () => {
   session.blocks = [{ id: "u", role: "user", text: "Drive" }];
   const saved = sanitizeSessionForPersist({ ...session, byItself: { limit: true, restart: false, all: true } as never });
   expect(saved.blocks[0].sessionTools).toEqual({ byItself: { limit: true } });
+  const lookAgain = { at: 5, what: "the run" };
+  expect(sanitizeSessionForPersist({ ...session, byItself: { later: true }, lookAgain }).blocks[0].sessionTools).toEqual({ byItself: { later: true }, lookAgain });
+  expect(sanitizeSessionForPersist({ ...session, lookAgain }).blocks[0].sessionTools).toBeUndefined();
 });
 
 it("saves a turn that lasts, once a minute and when only its helpers work", () => {

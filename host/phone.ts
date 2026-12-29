@@ -1,4 +1,5 @@
 import type { HostSession } from "../src/features/connections/model/protocol";
+import { stillLooking } from "../src/features/by-itself/model/lookAgain";
 import { saidNothing } from "../src/features/bots/model/quiet";
 import { SHELL_DEFAULTS, isQuiet, isTopic, parseShellSettings, type AlertKind, type ShellSettings } from "../src/features/chat-shell/model/shellSettings";
 import { sessionDisplayTitle } from "../src/features/sessions/model/session";
@@ -67,7 +68,7 @@ export class HostPhone {
 
   private news(value: HostSession, what: Happened): void {
     const { session } = value;
-    if (what === "finished" && saidNothing(session.blocks)) return;
+    if (what === "finished" && (saidNothing(session.blocks) || stillLooking(session))) return;
     const [kind, word] = LINES[what];
     this.say(kind, `${word}: ${sessionDisplayTitle(session.title, session.harness)}`, session.id);
   }

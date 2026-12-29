@@ -1,3 +1,4 @@
+import { stillLooking } from "../../by-itself/model/lookAgain";
 import { isQuiet } from "../../bots/model/bots";
 import { mayAlert } from "../../chat-shell/model/shellSettings";
 import { sendToPhone } from "../../chat-shell/model/phone";
@@ -267,7 +268,7 @@ async function announceSession(
   const occurredAt = Date.now();
   const project = knownNotificationProject(session.cwd);
   const finished = event === "finished";
-  if (finished && isQuiet(session)) return;
+  if (finished && (isQuiet(session) || stillLooking(session))) return;
   const subject: NotificationSubject = {
     projectId: project?.id ?? "chats",
     category: finished ? "agentFinished" : "agentInput",

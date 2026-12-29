@@ -1384,7 +1384,12 @@ it("switches what a chat on a machine does by itself, and its wait at a usage li
   await act(async () => container.querySelector<HTMLButtonElement>("[aria-label='Dismiss usage limit notice']")!.click());
   await settle();
   expect(commands.at(-1)).toMatchObject({ type: "byItself", dismissLimit: true });
-});
+  host = { ...host!, revision: host!.revision + 1, session: { ...host!.session, usageLimit: undefined, lookAgain: { at: Date.now() + 3_600_000, what: "check run 7" } } };
+  await vi.waitFor(() => expect(container.querySelector("[data-look-again]")?.textContent).toMatch(/Looks again at .*check run 7/), { timeout: 4_000 });
+  await act(async () => container.querySelector<HTMLButtonElement>("[aria-label='Cancel the later look']")!.click());
+  await settle();
+  expect(commands.at(-1)).toMatchObject({ type: "byItself", dismissLook: true });
+}, 15_000);
 
 it("knows a machine's models from last time while the machine is away", async () => {
   await render();

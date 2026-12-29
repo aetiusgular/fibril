@@ -319,7 +319,12 @@ export type ByItself = {
   limit?: boolean;
   /** Go on after the machine or its host program started again. */
   restart?: boolean;
+  /** Ask for one later look in its own chat. */
+  later?: boolean;
 };
+
+/** The one later look that a chat has asked for. */
+export type LookAgain = { at: number; what: string };
 
 /** Provider/model provenance captured when a user turn is submitted. */
 export type TurnModel = {
@@ -500,6 +505,7 @@ export type PersistedSessionTools = {
   /** A switch that was picked and not sent yet; without it the next agent would be told nothing. */
   pendingSwitch?: PendingHarnessSwitch;
   byItself?: ByItself;
+  lookAgain?: LookAgain;
 };
 
 /** A standing answer for one tool's approval requests in one chat. */
@@ -594,6 +600,7 @@ export type Session = {
    */
   backgroundTasks?: string[];
   byItself?: ByItself;
+  lookAgain?: LookAgain;
   /** Follow-ups retained until they have been delivered. */
   queuedMessages?: QueuedMessage[];
   /** Paused after user stops current turn; resuming waits for continued turn. */

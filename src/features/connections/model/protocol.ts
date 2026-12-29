@@ -290,6 +290,9 @@ export type HostCommand =
       sessionId: string;
       limit?: boolean;
       restart?: boolean;
+      later?: boolean;
+      /** Forgets the later look that it waits for. */
+      dismissLook?: boolean;
       /** For the usage limit it waits at now: go on at its reset, or not. */
       atReset?: boolean;
       /** Puts the notice about that limit away. */

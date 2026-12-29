@@ -194,6 +194,8 @@ export type SessionToolsPatch = {
   permissionsProfile?: string;
   /** What the chat may do with nobody there. What is left out stays. */
   byItself?: ByItself;
+  /** Forgets the later look that the chat waits for. */
+  dismissLook?: boolean;
 };
 
 /** The session with a plus-menu change applied. */
@@ -208,9 +210,11 @@ export function withSessionToolsPatch<
     | "permissionsProfile"
     | "byItself"
     | "usageLimit"
+    | "lookAgain"
   >,
 >(session: T, patch: SessionToolsPatch): T {
   let next = session;
+  if (patch.dismissLook || patch.byItself?.later === false) next = { ...next, lookAgain: undefined };
   if (patch.byItself) {
     const { limit } = patch.byItself;
     next = {

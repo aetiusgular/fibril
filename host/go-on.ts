@@ -1,3 +1,4 @@
+import { lookAgainPrompt } from "../src/features/by-itself/model/lookAgain";
 import { CONTINUE_PROMPT } from "../src/features/sessions/model/inFlight";
 import { USAGE_LIMIT_RESUME_GRACE_MS } from "../src/features/sessions/model/usageLimit";
 import type { HostSession } from "../src/features/connections/model/protocol";
@@ -15,8 +16,9 @@ export const RESTARTED =
 const GAVE_UP = `This chat went on by itself ${MOST_IN_A_ROW} times without finishing a turn, so it stopped. Write to it to go on.`;
 
 /**
- * Chats that go on with nobody there: once a usage limit has reset, and after
- * the machine started again. Both only where the person switched it on.
+ * Chats that go on with nobody there: once a usage limit has reset, after the
+ * machine started again, and when the agent asked for a later look. Each only
+ * where the person switched it on.
  */
 export class HostGoOn {
   private due = new Map<string, number>();
@@ -49,7 +51,9 @@ export class HostGoOn {
     if (status === "running") return;
     if (cutOff && session.byItself?.restart) return 0;
     const limit = session.usageLimit;
-    if (!limit?.resumeAtReset) return;
+    // A later look waits for the person, too, where the chat stands at a limit.
+    if (!limit) return session.lookAgain?.at;
+    if (!limit.resumeAtReset) return;
     // Nobody said when it resets: after one hour, then two, then three.
     return limit.resetsAt !== undefined ? limit.resetsAt + USAGE_LIMIT_RESUME_GRACE_MS : updatedAt + (unattended + 1) * HOUR;
   }
@@ -74,7 +78,9 @@ export class HostGoOn {
     if (at === undefined || at > now) return this.note(value);
     const { id } = value.session;
     if ((value.unattended ?? 0) >= MOST_IN_A_ROW) this.engine.giveUp(id, GAVE_UP);
-    else this.engine.goOn(id, value.cutOff ? RESTARTED : CONTINUE_PROMPT);
+    else if (value.cutOff && value.session.byItself?.restart) this.engine.goOn(id, RESTARTED);
+    else if (value.session.usageLimit) this.engine.goOn(id, CONTINUE_PROMPT);
+    else if (value.session.lookAgain) this.engine.goOn(id, lookAgainPrompt(value.session.lookAgain), "lookAgain");
   }
 
   private plan(now = Date.now()): void {

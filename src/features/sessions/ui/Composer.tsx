@@ -76,6 +76,7 @@ import type {
   Block,
   HarnessId,
   ToolAccess,
+  LookAgain,
   UsageLimit,
   RuntimeMode,
   WorkspaceMode,
@@ -161,6 +162,7 @@ import {
   toolRuleCount,
 } from "../../tool-access/model/toolAccess";
 import { allowedTools } from "../../tool-access/model/toolAccessRows";
+import { LookAgainNotice } from "../../by-itself/ui/LookAgainNotice";
 import { byItselfRows } from "../../by-itself/ui/ByItselfRows";
 import { Clock } from "../../../shared/ui/icons";
 import type { ByItself } from "../model/session";
@@ -371,6 +373,8 @@ type Props = {
   /** The last message that waits for the agent. Up in an empty box goes to it. */
   waitingMessageId?: string;
   usageLimit?: UsageLimit;
+  lookAgain?: LookAgain;
+  onLookAgainCancel?: () => void;
   hotkeys?: boolean;
   onFocus: () => void;
   onCwdChange: (cwd: string) => void;
@@ -558,6 +562,8 @@ export function Composer({
   lastTurnRecall = null,
   waitingMessageId,
   usageLimit,
+  lookAgain,
+  onLookAgainCancel,
   onFocus,
   onCwdChange,
   onBranchChange,
@@ -2457,6 +2463,7 @@ export function Composer({
         />
       ) : null}
       {children}
+      {lookAgain && !usageLimit ? <LookAgainNotice value={lookAgain} onCancel={onLookAgainCancel} /> : null}
       {usageLimit ? (
         <UsageLimitNotice
           limit={usageLimit}

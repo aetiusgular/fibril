@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A machine tells your phone itself while Fibril is not connected: a chat is done, failed, needs you or met a usage limit. It follows the alerts and quiet hours you chose in Settings.
 - `fibril-host task list` and `fibril-host task run <name>` on a machine, so that a timer or a script there can start a scheduled task.
 - A scheduled task can have several days and times: "every tuesday and friday at 13:42", "every day at 5:40, 11:40, 17:40 and 23:40", also on a machine. A line that can't be read to the end is refused with the reason, and no part of it ends up in the task.
+- "May check back by itself", a switch for each chat, off at first: the agent can ask to look again in its own chat, once, in 5 minutes to 24 hours. You see when, and can cancel it. On a machine it works with Fibril closed.
 - A usage limit in a chat on a machine has its buttons now: resume, resume at reset and dismiss did nothing there. The time of the reset is read from the agent's own words where it comes with no other sign.
 
 ### Changed

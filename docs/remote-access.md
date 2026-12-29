@@ -52,6 +52,8 @@ Under **By itself** in the plus menu of a chat on a machine, each off until you 
 
 After three times in a row without a finished turn the chat stops and says so.
 
+"May check back by itself", in the same place, lets the agent of that chat ask to be called again: once, in 5 minutes to 24 hours, only in its own chat. The time and the reason show over the message field, with a button to cancel. With it on, Fibril adds a short note to each message that tells the agent how to ask. Everything else that an agent wants to schedule still waits for your click.
+
 ## Alerts on your phone
 
 If you have switched on phone alerts in Settings, a machine sends them itself while Fibril is not connected, up to a minute and a half later. It follows the same choices and quiet hours. An alert goes through ntfy.sh, a public server, and holds the chat's name and nothing from inside it.

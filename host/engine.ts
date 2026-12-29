@@ -45,6 +45,7 @@ import {
   type CommandReceipt,
   type RemoteProvider,
 } from "../src/features/connections/model/protocol";
+import { takeLookAgain, withLookAgainHint } from "../src/features/by-itself/model/lookAgain";
 import { sanitizeByItself } from "../src/features/by-itself/model/byItself";
 import type { HostProvider } from "./providers";
 import { HostStore } from "./store";
@@ -192,7 +193,7 @@ export function parseCommand(input: unknown): HostCommand {
       toolAccess: sanitizeToolAccess(v.toolAccess) ?? {},
     };
   if (v.type === "byItself")
-    return { type: "byItself", commandId, sessionId, ...switches(v, "limit", "restart", "atReset", "dismissLimit") };
+    return { type: "byItself", commandId, sessionId, ...switches(v, "limit", "restart", "later", "dismissLook", "atReset", "dismissLimit") };
   if (v.type === "compact") return { type: "compact", commandId, sessionId };
   if (v.type === "queueResume")
     return { type: "queueResume", commandId, sessionId };
@@ -652,8 +653,8 @@ export class HostEngine {
   }
 
   /** A message that nobody wrote. It counts until a turn is finished again. */
-  goOn(sessionId: string, text: string): void {
-    this.command({ type: "send", commandId: randomUUID(), sessionId, text }, true);
+  goOn(sessionId: string, text: string, why: "cutOff" | "lookAgain" = "cutOff"): void {
+    this.command({ type: "send", commandId: randomUUID(), sessionId, text }, why);
   }
 
   giveUp(id: string, text: string): void {
@@ -664,6 +665,7 @@ export class HostEngine {
         cutOff: undefined,
         session: {
           ...value.session,
+          lookAgain: undefined,
           usageLimit: value.session.usageLimit && { ...value.session.usageLimit, resumeAtReset: false },
           blocks: [...value.session.blocks, { id: randomUUID(), role: "system", text, notice: "error", streaming: false }],
         },
@@ -673,7 +675,7 @@ export class HostEngine {
     this.news(saved, "gaveUp");
   }
 
-  command(raw: unknown, unasked = false): CommandReceipt {
+  command(raw: unknown, unasked?: "cutOff" | "lookAgain"): CommandReceipt {
     if (this.closing) throw new Error("Host is stopping");
     const command = parseCommand(raw);
     const signature = createHash("sha256")
@@ -753,7 +755,7 @@ export class HostEngine {
               harnessToolAccess(harness, toolAccess),
             );
         } else if (command.type === "byItself") {
-          const { limit, restart, atReset, dismissLimit } = command;
+          const { limit, restart, later, dismissLook, atReset, dismissLimit } = command;
           const waits = value.session.usageLimit;
           const arm = atReset ?? limit;
           value = {
@@ -762,7 +764,8 @@ export class HostEngine {
             ...(restart === undefined ? {} : { cutOff: undefined }),
             session: {
               ...value.session,
-              byItself: sanitizeByItself({ ...value.session.byItself, ...switches(command, "limit", "restart") }),
+              byItself: sanitizeByItself({ ...value.session.byItself, ...switches(command, "limit", "restart", "later") }),
+              lookAgain: dismissLook || later === false ? undefined : value.session.lookAgain,
               usageLimit: dismissLimit ? undefined : waits && arm !== undefined ? { ...waits, resumeAtReset: arm } : waits,
             },
           };
@@ -989,6 +992,8 @@ export class HostEngine {
                 : value.session),
               busy: true,
               usageLimit: undefined,
+              // In the same step as its turn begins, so it can never come twice.
+              ...(unasked === "lookAgain" ? { lookAgain: undefined } : {}),
               // What waited for the turn that was cut off goes out after this one.
               ...(unasked && value.session.queuedMessages?.length ? { queueStatus: "active" as const } : {}),
               pendingQuestion: undefined,
@@ -1274,7 +1279,7 @@ export class HostEngine {
             };
             if (prompt === null) await provider.compact!(input);
             else {
-              const given = await forAgent(session, prompt);
+              const given = withLookAgainHint(session, await forAgent(session, prompt));
               await provider.send({
                 ...input,
                 text:
@@ -1321,6 +1326,7 @@ export class HostEngine {
           const finished = !message && !active.cancelled && !ended.session.usageLimit && !lastTurnError(ended.session.blocks);
           const next: HostSession = {
             ...ended,
+            ...(finished ? { session: takeLookAgain(ended.session) } : {}),
             ...(this.closing ? { cutOff: true } : {}),
             unattended: finished ? undefined : ended.unattended,
           };

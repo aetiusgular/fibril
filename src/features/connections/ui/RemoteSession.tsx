@@ -74,6 +74,7 @@ import {
 
 /** What a chat on a machine may do with nobody there. */
 const BY_ITSELF_THERE = ["limit", "restart"] as const;
+const AND_LATER_THERE = [...BY_ITSELF_THERE, "later"] as const;
 
 export type RemoteSessionOverrides = Partial<SessionPaneProps> & {
   remoteSession: boolean;
@@ -1421,7 +1422,7 @@ function ConnectedRemoteSession({
       draft: !!descriptor?.capabilities.includes("sessions.draft"),
       rules:
         !!sessionId && !!descriptor?.capabilities.includes("sessions.rules"),
-      byItself: descriptor?.capabilities.includes("sessions.byItself") ? BY_ITSELF_THERE : undefined,
+      byItself: descriptor?.capabilities.includes("sessions.lookAgain") ? AND_LATER_THERE : descriptor?.capabilities.includes("sessions.byItself") ? BY_ITSELF_THERE : undefined,
     },
     remoteSessionLoading: !!sessionId && !hostSession && !session.blocks.length,
     remoteSessionStarted: !!sessionId,
@@ -1456,9 +1457,9 @@ function ConnectedRemoteSession({
     onRuntimeModeChange: (_, mode) =>
       updateConfiguration((current) => ({ ...current, mode })),
     // Not through `run`: the answer to the request comes right behind it.
-    onSessionToolsChange: (_, { toolAccess, byItself }) => {
+    onSessionToolsChange: (_, { toolAccess, byItself, dismissLook }) => {
       if (toolAccess) onQueue({ type: "rules", toolAccess });
-      if (byItself) onQueue({ type: "byItself", ...byItself });
+      if (byItself || dismissLook) onQueue({ type: "byItself", ...byItself, ...(dismissLook ? { dismissLook } : {}) });
     },
     onOpenFile: (path) => onOpenFile(hostFilePath(path)),
     onOpenDiff: (path, chat) =>
