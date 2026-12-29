@@ -260,6 +260,8 @@ type Live = {
   turnUuids: Set<string>;
   /** Messages Claude Code has and has not read, by uuid: the waiting message, and what was sent. */
   unread: Map<string, { messageId: string; message: Record<string, unknown> }>;
+  /** The unread message that the person wants read now, by uuid. */
+  hurried?: string;
   /** It reports when it reads a message (`command_lifecycle`). An older one does not. */
   reportsReading: boolean;
   /** The main agent's calls that have no result yet. */
@@ -561,6 +563,7 @@ export async function hurryClaudeSteer(
   const uuid = live && unreadUuid(live, messageId);
   if (!live || !uuid) return true;
   if (live.openCalls.size > 0) {
+    live.hurried = uuid;
     await ask(sessionId, live, { subtype: "background_tasks" });
     return true;
   }
@@ -1326,6 +1329,9 @@ function handleLine(sessionId: string, live: Live, line: string): void {
     return;
   }
   if (type === "assistant" || type === "user") noteOpenCalls(live, rec);
+  // Claude Code can move a command only some 3 seconds after its start, and says then that it is a task.
+  if (rec.subtype === "task_started" && rec.is_backgrounded === false && live.hurried && live.unread.has(live.hurried))
+    void ask(sessionId, live, { subtype: "background_tasks" }).catch(() => undefined);
 
   if (live.manualCompaction && type !== "system" && type !== "result") {
     return;

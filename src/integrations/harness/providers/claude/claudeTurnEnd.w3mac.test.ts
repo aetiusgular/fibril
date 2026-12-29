@@ -296,6 +296,26 @@ describe("a message that waits for Claude Code to read it", () => {
     expect(userUuids()).toHaveLength(2);
   });
 
+  it("asks again once a command that has only just begun can go there", async () => {
+    await working([]);
+    call("toolu_1");
+    const now = hurryClaudeSteer("s1", "m1");
+    await vi.advanceTimersByTimeAsync(0);
+    answer(requests().at(-1)!.id);
+    await now;
+    const count = () => requests().filter(({ subtype }) => subtype === "background_tasks").length;
+    const begun = (is_backgrounded: boolean) => emit({ type: "system", subtype: "task_started", task_id: "b1", tool_use_id: "toolu_1", task_type: "local_bash", is_backgrounded, session_id: "sess_1" });
+    begun(true);
+    expect(count()).toBe(1);
+    begun(false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(count()).toBe(2);
+    life(userUuids().at(-1), "started");
+    begun(false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(count()).toBe(2);
+  });
+
   it("cuts a reply short when nothing runs, and the turn goes on", async () => {
     const events: HarnessEvent[] = [];
     const { flag } = await working(events);
