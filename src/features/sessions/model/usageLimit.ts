@@ -14,7 +14,7 @@ export function usageLimitFromError(message: string, now = Date.now()): UsageLim
 }
 
 const MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split(" ");
-const RESET = /\bresets?(?: at)? (?:([a-z]{3}) (\d{1,2}), )?(\d{1,2})(?::(\d{2}))?(?::\d{2})?\s?([ap]m)?(?![\w:])(?: \(([\w+-]+(?:\/[\w+-]+)*)\))?/gi;
+const RESET = /\bresets?(?: at)? (?:([a-z]{3}) (\d{1,2}), )?(\d{1,2})(?::(\d{2}))?(?::\d{2})?(?:\s?([ap]m)\b|(?!\w|:\d|\s?[ap]m\b))(?: \(([\w+-]+(?:\/[\w+-]+)*)\))?/gi;
 
 /** "resets 3pm (America/Los_Angeles)" and "resets Jan 3, 9am (UTC)", as Claude Code writes them. */
 function resetFromText(message: string, now: number): number | undefined {

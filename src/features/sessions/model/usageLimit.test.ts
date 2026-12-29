@@ -55,9 +55,13 @@ describe("the reset in a limit's own words", () => {
   });
 
   it("reads the machine's own clock where no zone is named", () => {
-    const at = new Date(now);
-    at.setHours(at.getHours() + 1, 0, 0, 0);
-    expect(usageLimitFromError(`Claude quota exceeded — rate limit (five_hour) — resets ${at.toLocaleTimeString("en-US")}: failed`, now)).toEqual({ resetsAt: at.getTime() });
+    // Every hour of the day: morning alone would hide a lost PM.
+    for (let hours = 1; hours <= 23; hours++) {
+      const at = new Date(now);
+      at.setHours(at.getHours() + hours, 0, 0, 0);
+      for (const clock of [at.toLocaleTimeString("en-US"), at.toLocaleTimeString("en-GB")])
+        expect(usageLimitFromError(`Claude quota exceeded — rate limit (five_hour) — resets ${clock}: failed`, now), clock).toEqual({ resetsAt: at.getTime() });
+    }
   });
 
   it("does not guess at what is no time", () => {
