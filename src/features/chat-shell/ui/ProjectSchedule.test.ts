@@ -114,10 +114,23 @@ it("schedules on the machine a project is on, with a model that machine has", as
   await submit();
   expect(far.save).toHaveBeenCalledWith(expect.objectContaining({
     cwd: there.path, line: "every day at 9:05, say hello", prompt: expect.stringMatching(/^say hello/i), harness: "pi", model: "pi:there", ownWorktree: true, runtimeMode: "supervised",
-    trigger: expect.objectContaining({ scheduleKind: "daily", time: "09:05" }),
+    triggers: [expect.objectContaining({ scheduleKind: "daily", time: "09:05" })],
   }));
   expect(store.save).not.toHaveBeenCalled();
   expect(field().value).toBe("");
+});
+
+it("saves nothing of a line that it cannot read to the end, and says which part", async () => {
+  store.tasks = [];
+  await draw(there.path);
+  await type("every tuesday at 13:42 until march, scan");
+  expect(box.textContent).toContain("I could not read “until march”");
+  await submit();
+  expect(far.save).not.toHaveBeenCalled();
+  await type("every tuesday and friday at 13:42, scan");
+  expect(box.textContent).toContain("Tuesdays and Fridays at 1:42 PM, started by");
+  await submit();
+  expect(far.save).toHaveBeenCalledWith(expect.objectContaining({ prompt: "Scan", triggers: [expect.objectContaining({ dayOfWeek: 2 }), expect.objectContaining({ dayOfWeek: 5 })] }));
 });
 
 it("lists a machine's tasks and runs beside this computer's, and changes them where they are", async () => {

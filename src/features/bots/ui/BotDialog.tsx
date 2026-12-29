@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { LAYER } from "../../../shared/lib/layers";
 import { InDialog } from "../../../shared/ui/Popover";
 import { newAutomationDraft, saveAutomation } from "../../automations/model/automations";
-import { readSchedule, scheduleLabel } from "../../chat-shell/model/scheduleText";
+import { readSchedule, scheduleRefusal, triggersLabel } from "../../chat-shell/model/scheduleText";
 import { HarnessMenu } from "../../chat-shell/ui/HarnessMenu";
 import { Choice } from "../../chat-shell/ui/SettingsPages";
 import { ShellIcon } from "../../chat-shell/ui/ShellIcon";
@@ -76,7 +76,7 @@ export function BotDialog({ bot, onDone, onClose, onAddMachine }: { bot?: Bot; o
         await saveAutomation({
           ...newAutomationDraft(made.current.home, choice.harness, choice.model),
           ...(choice.settings ? { modelSettings: choice.settings } : {}),
-          name: read.name, prompt: read.prompt, triggers: [read.trigger], runtimeMode: access, workspaceMode: "current",
+          name: read.name, prompt: read.prompt, triggers: read.triggers, runtimeMode: access, workspaceMode: "current",
         });
       onDone(made.current);
     } catch (reason) {
@@ -112,7 +112,7 @@ export function BotDialog({ bot, onDone, onClose, onAddMachine }: { bot?: Bot; o
                 <textarea value={job} disabled={busy} rows={3} aria-label="What it is for" placeholder="Keep an eye on ~/work/shop. Tell me what changed, what broke and what needs a decision." onChange={(event) => setJob(event.target.value)} className={`${FIELD} resize-none py-2.5 leading-5`} />
                 <Label>On a schedule, if you like</Label>
                 <input value={line} disabled={busy} aria-label="On a schedule" placeholder="Every weekday at 8:40, tell me what changed since yesterday" onChange={(event) => setLine(event.target.value)} className={`${FIELD} h-10`} />
-                {line.trim() ? <p className={`pt-1.5 text-[13px] leading-[19px] ${read ? "text-cs-muted" : "text-cs-wait"}`}>{read ? `${scheduleLabel(read.trigger)}, in its chat. It stays quiet when there is nothing to tell.` : "Start with when: every weekday at 8:40, mondays at 9:10, every 2 hours."}</p> : null}
+                {line.trim() ? <p className={`pt-1.5 text-[13px] leading-[19px] ${read ? "text-cs-muted" : "text-cs-wait"}`}>{read ? `${triggersLabel(read.triggers)}, in its chat. It stays quiet when there is nothing to tell.` : scheduleRefusal(line)}</p> : null}
                 <Label>Runs on</Label>
                 <div role="radiogroup" aria-label="Runs on" className="flex flex-wrap items-center gap-1.5">
                   {[{ environmentId: "", name: "This computer" }, ...machines].map(({ environmentId, name: label }) => (

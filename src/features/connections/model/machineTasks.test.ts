@@ -83,7 +83,7 @@ it("asks the machine that keeps a task to change it", async () => {
 
 it("saves a task with the project's instructions and this computer's clock", async () => {
   rememberRemoteProjects("oslo", [{ id: "p7", cwd: "/home/ada/kit", name: "kit" }]);
-  const task = { cwd: "remote://oslo/home/ada/kit", name: "Check main", prompt: "Check main.", line: "every day at 8:40, check main", harness: "pi" as const, model: "pi:q", modelSettings: {}, runtimeMode: "supervised" as const, ownWorktree: true, trigger };
+  const task = { cwd: "remote://oslo/home/ada/kit", name: "Check main", prompt: "Check main.", line: "every day at 8:40, check main", harness: "pi" as const, model: "pi:q", modelSettings: {}, runtimeMode: "supervised" as const, ownWorktree: true, triggers: [trigger] };
   await act(async () => saveMachineTask(task));
   const [machine, method, params] = probe.ask.mock.calls.find(([, name]) => name === "tasks.save")!;
   expect([machine, method]).toEqual(["m1", "tasks.save"]);
@@ -92,4 +92,21 @@ it("saves a task with the project's instructions and this computer's clock", asy
   expect(params).not.toHaveProperty("id");
   await act(async () => saveMachineTask({ ...task, id: "oslo:a" }));
   expect(probe.ask.mock.calls.filter(([, name]) => name === "tasks.save")[1][2]).toMatchObject({ id: "a" });
+});
+
+it("saves all times of a task, and refuses where a program from before would keep the first only", async () => {
+  rememberRemoteProjects("oslo", [{ id: "p7", cwd: "/home/ada/kit", name: "kit" }]);
+  const triggers = [trigger, { ...trigger, id: "u", time: "17:40" }];
+  const task = { cwd: "remote://oslo/home/ada/kit", name: "Drive", prompt: "Drive.", line: "", harness: "pi" as const, model: "pi:q", modelSettings: {}, runtimeMode: "supervised" as const, ownWorktree: false, triggers };
+  let capabilities = ["tasks", "tasks.chat"];
+  probe.ask.mockImplementation(async (_machine: string, method: string) => (method === "environment.describe" ? { capabilities } : list("a", "/home/ada/kit")));
+  const saved = () => probe.ask.mock.calls.filter(([, name]) => name === "tasks.save").map(([, , params]) => params);
+  await act(async () => {
+    await expect(saveMachineTask(task)).rejects.toThrow("would keep only a part of this task");
+    await expect(saveMachineTask({ ...task, triggers: [trigger], ifBusy: "skip" })).rejects.toThrow("would keep only a part of this task");
+  });
+  expect(saved()).toEqual([]);
+  capabilities = ["tasks.times"];
+  await act(async () => saveMachineTask(task));
+  expect(saved()[0]).toMatchObject({ trigger: { time: "08:40" }, triggers: [{ time: "08:40" }, { time: "17:40" }] });
 });

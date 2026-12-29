@@ -50,8 +50,19 @@ export const zoneExists = (zone: string) => {
   }
 };
 
-const nextRun = (task: Pick<HostTask, "trigger" | "timeZone">, after: number) =>
-  onTheirClock(task.timeZone, () => nextTriggersRunAt([task.trigger], after));
+const nextRun = (task: Pick<HostTask, "trigger" | "triggers" | "timeZone">, after: number) =>
+  onTheirClock(task.timeZone, () => nextTriggersRunAt(task.triggers ?? [task.trigger], after));
+
+const MOST_TIMES = 20;
+/** One time or several. "Once" is over after its run, so it stands alone. */
+function parseTriggers(input: Record<string, unknown>): Pick<HostTask, "trigger" | "triggers"> {
+  if (input.triggers === undefined) return { trigger: parseTrigger(input.trigger) };
+  if (!Array.isArray(input.triggers) || !input.triggers.length || input.triggers.length > MOST_TIMES) throw new Error("Invalid schedule");
+  const triggers = input.triggers.map(parseTrigger);
+  if (triggers.length === 1) return { trigger: triggers[0] };
+  if (triggers.some(({ scheduleKind }) => scheduleKind === "once")) throw new Error("Invalid schedule");
+  return { trigger: triggers[0], triggers };
+}
 
 function parseTrigger(value: unknown): AutomationTrigger {
   const v = (value ?? {}) as Record<string, unknown>;
@@ -165,7 +176,7 @@ export class HostTasks {
     const now = Date.now();
     const timeZone = text(input.timeZone, "time zone", 100);
     if (!zoneExists(timeZone)) throw new Error("This machine does not know your time zone");
-    const trigger = parseTrigger(input.trigger);
+    const { trigger, triggers } = parseTriggers(input);
     const enabled = input.enabled !== false;
     // The rest is what a chat is started with, so the engine looks at it as one.
     const chat = parseCommand({ ...input, type: "create", commandId: id, sessionId: undefined });
@@ -174,7 +185,7 @@ export class HostTasks {
     const sessionId = input.sessionId === undefined ? undefined : text(input.sessionId, "session ID", 200);
     if (sessionId && this.store.has(sessionId) && this.store.session(sessionId).projectId !== chat.projectId)
       throw new Error("That chat belongs to another project");
-    const nextRunAt = nextRun({ trigger, timeZone }, now);
+    const nextRunAt = nextRun({ trigger, triggers, timeZone }, now);
     if (enabled && trigger.scheduleKind === "once" && (trigger.at ?? 0) <= now)
       throw new Error("That time has passed");
     const task: HostTask = {
@@ -193,6 +204,7 @@ export class HostTasks {
       ...(chat.byItself ? { byItself: chat.byItself } : {}),
       ...(input.ifBusy === "skip" ? { ifBusy: "skip" as const } : {}),
       trigger,
+      ...(triggers ? { triggers } : {}),
       timeZone,
       enabled,
       nextRunAt,

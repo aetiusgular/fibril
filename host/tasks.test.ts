@@ -343,6 +343,30 @@ it("lets the chats its runs make go on by themselves, where that was asked for",
   expect(store.session(run().sessionId!).session.byItself).toEqual({ limit: true, restart: true });
 });
 
+it("starts at each of its times, on each of its days, and keeps them all", async () => {
+  const at = (id: string, more: object) => ({ id, kind: "time", ...more });
+  // Tuesday 29 December 2026, 10:00 there.
+  vi.useFakeTimers({ now: Date.UTC(2026, 11, 29, 18), toFake: ["Date"] });
+  try {
+    const triggers = [at("a", { scheduleKind: "weekly", dayOfWeek: 2, time: "13:42" }), at("b", { scheduleKind: "weekly", dayOfWeek: 5, time: "13:42" })];
+    const saved = await task({ triggers });
+    expect(saved.triggers?.map(({ dayOfWeek }) => dayOfWeek)).toEqual([2, 5]);
+    expect(saved.nextRunAt).toBe(Date.UTC(2026, 11, 29, 21, 42));
+    vi.setSystemTime(saved.nextRunAt + 5);
+    tasks.look(Date.now());
+    await begun();
+    expect(tasks.list()[0]).toMatchObject({ enabled: true, nextRunAt: Date.UTC(2027, 0, 1, 21, 42) });
+    expect(tasks.setEnabled(saved.id, true).triggers).toHaveLength(2);
+    // Changed back to one time: the others are gone.
+    expect((await task({ id: saved.id })).triggers).toBeUndefined();
+    await expect(task({ triggers: Array.from({ length: 21 }, () => triggers[0]) })).rejects.toThrow("Invalid schedule");
+    await expect(task({ triggers: [] })).rejects.toThrow("Invalid schedule");
+    await expect(task({ triggers: [triggers[0], at("c", { scheduleKind: "once", at: Date.now() + HOUR })] })).rejects.toThrow("Invalid schedule");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("is started by its name or ID, but not twice, not when paused, and not by half a name", async () => {
   const saved = await task();
   const other = await task({ name: "Check main later" });

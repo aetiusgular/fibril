@@ -26,7 +26,7 @@ Projects and chats on a machine carry a small sign in the list and otherwise wor
 
 ## Scheduled tasks
 
-A task in a project on a machine is started by that machine, also while Fibril is closed or this computer is off. Write it on the project's Scheduled page, or on the page of all tasks after picking that project: "every weekday at 8:40, check that main is green".
+A task in a project on a machine is started by that machine, also while Fibril is closed or this computer is off. Write it on the project's Scheduled page, or on the page of all tasks after picking that project: "every weekday at 8:40, check that main is green". Several days and times go in one line too: "every tuesday and friday at 13:42, scan", "every day at 5:40, 11:40 and 17:40, drive".
 
 - The times are meant on the clock of the computer you wrote it on, wherever the machine is.
 - Each run is a chat in that project. In a git repository it works in a worktree of its own.

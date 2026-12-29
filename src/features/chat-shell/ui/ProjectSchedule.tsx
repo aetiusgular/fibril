@@ -8,7 +8,7 @@ import { botAt } from "../../bots/model/bots";
 import { saveMachineBotTask } from "../../bots/model/createBot";
 import { defaultSessionChoice, sessionModelLabel } from "../../sessions/model/models";
 import { HARNESS_TITLE, type HarnessId } from "../../sessions/model/session";
-import { readSchedule, scheduleLabel, whenLabel } from "../model/scheduleText";
+import { readSchedule, scheduleRefusal, triggersLabel, whenLabel } from "../model/scheduleText";
 import { loadShellSettings } from "../model/shellSettings";
 import { knownRemoteMachine } from "../../connections/model/connections";
 import { useMachineModels } from "../../connections/model/machineModels";
@@ -27,7 +27,8 @@ import { ShellIcon } from "./ShellIcon";
 const labelOf = (task: Automation) => {
   const triggers = task.triggers?.length ? task.triggers : [task as never as NonNullable<Automation["triggers"]>[number]];
   const first = triggers[0];
-  const label = first.kind && first.kind !== "time" ? `When something happens on ${first.kind}` : scheduleLabel(first);
+  if (triggers.every(({ kind }) => !kind || kind === "time")) return triggersLabel(triggers);
+  const label = first.kind && first.kind !== "time" ? `When something happens on ${first.kind}` : triggersLabel([first]);
   return triggers.length > 1 ? `${label}, and ${triggers.length - 1} more` : label;
 };
 const RUN_TEXT: Record<AutomationRun["status"], string> = { pending: "Waiting to start", running: "Running now", succeeded: "Finished", failed: "Failed", skipped: "Skipped", cancelled: "Stopped" };
@@ -114,14 +115,14 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
   useEffect(() => { if (gone) stop(); }, [gone]);
   const add = () => {
     if (!path) return;
-    if (!read) return setError("Start with when, for example: every weekday at 8:40, check that main is green.");
+    if (!read) return setError(scheduleRefusal(line));
     if (!choice.model) return setError(`${machine ? machineName(machine) : HARNESS_TITLE[choice.harness]} has not said yet which models it has. Try again in a moment.`);
     const access = bot?.access ?? loadShellSettings().access;
     act(async () => {
       if (machine && bot) await saveMachineBotTask(bot, line, read, changing?.id, ifBusy);
       else if (machine)
         await saveMachineTask({
-          id: changing?.id, cwd: path, name: read.name, prompt: read.prompt, line: line.trim(), trigger: read.trigger,
+          id: changing?.id, cwd: path, name: read.name, prompt: read.prompt, line: line.trim(), triggers: read.triggers,
           harness: choice.harness, model: choice.model, modelSettings: choice.settings ?? {}, runtimeMode: changing?.runtimeMode ?? access, ownWorktree: repo,
           ...(goesOn ? { byItself: { limit: true, restart: true } } : {}),
         });
@@ -129,7 +130,7 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
         await saveAutomation({
           ...newAutomationDraft(path, choice.harness, choice.model),
           ...(choice.settings ? { modelSettings: choice.settings } : {}),
-          name: read.name, prompt: read.prompt, triggers: [read.trigger], runtimeMode: access, workspaceMode: repo ? "worktree" : "current", ...(bot ? { ifBusy } : {}),
+          name: read.name, prompt: read.prompt, triggers: read.triggers, runtimeMode: access, workspaceMode: repo ? "worktree" : "current", ...(bot ? { ifBusy } : {}),
         });
       stop();
     }, machine);
@@ -183,7 +184,7 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
       </form> : null}
       {path || error ? <div className="@container flex min-h-[44px] items-start gap-3 px-1 pb-3 pt-2">
         <p className="min-w-0 flex-1 pt-1 text-[13px] leading-[19px] text-cs-muted" role={error ? "alert" : "status"}>
-          {error ? <span className="text-cs-wait">{error}</span> : read ? `${scheduleLabel(read.trigger)}${machine ? `, started by ${machineName(machine)}, also while this computer is off` : ""}${repo ? `${machine ? "," : ""} in its own worktree` : ""}.${bot ? ` ${bot.name} does it in its chat and stays quiet when there is nothing to tell.` : ""} ${(changing?.runtimeMode ?? bot?.access ?? loadShellSettings().access) === "full-access" ? "It will not ask before it acts." : "It asks first, so it can wait for you."}` : line.trim() ? "Start with when: every weekday at 8:40, mondays at 9:10, every 2 hours, tomorrow at noon." : ""}
+          {error ? <span className="text-cs-wait">{error}</span> : read ? `${triggersLabel(read.triggers)}${machine ? `, started by ${machineName(machine)}, also while this computer is off` : ""}${repo ? `${machine ? "," : ""} in its own worktree` : ""}.${bot ? ` ${bot.name} does it in its chat and stays quiet when there is nothing to tell.` : ""} ${(changing?.runtimeMode ?? bot?.access ?? loadShellSettings().access) === "full-access" ? "It will not ask before it acts." : "It asks first, so it can wait for you."}` : line.trim() ? scheduleRefusal(line) : ""}
         </p>
         {path && line.trim() && !bot ? (
           <ModelSourceContext.Provider value={source}>

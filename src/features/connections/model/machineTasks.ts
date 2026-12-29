@@ -3,7 +3,7 @@ import type { Automation, AutomationRun, AutomationTrigger, IfBusy } from "../..
 import { machinePreamble } from "../../session-preamble/model/sessionPreamble";
 import type { ByItself, HarnessId, RuntimeMode } from "../../sessions/model/session";
 import { knownRemoteMachine, knownRemoteMachines, remoteRequest } from "./connections";
-import type { HostTask, HostTaskList, HostTaskRun } from "./protocol";
+import type { HostDescriptor, HostTask, HostTaskList, HostTaskRun } from "./protocol";
 import { remotePath, remoteProjectFor } from "./remoteProjects";
 
 /**
@@ -57,7 +57,7 @@ function asAutomation(environmentId: string, task: HostTaskList["tasks"][number]
     minute: trigger.minute,
     time: trigger.time,
     dayOfWeek: trigger.dayOfWeek,
-    triggers: [trigger],
+    triggers: task.triggers ?? [trigger],
     missedRunGraceMinutes: 720,
     enabled: task.enabled,
     nextRunAt: task.nextRunAt,
@@ -170,8 +170,8 @@ export async function moveMachineTasks(cwd: string, sessionId: string): Promise<
   const project = remoteProjectFor(cwd);
   if (!project) return;
   await refreshMachineTasks(project.environmentId);
-  for (const { id, projectId, cwd: _cwd, nextRunAt: _next, createdAt: _made, updatedAt: _changed, timeZone: _zone, ...task } of kept.get(project.environmentId)?.tasks ?? [])
-    if (projectId === project.projectId) await saveMachineTask({ ...task, id: idOf(project.environmentId, id), cwd, sessionId });
+  for (const { id, projectId, cwd: _cwd, nextRunAt: _next, createdAt: _made, updatedAt: _changed, timeZone: _zone, trigger, ...task } of kept.get(project.environmentId)?.tasks ?? [])
+    if (projectId === project.projectId) await saveMachineTask({ ...task, triggers: task.triggers ?? [trigger], id: idOf(project.environmentId, id), cwd, sessionId });
 }
 
 /** What was typed to make a task, so that it can be changed the same way. */
@@ -179,6 +179,13 @@ export const machineTaskLine = (id: string): string | undefined => {
   const task = machineTask(id);
   return task && kept.get(task.environmentId)?.tasks.find((entry) => entry.id === task.id)?.line;
 };
+
+/** An older program there would keep only the first time, and drop the rest without a word. */
+async function knowsAllOf(environmentId: string) {
+  const { capabilities } = await tell<HostDescriptor>(environmentId, "environment.describe", {});
+  if (!capabilities.includes("tasks.times"))
+    throw new Error("The program on this machine is from an earlier Fibril and would keep only a part of this task. Update it under Settings, Machines.");
+}
 
 /** Makes a task in a project on a machine, or changes the one with this ID. */
 export async function saveMachineTask(task: {
@@ -192,7 +199,7 @@ export async function saveMachineTask(task: {
   modelSettings: Record<string, string>;
   runtimeMode: RuntimeMode;
   ownWorktree: boolean;
-  trigger: AutomationTrigger;
+  triggers: AutomationTrigger[];
   /** A bot's chat, for its runs to go on in. */
   sessionId?: string;
   ifBusy?: IfBusy;
@@ -202,7 +209,8 @@ export async function saveMachineTask(task: {
 }): Promise<void> {
   const project = remoteProjectFor(task.cwd);
   if (!project) throw new Error("This project’s machine details are missing.");
-  const { id, cwd: _cwd, ...rest } = task;
+  const { id, cwd: _cwd, triggers, ...rest } = task;
+  if (triggers.length > 1 || task.ifBusy === "skip" || task.byItself) await knowsAllOf(project.environmentId);
   // The machine cannot ask this app for the project's instructions later.
   const preamble = await machinePreamble(
     { id: crypto.randomUUID(), cwd: task.cwd, harness: task.harness, model: task.model, blocks: [] },
@@ -210,6 +218,8 @@ export async function saveMachineTask(task: {
   ).catch(() => undefined);
   await tell<HostTask>(project.environmentId, "tasks.save", {
     ...rest,
+    trigger: triggers[0],
+    ...(triggers.length > 1 ? { triggers } : {}),
     ...(id ? { id: machineTask(id)?.id } : {}),
     projectId: project.projectId,
     timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,

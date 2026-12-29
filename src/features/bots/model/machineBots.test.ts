@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { beforeEach, expect, it, vi } from "vitest";
 
-const probe = vi.hoisted(() => ({ calls: [] as [string, Record<string, unknown>][], capabilities: ["tasks", "tasks.chat"], sessions: new Set<string>(), tasks: [] as Record<string, unknown>[], fail: "" }));
+const probe = vi.hoisted(() => ({ calls: [] as [string, Record<string, unknown>][], capabilities: ["tasks", "tasks.chat", "tasks.times"], sessions: new Set<string>(), tasks: [] as Record<string, unknown>[], fail: "" }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => "hash") }));
 vi.mock("../../../platform/tauri/fs", () => ({ homeDir: async () => "/home/ada" }));
 vi.mock("../../session-preamble/model/sessionPreamble", () => ({ machinePreamble: async () => ({ message: "You are Scout" }) }));
@@ -28,10 +28,10 @@ import { loadBots, type Bot } from "./bots";
 import { createBot, machineChatIsThere, saveMachineBotTask, startMachineChat, stopMachineTasks } from "./createBot";
 
 const draft = { name: "Scout", job: "Watch the shop.", color: "#5b8def", harness: "pi" as const, model: "pi:m", access: "full-access" as const };
-const read = { name: "Look", prompt: "Look around.", trigger: { id: "t", kind: "time" as const, event: "", scheduleKind: "daily" as const, time: "08:40", minute: 0, dayOfWeek: 1, repos: [], repo: "", branch: "", actor: "" } };
+const read = { name: "Look", prompt: "Look around.", triggers: [{ id: "t", kind: "time" as const, event: "", scheduleKind: "daily" as const, time: "08:40", minute: 0, dayOfWeek: 1, repos: [], repo: "", branch: "", actor: "" }] };
 const sent = (method: string) => probe.calls.filter(([name]) => name === method).map(([, params]) => params);
 const now = (bot: Bot) => loadBots().find(({ id }) => id === bot.id)!;
-beforeEach(() => { localStorage.clear(); Object.assign(probe, { calls: [], capabilities: ["tasks", "tasks.chat"], sessions: new Set(), tasks: [], fail: "" }); });
+beforeEach(() => { localStorage.clear(); Object.assign(probe, { calls: [], capabilities: ["tasks", "tasks.chat", "tasks.times"], sessions: new Set(), tasks: [], fail: "" }); });
 
 it("lives on the machine: its folder, its chat and its tasks", async () => {
   const bot = await createBot(draft, "oslo");

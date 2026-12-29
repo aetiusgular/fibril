@@ -327,6 +327,7 @@ export function createHostServer(
                 "phone",
                 "tasks",
                 "tasks.chat",
+                "tasks.times",
               ],
             };
             break;

@@ -159,6 +159,8 @@ export type HostTask = {
   /** What the chats its runs make may do with nobody there. A lasting chat has its own. */
   byItself?: ByItself;
   trigger: AutomationTrigger;
+  /** All of its times, when there are several. `trigger` is the first of them. */
+  triggers?: AutomationTrigger[];
   /** The clock its times are meant on. */
   timeZone: string;
   enabled: boolean;
