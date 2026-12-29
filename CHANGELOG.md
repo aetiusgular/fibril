@@ -5,6 +5,30 @@ What changed in Fibril, newest first.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.1] - 2026-12-28
+
+### Added
+
+- Install Claude Code, Codex, Pi, OpenCode and others from inside Fibril, with their own official installers and without a terminal.
+- Sign in from the first screen, the model menu or Settings. If your browser does not open, the link is there to open or copy, and Claude Code's code can be pasted. Pi and OpenCode ask their questions in a small window.
+- The first screen says when an agent is not installed or not signed in.
+- Your own Chrome: let a Claude Code or Pi chat, or a scheduled task, work in the Chrome you are signed in to. Off until you turn it on in the plus menu.
+- Changing the agent hands over the chat itself, not only a recap, and the next agent can look up earlier steps. You can plug in a handoff program of your own.
+- Fold any project in the tab bar into a stack, the one on screen too.
+- A project in the sidebar shows its chats under it.
+
+### Changed
+
+- The plus menu is smaller and the same for every agent.
+- Older messages load by themselves when you scroll up.
+- The opacity slider does what its number says, with light colors too.
+
+### Fixed
+
+- New models show after a sign-in, an install or an update, without a restart. An older built-in list no longer takes the place of a newer one.
+- Adding a second account can be cancelled while it waits for the browser.
+- An agent you picked but had not written to yet is kept over a restart.
+
 ## [0.1.0] - 2026-12-22
 
 The first version.
