@@ -38,6 +38,10 @@ it(
       writeFileSync(join(directory, "owner.lock"), String(process.pid));
       expect((await run("start", "--umask", "0027")).stdout).toContain("Host started");
       expect((await run("status")).stdout).toContain("Host is running");
+      expect((await run("task", "list")).stdout).toContain("No scheduled tasks");
+      await expect(run("task", "run", "Drive")).rejects.toThrow('There is no task "Drive" on this machine');
+      await expect(run("task", "run")).rejects.toThrow("Name a task");
+      await expect(run("task", "run", "Drive", "and", "delete", "it")).rejects.toThrow("Name a task");
       await expect(run("serve")).rejects.toThrow("A host already owns");
       const before = JSON.parse((await run("connection-info")).stdout);
       // Connecting to an existing host must not install a service or restart it.

@@ -66,18 +66,18 @@ const readRunning = (): Running | undefined => {
   if (!existsSync(statePath)) return;
   return JSON.parse(readFileSync(statePath, "utf8")) as Running;
 };
-const lifecycle = async (state: Running, action: "status" | "stop" | "idle") => {
+const lifecycle = async (state: Running, action: "status" | "stop" | "idle" | "tasks" | "run", task?: string) => {
   const response = await fetch(`http://127.0.0.1:${state.port}/lifecycle`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${state.secret}`,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ action }),
+    body: JSON.stringify({ action, task }),
     signal: AbortSignal.timeout(5_000),
   });
   if (!response.ok) throw new Error("Could not verify the running host");
-  return (await response.json()) as { running?: number };
+  return (await response.json()) as { running?: number; tasks?: { id: string; name: string; when: string }[]; error?: string };
 };
 
 async function main() {
@@ -98,6 +98,8 @@ async function main() {
   connection-info       Print the running host's port (JSON)
   status                Check the running host
   idle                  Succeed when no chat is running
+  task list             The scheduled tasks here, with their IDs
+  task run <name|id>    Start one now, as it is. Exits with 75 when it or its chat is busy
   program               Print which build this is
   stop                  Stop the host and interrupt its running turns
   pair --name <device>  Issue a device credential (shown once)
@@ -158,6 +160,22 @@ Connect another computer using an SSH forward to the loopback port.`);
     const running = state ? ((await lifecycle(state, "idle").catch(() => undefined))?.running ?? 0) : 0;
     if (running) throw new Error(`${running} ${running === 1 ? "chat is" : "chats are"} running`);
     console.log("No chat is running");
+    return;
+  }
+  if (command === "task") {
+    // What follows `run` is a name in one piece. A task takes no words from here.
+    const [action, ref, ...more] = args.slice(1).filter((word, at, all) => !word.startsWith("--") && !all[at - 1]?.startsWith("--"));
+    if (action !== "list" && !(action === "run" && ref && !more.length))
+      throw new Error('Name a task: task run "<name or ID>", or task list');
+    const state = readRunning();
+    if (!state) throw new Error("Host is stopped");
+    const { tasks, error } = await lifecycle(state, action === "list" ? "tasks" : "run", ref);
+    if (error) {
+      if (/running already|busy/.test(error)) process.exitCode = 75;
+      else throw new Error(error);
+      console.error(`Not started: ${error}`);
+    } else if (action === "run") console.log("Started");
+    else console.log(tasks?.length ? tasks.map(({ id, name, when }) => `${id}  ${when}  ${name}`).join("\n") : "No scheduled tasks");
     return;
   }
   if (command === "status" || command === "stop") {
@@ -290,11 +308,25 @@ Connect another computer using an SSH forward to the loopback port.`);
       let body = "";
       request.on("data", (chunk) => {
         body += String(chunk);
-        if (body.length > 128) request.destroy();
+        if (body.length > 1_024) request.destroy();
       });
       request.on("end", () => {
         try {
-          const action = JSON.parse(body).action;
+          const { action, task } = JSON.parse(body) as { action?: unknown; task?: unknown };
+          if (action === "tasks") {
+            response.end(JSON.stringify({ tasks: tasks.list().map(({ id, name, enabled, nextRunAt }) => ({ id, name, when: enabled ? new Date(nextRunAt).toISOString() : "paused" })) }));
+            return;
+          }
+          if (action === "run") {
+            let error: string | undefined;
+            try {
+              tasks.runNamed(String(task));
+            } catch (reason) {
+              error = reason instanceof Error ? reason.message : String(reason);
+            }
+            response.end(JSON.stringify({ error }));
+            return;
+          }
           if (action !== "status" && action !== "stop" && action !== "idle") {
             response.writeHead(400).end();
             return;

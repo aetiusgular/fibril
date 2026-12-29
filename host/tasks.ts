@@ -229,6 +229,19 @@ export class HostTasks {
     return this.start(this.find(id), Date.now(), "manual");
   }
 
+  /** For a program on this machine: starts a task as it is, by its whole name or its ID. */
+  runNamed(ref: string): HostTaskRun {
+    const name = ref.trim().toLowerCase();
+    const all = this.list();
+    const found = all.filter((task) => task.id === ref.trim());
+    const named = found.length ? found : all.filter((task) => task.name.trim().toLowerCase() === name);
+    if (!named.length) throw new Error(`There is no task "${ref.trim()}" on this machine`);
+    if (named.length > 1) throw new Error("More than one task has that name. Use its ID, from: task list");
+    // Paused means that nothing starts it but the person.
+    if (!named[0].enabled) throw new Error("This task is paused");
+    return this.runNow(named[0].id);
+  }
+
   /** Starts what is due, and waits for the next. */
   look(now = Date.now()): void {
     clearTimeout(this.timer);

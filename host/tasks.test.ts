@@ -343,6 +343,20 @@ it("lets the chats its runs make go on by themselves, where that was asked for",
   expect(store.session(run().sessionId!).session.byItself).toEqual({ limit: true, restart: true });
 });
 
+it("is started by its name or ID, but not twice, not when paused, and not by half a name", async () => {
+  const saved = await task();
+  const other = await task({ name: "Check main later" });
+  await task({ name: "Check main later" });
+  expect(() => tasks.runNamed("Check")).toThrow('There is no task "Check" on this machine');
+  expect(() => tasks.runNamed("check main later")).toThrow("More than one task has that name");
+  expect(tasks.runNamed(" check main ").taskId).toBe(saved.id);
+  await begun();
+  expect(turns[0].input.text).toBe("Check that main is green.");
+  expect(() => tasks.runNamed("Check main")).toThrow("This task is running already");
+  tasks.setEnabled(other.id, false);
+  expect(() => tasks.runNamed(other.id)).toThrow("This task is paused");
+});
+
 it("takes no chat of another project for a task", async () => {
   const chat = chatIn((await folder("other")).id);
   await expect(task({ sessionId: chat })).rejects.toThrow("another project");

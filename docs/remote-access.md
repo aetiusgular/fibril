@@ -34,6 +34,15 @@ A task in a project on a machine is started by that machine, also while Fibril i
 - A run the machine missed because it was off is made up for once, up to twelve hours later. After that it is listed as skipped.
 - A run is skipped as well when the one before it has not ended.
 
+A program on the machine can start a task too, such as a systemd timer or a script that watches something:
+
+```bash
+~/.fibril-host/bin/fibril-host task list
+~/.fibril-host/bin/fibril-host task run "Check main"
+```
+
+It starts the task as you wrote it and takes no words of its own. It works for your own account on that machine. A task that is paused is not started, and neither is one that runs already or whose chat is busy: then the command ends with the code 75.
+
 ## Going on by itself
 
 Under **By itself** in the plus menu of a chat on a machine, each off until you switch it on:
