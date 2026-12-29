@@ -260,7 +260,9 @@ test("a low pane drops the chat box's extra rows, so the box fits and the chat s
   await page.keyboard.press("Meta+Shift+d");
   await expect(page.locator("[data-pane-strip]")).toHaveCount(2);
   await page.locator("[data-chat-row]").nth(1).click();
-  const tab = page.locator('[data-workspace-tab][aria-hidden="false"]').last();
+  // The new pane's empty chat keeps its rows, and either can come last in the page.
+  const tab = page.locator('[data-workspace-tab][aria-hidden="false"]:not(:has([data-start-screen]))');
+  await expect(tab).toHaveCount(1);
   const box = tab.locator("[data-composer-box]");
   const room = async () => {
     const [outer, inner] = [(await tab.boundingBox())!, (await box.boundingBox())!];
