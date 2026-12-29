@@ -35,6 +35,9 @@ pub struct Automation {
     #[serde(default)]
     session_folder_id: String,
     reuse_session: bool,
+    /// "skip" or "another": what a run does while its chat is at work.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    if_busy: Option<String>,
     runtime_mode: String,
     #[serde(default = "default_trigger_kind")]
     trigger_kind: String,
@@ -82,6 +85,8 @@ pub struct AutomationUpsert {
     session_folder_id: String,
     #[serde(default)]
     reuse_session: bool,
+    #[serde(default)]
+    if_busy: Option<String>,
     runtime_mode: String,
     #[serde(default = "default_trigger_kind")]
     trigger_kind: String,
@@ -329,6 +334,9 @@ fn validate_upsert(input: &AutomationUpsert, now: i64) -> Result<(), String> {
         || !valid_time(&input.time)
     {
         return Err("Invalid automation time.".into());
+    }
+    if !matches!(input.if_busy.as_deref(), None | Some("skip" | "another")) {
+        return Err("Unknown choice for a busy chat.".into());
     }
     if !(0..=43_200).contains(&input.missed_run_grace_minutes) {
         return Err("Invalid missed-run grace period.".into());
@@ -979,6 +987,7 @@ fn save_automation(
         worktree_cwd,
         session_folder_id: automation.session_folder_id.trim().to_string(),
         reuse_session: automation.reuse_session,
+        if_busy: automation.if_busy,
         runtime_mode: automation.runtime_mode,
         trigger_kind: automation.trigger_kind,
         trigger_event: automation.trigger_event.trim().to_string(),
@@ -1729,6 +1738,22 @@ mod tests {
     }
 
     #[test]
+    fn a_choice_for_a_busy_chat_is_kept_and_no_other_word_is_taken() {
+        let input = |word: &str| -> AutomationUpsert {
+            serde_json::from_value(serde_json::json!({
+                "id": "a", "name": "Drive", "prompt": "Go on", "harness": "pi", "model": "pi:qwen",
+                "cwd": "/tmp", "workspaceMode": "current", "ifBusy": word, "runtimeMode": "auto",
+                "scheduleKind": "daily", "minute": 0, "time": "05:40", "dayOfWeek": 1,
+                "missedRunGraceMinutes": 0, "nextRunAt": 1
+            }))
+            .unwrap()
+        };
+        assert_eq!(input("skip").if_busy.as_deref(), Some("skip"));
+        assert!(validate_upsert(&input("skip"), 0).is_ok());
+        assert!(validate_upsert(&input("whatever"), 0).is_err());
+    }
+
+    #[test]
     fn old_rows_read_without_the_new_fields() {
         let trigger: AutomationTrigger = serde_json::from_value(serde_json::json!({
             "kind": "time",
@@ -1764,6 +1789,7 @@ mod tests {
             worktree_cwd: String::new(),
             session_folder_id: String::new(),
             reuse_session: false,
+            if_busy: None,
             runtime_mode: "auto".into(),
             trigger_kind: "github".into(),
             trigger_event: "pull_request_opened".into(),
@@ -1814,6 +1840,7 @@ mod tests {
             worktree_cwd: String::new(),
             session_folder_id: String::new(),
             reuse_session: false,
+            if_busy: None,
             runtime_mode: "auto".into(),
             trigger_kind: "gitlab".into(),
             trigger_event: "merge_request_opened".into(),

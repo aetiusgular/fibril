@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { projectKey } from "../../../shared/lib/paths";
 import {
   createManualAutomationRun, deleteAutomation, listAutomationRuns, listAutomations, newAutomationDraft, nextTriggersRunAt, peekAutomations, saveAutomation, setAutomationEnabled, subscribeAutomations,
-  type Automation, type AutomationRun,
+  type Automation, type AutomationRun, type IfBusy,
 } from "../../automations/model/automations";
 import { botAt } from "../../bots/model/bots";
 import { saveMachineBotTask } from "../../bots/model/createBot";
@@ -62,6 +62,7 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
   const [tasks, setTasks] = useState<Automation[] | null>(peekAutomations);
   const [runs, setRuns] = useState<AutomationRun[]>([]);
   const [line, setLine] = useState("");
+  const [ifBusy, setIfBusy] = useState<IfBusy>("another");
   /** A task on a machine that is being changed in the line it was made with. */
   const [changing, setChanging] = useState<Automation | null>(null);
   const [trouble, setTrouble] = useState<{ text: string; machine?: string }>();
@@ -105,7 +106,7 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
     const harness = has(usual.harness) ? usual.harness : has("pi") ? "pi" : (there.harnesses[0] ?? usual.harness);
     return { harness, model: startingModel(machine, harness, source.modelsFor(harness), usual.model)?.id ?? "", settings: undefined };
   })();
-  const stop = () => { setChanging(null); setChosen(undefined); setLine(""); setError(""); };
+  const stop = () => { setChanging(null); setChosen(undefined); setIfBusy("another"); setLine(""); setError(""); };
   // Deleted while it was being changed: saving would make it anew.
   const gone = !!changing && !theirs.tasks.some((task) => task.id === changing.id);
   useEffect(() => { if (gone) stop(); }, [gone]);
@@ -115,7 +116,7 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
     if (!choice.model) return setError(`${machine ? machineName(machine) : HARNESS_TITLE[choice.harness]} has not said yet which models it has. Try again in a moment.`);
     const access = bot?.access ?? loadShellSettings().access;
     act(async () => {
-      if (machine && bot) await saveMachineBotTask(bot, line, read, changing?.id);
+      if (machine && bot) await saveMachineBotTask(bot, line, read, changing?.id, ifBusy);
       else if (machine)
         await saveMachineTask({
           id: changing?.id, cwd: path, name: read.name, prompt: read.prompt, line: line.trim(), trigger: read.trigger,
@@ -125,7 +126,7 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
         await saveAutomation({
           ...newAutomationDraft(path, choice.harness, choice.model),
           ...(choice.settings ? { modelSettings: choice.settings } : {}),
-          name: read.name, prompt: read.prompt, triggers: [read.trigger], runtimeMode: access, workspaceMode: repo ? "worktree" : "current",
+          name: read.name, prompt: read.prompt, triggers: [read.trigger], runtimeMode: access, workspaceMode: repo ? "worktree" : "current", ...(bot ? { ifBusy } : {}),
         });
       stop();
     }, machine);
@@ -136,6 +137,7 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
     setPicked(task.cwd);
     setChanging(task);
     setChosen({ of: task.cwd, harness: task.harness, model: task.model, settings: task.modelSettings });
+    setIfBusy(task.ifBusy ?? "another");
     setLine(machineTaskLine(task.id) || `${labelOf(task)}, ${task.prompt}`);
     setError("");
   };
@@ -189,6 +191,7 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
             />
           </ModelSourceContext.Provider>
         ) : null}
+        {path && line.trim() && bot ? <Filter label={`If ${bot.name}’s chat is busy`} value={ifBusy} options={[["another", "Busy: another chat"], ["skip", "Busy: skip the run"]]} onChange={(value) => setIfBusy(value as IfBusy)} /> : null}
       </div> : null}
       <ul aria-label="Scheduled tasks" className={mine.length ? "border-t border-cs-line" : ""}>
         {mine.map((task) => (

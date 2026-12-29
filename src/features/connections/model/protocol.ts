@@ -7,6 +7,7 @@ import type {
 import type {
   AutomationRun,
   AutomationTrigger,
+  IfBusy,
 } from "../../automations/model/automations";
 import type { UserQuestionReply } from "../../sessions/model/userQuestion";
 import type { AgentModel } from "../../sessions/model/models";
@@ -144,6 +145,8 @@ export type HostTask = {
   ownWorktree: boolean;
   /** A bot's lasting chat: runs go on in it, unless it is busy or gone. */
   sessionId?: string;
+  /** What a run does then. Without it, it starts another chat. */
+  ifBusy?: IfBusy;
   trigger: AutomationTrigger;
   /** The clock its times are meant on. */
   timeZone: string;

@@ -20,6 +20,8 @@ export {
 export const AUTOMATIONS_CHANGED = "fibril:automations-changed";
 const LOCAL_CHANGED = "fibril:automations-local-changed";
 
+/** What a run does while the chat it would go on in is at work. */
+export type IfBusy = "skip" | "another";
 export type AutomationWorkspaceMode = "current" | "worktree" | "existing";
 export type AutomationScheduleKind =
   | "hourly"
@@ -66,6 +68,8 @@ export type Automation = {
   worktreeCwd?: string;
   sessionFolderId?: string;
   reuseSession: boolean;
+  /** Without it, the run starts another chat. */
+  ifBusy?: IfBusy;
   runtimeMode: RuntimeMode;
   triggerKind: AutomationTriggerKind;
   triggerEvent: string;
@@ -166,6 +170,7 @@ export type AutomationDraft = {
   worktreeCwd: string;
   sessionFolderId: string;
   reuseSession: boolean;
+  ifBusy?: IfBusy;
   runtimeMode: RuntimeMode;
   triggerKind: AutomationTriggerKind;
   triggerEvent: string;
@@ -454,6 +459,7 @@ export function draftFromAutomation(automation: Automation): AutomationDraft {
     worktreeCwd: automation.worktreeCwd ?? "",
     sessionFolderId: automation.sessionFolderId ?? "",
     reuseSession: automation.reuseSession,
+    ...(automation.ifBusy ? { ifBusy: automation.ifBusy } : {}),
     runtimeMode: automation.runtimeMode,
     triggerKind: automation.triggerKind,
     triggerEvent: automation.triggerEvent,

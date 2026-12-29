@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore } from "react";
-import type { Automation, AutomationRun, AutomationTrigger } from "../../automations/model/automations";
+import type { Automation, AutomationRun, AutomationTrigger, IfBusy } from "../../automations/model/automations";
 import { machinePreamble } from "../../session-preamble/model/sessionPreamble";
 import type { HarnessId, RuntimeMode } from "../../sessions/model/session";
 import { knownRemoteMachine, knownRemoteMachines, remoteRequest } from "./connections";
@@ -48,6 +48,7 @@ function asAutomation(environmentId: string, task: HostTaskList["tasks"][number]
     cwd: remotePath(environmentId, task.cwd),
     workspaceMode: task.ownWorktree ? "worktree" : "current",
     reuseSession: false,
+    ...(task.ifBusy ? { ifBusy: task.ifBusy } : {}),
     runtimeMode: task.runtimeMode,
     triggerKind: "time",
     triggerEvent: "",
@@ -193,6 +194,7 @@ export async function saveMachineTask(task: {
   trigger: AutomationTrigger;
   /** A bot's chat, for its runs to go on in. */
   sessionId?: string;
+  ifBusy?: IfBusy;
   /** On, unless it was paused. */
   enabled?: boolean;
 }): Promise<void> {

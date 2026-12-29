@@ -45,18 +45,19 @@ it("lives on the machine: its folder, its chat and its tasks", async () => {
   expect(sent("tasks.save")[0]).toMatchObject({ sessionId: made.sessionId, line: "every day at 8:40, look around", ownWorktree: false, runtimeMode: "full-access" });
   expect(String(sent("tasks.save")[0].prompt)).toMatch(/^Look around\.[^]*Nothing to report\./);
   // A second task goes to the same chat.
-  await saveMachineBotTask(bot, "", read, "oslo:t1");
+  await saveMachineBotTask(bot, "", read, "oslo:t1", "skip");
   expect(sent("commands.dispatch")).toHaveLength(1);
+  expect(sent("tasks.save").map(({ ifBusy }) => ifBusy)).toEqual([undefined, "skip"]);
 });
 
 it("moves its tasks to a new chat, and leaves a paused one paused", async () => {
   const bot = await createBot(draft, "oslo");
-  await saveMachineBotTask(bot, "", read);
+  await saveMachineBotTask(bot, "", read, undefined, "skip");
   await stopMachineTasks(bot);
   expect(probe.tasks[0].enabled).toBe(false);
   const chat = await startMachineChat(bot);
   expect(probe.tasks).toHaveLength(1);
-  expect(probe.tasks[0]).toMatchObject({ id: "t1", sessionId: chat, enabled: false, name: "Look" });
+  expect(probe.tasks[0]).toMatchObject({ id: "t1", sessionId: chat, enabled: false, name: "Look", ifBusy: "skip" });
 });
 
 it("asks for an update of a machine that knows no bots, and makes nothing", async () => {

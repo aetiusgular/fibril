@@ -298,6 +298,40 @@ it("leaves a bot's chat alone while it is at work, and one that is gone", async 
   await ended("succeeded");
 });
 
+it("skips a run while its chat is busy, whoever is busy in it, so there is never a second lead", async () => {
+  const project = (await folder()).id;
+  const chat = chatIn(project);
+  const first = await task({ sessionId: chat, ifBusy: "skip" });
+  const second = await task({ sessionId: chat, ifBusy: "skip", name: "Also that" });
+  tasks.look(first.nextRunAt);
+  await begun();
+  expect(tasks.runs().map(({ taskId, status, error, sessionId }) => [taskId, status, error, sessionId]).sort()).toEqual([
+    [first.id, "running", undefined, chat], [second.id, "skipped", "Its chat was busy.", undefined],
+  ].sort());
+  expect(() => tasks.runNow(second.id)).toThrow("Its chat is busy");
+  expect(store.summaries(project)).toHaveLength(1);
+  turns[0].finish();
+  await vi.waitFor(() => expect(store.session(chat).status).toBe("idle"));
+  engine.command({ type: "send", commandId: "mine", sessionId: chat, text: "Talk to me" });
+  await begun(2);
+  tasks.look(tasks.list()[0].nextRunAt);
+  expect(tasks.runs().filter(({ status }) => status === "skipped")).toHaveLength(3);
+  expect(store.summaries(project)).toHaveLength(1);
+  expect(turns).toHaveLength(2);
+});
+
+it("begins a chat that was deleted anew, once for all its tasks", async () => {
+  const project = (await folder()).id;
+  const chat = chatIn(project);
+  const first = await task({ sessionId: chat, ifBusy: "skip" });
+  await task({ sessionId: chat, ifBusy: "skip", name: "Also that" });
+  store.deleteSession(chat);
+  tasks.look(first.nextRunAt);
+  await begun();
+  expect(tasks.runs().map(({ status }) => status).sort()).toEqual(["running", "skipped"]);
+  expect(store.summaries(project).map(({ id }) => id)).toEqual([chat]);
+});
+
 it("takes no chat of another project for a task", async () => {
   const chat = chatIn((await folder("other")).id);
   await expect(task({ sessionId: chat })).rejects.toThrow("another project");

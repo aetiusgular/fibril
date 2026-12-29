@@ -1,3 +1,4 @@
+import { botAt } from "../../bots/model/bots";
 import { isRemoteProjectPath } from "../../projects/model/recents";
 import { canUseOwnChrome, modelSettingsOnly, taskOwnChrome, withTaskOwnChrome } from "../../own-chrome/model/ownChrome";
 import {
@@ -1503,6 +1504,21 @@ function AutomationEditor({
                     }
                   />
                 </SettingsRow>
+                {draft.reuseSession || botAt(draft.cwd) ? (
+                  <SettingsRow
+                    label="If that chat is busy"
+                    hint="Skip when two at once would get in each other's way"
+                  >
+                    <SettingsSelect
+                      label="If that chat is busy"
+                      value={draft.ifBusy ?? "another"}
+                      options={BUSY_OPTIONS}
+                      onChange={(value) =>
+                        update("ifBusy", value as "another" | "skip")
+                      }
+                    />
+                  </SettingsRow>
+                ) : null}
                 {canUseOwnChrome(draft.harness) && !isRemoteProjectPath(draft.cwd) ? (
                   <SettingsRow
                     label="Use my Chrome"
@@ -1762,6 +1778,11 @@ const WORKSPACE_OPTIONS = [
 const CONVERSATION_OPTIONS = [
   { value: "fresh", label: "Start fresh" },
   { value: "reuse", label: "Continue last" },
+] as const;
+
+const BUSY_OPTIONS = [
+  { value: "another", label: "Start another chat" },
+  { value: "skip", label: "Skip this run" },
 ] as const;
 
 const GRACE_OPTIONS = [

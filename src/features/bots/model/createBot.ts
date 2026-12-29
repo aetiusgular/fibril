@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { AutomationTrigger } from "../../automations/model/automations";
+import type { AutomationTrigger, IfBusy } from "../../automations/model/automations";
 import { homeDir } from "../../../platform/tauri/fs";
 import { projectKey } from "../../../shared/lib/paths";
 import { machineChat } from "../../connections/model/machineChats";
@@ -79,11 +79,11 @@ export async function startMachineChat(bot: Bot): Promise<string> {
 }
 
 /** A task of a bot on a machine, done there in the bot's chat. */
-export async function saveMachineBotTask(bot: Bot, line: string, read: { name: string; prompt: string; trigger: AutomationTrigger }, id?: string): Promise<void> {
+export async function saveMachineBotTask(bot: Bot, line: string, read: { name: string; prompt: string; trigger: AutomationTrigger }, id?: string, ifBusy?: IfBusy): Promise<void> {
   const sessionId = loadBots().find((entry) => entry.id === bot.id)?.chatId ?? (await startMachineChat(bot));
   await saveMachineTask({
     id, cwd: bot.home, name: read.name, prompt: botTaskPrompt(read, read.prompt), line: line.trim(), trigger: read.trigger, sessionId,
-    harness: bot.harness, model: bot.model, modelSettings: bot.settings ?? {}, runtimeMode: bot.access, ownWorktree: false,
+    harness: bot.harness, model: bot.model, modelSettings: bot.settings ?? {}, runtimeMode: bot.access, ownWorktree: false, ...(ifBusy ? { ifBusy } : {}),
   });
 }
 

@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A plugin for Pi, if you want it, under Settings, Plugins: [pi-mid-task](https://github.com/aetiusgular/pi-mid-task). With it Pi answers a message sent in the middle of a task and then finishes the task, and Send now leaves a running command going. Without it Pi gets just your words.
 
 - A Pi chat goes on until its subagents are done, with the plugin [pi-subagents](https://www.npmjs.com/package/pi-subagents). Pi reads each report by itself, you can write meanwhile, and Stop ends the subagents too. Before, the turn ended with Pi's first answer and a report waited until you wrote again.
+- A scheduled task that goes on in one lasting chat can skip a run while that chat is busy, whoever keeps it busy. Until now it always started another chat, and that is still the default.
 
 ### Changed
 

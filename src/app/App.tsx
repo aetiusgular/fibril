@@ -7952,6 +7952,12 @@ function Workspace({
         const bot = botAt(automation.cwd);
         if (bot) prompt = botTaskPrompt(automation, prompt);
         const botChat = bot?.chatId ? await ensureOpenSession(bot.chatId) : null;
+        const reused = !bot && automation.reuseSession && sessionsRef.current.find((entry) => entry.id === automation.lastSessionId);
+        const lasting = botChat || reused;
+        if (automation.ifBusy === "skip" && lasting && (lasting.busy || automationSessionReservations.current.has(lasting.id))) {
+          await updateAutomationRun(run.id, "skipped", { error: "Its chat was busy." });
+          return;
+        }
         const free = !!botChat && !botChat.busy && !automationSessionReservations.current.has(botChat.id);
         let session = botChat
           ? (free ? botChat : undefined)

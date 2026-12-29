@@ -188,6 +188,7 @@ export class HostTasks {
       ...(chat.preamble ? { preamble: chat.preamble } : {}),
       ownWorktree: input.ownWorktree === true,
       ...(sessionId ? { sessionId } : {}),
+      ...(input.ifBusy === "skip" ? { ifBusy: "skip" as const } : {}),
       trigger,
       timeZone,
       enabled,
@@ -268,6 +269,11 @@ export class HostTasks {
       if (trigger === "manual") throw new Error("This task is running already");
       return this.keepRun({ ...run, status: "skipped", completedAt: Date.now(), error: "The run before it had not ended." });
     }
+    // The chat counts, not only this task: another task or the person can be at work in it.
+    if (task.ifBusy === "skip" && task.sessionId && this.store.has(task.sessionId) && this.store.session(task.sessionId).status === "running") {
+      if (trigger === "manual") throw new Error("Its chat is busy");
+      return this.keepRun({ ...run, status: "skipped", completedAt: Date.now(), error: "Its chat was busy." });
+    }
     this.keepRun(run);
     void this.begin(task, run).catch((reason) =>
       this.keepRun({
@@ -301,6 +307,8 @@ export class HostTasks {
       type: "create",
       commandId: `task-${run.id}`,
       projectId: project.id,
+      // One that may never have a second lead gets its own chat back.
+      ...(task.ifBusy === "skip" && lasting && !this.store.has(lasting) ? { sessionId: lasting } : {}),
       harness: task.harness,
       model: task.model,
       modelSettings: task.modelSettings,
