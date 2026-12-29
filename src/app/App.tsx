@@ -13394,13 +13394,15 @@ function Workspace({
           ? "agents"
           : active &&
               isBlankSession(active) &&
+              !botAt(active.cwd) &&
               !shellPage &&
               !inboxViewOpen &&
               !notesViewOpen
             ? "new"
             : "chat";
   const shellCurrentProject = shellProjectOf(sidebarCwd);
-  newChatRef.current = () => void startChat(shellCurrentProject?.path ?? null);
+  // From a bot's chat it is an ordinary one: a bot has one chat.
+  newChatRef.current = () => void startChat(botAt(shellCurrentProject?.path) ? null : (shellCurrentProject?.path ?? null));
   const chatSidebar =
     sessionSidebarOpen ? (
       <ChatSidebar

@@ -1,4 +1,5 @@
 import { createContext, useContext, type ReactNode } from "react";
+import { botAt } from "../../bots/model/bots";
 import { ShellIcon, type ShellIconName } from "./ShellIcon";
 import { useShell } from "./ShellContext";
 
@@ -12,6 +13,7 @@ export const InStartScreen = createContext(false);
 export function StartScreen({ cwd, sessionId, composer }: { cwd: string; sessionId: string; composer: ReactNode }) {
   const shell = useShell()!;
   const project = shell.projectOf(cwd);
+  const bot = botAt(cwd);
   const bare = useContext(StartScreenBare);
   const openPlace = () => document.querySelector<HTMLElement>(`[data-start-screen="${CSS.escape(sessionId)}"] [data-place-project]`)?.click();
   if (bare !== null) return <div data-start-screen={sessionId} className="@container"><InStartScreen.Provider value>{composer}</InStartScreen.Provider></div>;
@@ -21,7 +23,7 @@ export function StartScreen({ cwd, sessionId, composer }: { cwd: string; session
       <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col px-1.5 pb-1.5 pt-6 [@container(max-height:250px)]:pt-1.5">
         <div aria-hidden className="flex-[4_1_0px]" />
         <h1 className="mb-6 shrink-0 truncate [@container(max-height:250px)]:hidden px-1 text-[26px] font-medium leading-8 tracking-[-0.015em] text-cs-text" title={project?.path}>
-          {project ? `New chat in ${project.name}` : "What are we working on?"}
+          {bot ? `What should ${bot.name} do?` : project ? `New chat in ${project.name}` : "What are we working on?"}
         </h1>
         <div className="w-full shrink-0"><InStartScreen.Provider value>{composer}</InStartScreen.Provider></div>
         <div className="flex-[5_1_0px] pt-6 [@container(max-height:250px)]:pt-0">

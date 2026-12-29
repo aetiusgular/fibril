@@ -1,4 +1,5 @@
 import { InStartScreen, StartScreenBare } from "../../chat-shell/ui/StartScreen";
+import { botAt } from "../../bots/model/bots";
 import {
   ArrowUp,
   AiIdea,
@@ -2171,7 +2172,8 @@ export function Composer({
     : shell
       ? "py-4"
       : "py-3";
-  const workspaceBar = hideTopBar ? null : chatBox && !worktreeRemoved ? (
+  // A bot's chat stays in its folder, so there is no place to pick.
+  const workspaceBar = hideTopBar || (unused && botAt(cwd)) ? null : chatBox && !worktreeRemoved ? (
     <PlaceBar
       sessionId={sessionId ?? ""}
       cwd={cwd ?? ""}
