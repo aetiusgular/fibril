@@ -1,4 +1,5 @@
 import { useRef } from "react";
+import { isQuiet } from "../../bots/model/bots";
 import { isLiveAgentSession } from "../model/liveAgents";
 import type { Session } from "../model/session";
 import { nextUnseenFinishedSessions } from "../model/sessionDone";
@@ -23,7 +24,7 @@ export function useUnseenFinishedSessions(
       focusedSessionId: activeSessionId,
       untrackedIds: new Set(
         sessions
-          .filter((session) => !isLiveAgentSession(session))
+          .filter((session) => !isLiveAgentSession(session) || (!session.busy && isQuiet(session)))
           .map((session) => session.id),
       ),
     });

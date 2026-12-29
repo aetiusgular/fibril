@@ -413,6 +413,7 @@ import {
   isEqualOrInside,
   parentPath,
   pathKey,
+  prettyCwd,
   projectName,
   rebasePath,
   resolveWorkspacePath,
@@ -479,6 +480,8 @@ import { setProjectTabGroupCollapsed } from "../features/workspace/model/collaps
 import { titleTabClosable } from "./shell/TabParts";
 import { useDeck, useLastSeen, useShellProjects } from "../features/chat-shell/hooks";
 import { ShellContext, type ShellContextValue } from "../features/chat-shell/ui/ShellContext";
+import { botAt, botTaskPrompt, changeBot, removeBot, type Bot } from "../features/bots/model/bots";
+import { BotDialog } from "../features/bots/ui/BotDialog";
 import { ChatSidebar, HeadButton, type ShellPage } from "../features/chat-shell/ui/ChatSidebar";
 import { useShowLiveApp } from "../features/computer-use/hooks/useShowLiveApp";
 import { bringDeckTab, deckPanes, focusedPane, tabAfterClose, paneOfTab, showAgentPage, showDeckTabBeside, splitDeckTab, visibleDeckTabs, type DeckEdge } from "../features/chat-shell/model/deck";
@@ -673,6 +676,7 @@ import {
   evaluateAutomationSchedule,
   listAutomations,
   recoverAutomationRuns,
+  setAutomationEnabled,
   startManualAutomationRun,
   updateAutomationRun,
   type Automation,
@@ -8002,8 +8006,14 @@ function Workspace({
         const eventRun = run.trigger === "event";
         const linkedWorkItem =
           sourceWorkItem ?? linkedWorkItemFromAutomationEvent(run);
-        let session =
-          automation.reuseSession && automation.lastSessionId
+        // A bot does its tasks in its own chat, unless that is busy just now.
+        const bot = botAt(automation.cwd);
+        if (bot) prompt = botTaskPrompt(automation, prompt);
+        const botChat = bot?.chatId ? await ensureOpenSession(bot.chatId) : null;
+        const free = !!botChat && !botChat.busy && !automationSessionReservations.current.has(botChat.id);
+        let session = botChat
+          ? (free ? botChat : undefined)
+          : automation.reuseSession && automation.lastSessionId
             ? sessionsRef.current.find(
                 (entry) =>
                   entry.id === automation.lastSessionId &&
@@ -8031,7 +8041,8 @@ function Workspace({
               automation.runtimeMode,
               taskSettings,
             ),
-            title: eventRun
+            ...(bot ? { harness: bot.harness, model: bot.model, modelSettings: bot.settings ?? {}, runtimeMode: bot.access } : {}),
+            title: bot && !botChat ? bot.name : eventRun
               ? HARNESS_LABEL[automation.harness]
               : formatSessionTitle(automation.harness, automation.name),
             automationId: automation.id,
@@ -8043,6 +8054,7 @@ function Workspace({
                 ? { worktreeCwd: automation.worktreeCwd }
                 : {}),
           };
+          if (bot && !botChat) changeBot(bot.id, { chatId: session.id });
           const nextSessions = [...sessionsRef.current, session];
           sessionsRef.current = nextSessions;
           setSessions(nextSessions);
@@ -8056,9 +8068,9 @@ function Workspace({
           const stamped = {
             ...session,
             automationId: automation.id,
-            model: automation.model,
-            modelSettings: taskSettings,
-            runtimeMode: automation.runtimeMode,
+            ...(bot
+              ? {}
+              : { model: automation.model, modelSettings: taskSettings, runtimeMode: automation.runtimeMode }),
             ...(linkedWorkItem ? { linkedWorkItem } : {}),
           };
           session = stamped;
@@ -8072,7 +8084,8 @@ function Workspace({
           }
         }
 
-        setOwnChrome(session.id, ownChrome);
+        // A bot's chat keeps the switch it has.
+        if (!botChat || ownChrome) setOwnChrome(session.id, ownChrome);
         reservationId = session.id;
         automationSessionReservations.current.add(session.id);
 
@@ -8130,7 +8143,7 @@ function Workspace({
         if (!releaseAfterSettle) releaseReservation();
       }
     },
-    [appendTab, focusOpenSession, submitSession],
+    [appendTab, ensureOpenSession, focusOpenSession, submitSession],
   );
   useEffect(() => {
   }, [sessions]);
@@ -12973,6 +12986,45 @@ function Workspace({
     },
     [activateTab, appendTab, changeDeck, chatPlace, leavePages, sessionDefaults?.runtimeMode],
   );
+  /** Opens a bot's lasting chat, or another of its chats. Without one yet, or with a new one asked for, it starts. */
+  const openBot = useCallback(
+    async (bot: Bot, chatId?: string, anew = false) => {
+      const id = chatId ?? bot.chatId;
+      if (!anew && id && (await ensureOpenSession(id))) {
+        await onSelectHistorySession(id);
+        return;
+      }
+      leavePages();
+      const session = {
+        ...newSession(bot.harness, bot.home, bot.model, bot.access, bot.settings),
+        title: bot.name,
+      };
+      changeBot(bot.id, { chatId: session.id });
+      const tab = newTab(session.id);
+      setSessions((prev) => [...prev, session]);
+      appendTab(tab, bot.home);
+      setActiveTabId(tab.id);
+      setComposerFocused(true);
+      setComposerFocusToken((token) => token + 1);
+    },
+    [appendTab, ensureOpenSession, leavePages, onSelectHistorySession],
+  );
+  const [botDialog, setBotDialog] = useState<{ bot?: Bot } | null>(null);
+  const dropBot = useCallback(async (bot: Bot) => {
+    const sure = await ask(
+      `${bot.name} leaves the sidebar and its scheduled tasks stop. Its folder ${prettyCwd(bot.home)} and its chats stay.`,
+      { title: `Remove ${bot.name}?`, okLabel: "Remove", cancelLabel: "Keep" },
+    );
+    if (!sure) return;
+    // Its tasks first: one that went on would run as nobody's.
+    try {
+      for (const task of await listAutomations())
+        if (botAt(task.cwd)?.id === bot.id && task.enabled) await setAutomationEnabled(task, false);
+      removeBot(bot.id);
+    } catch (reason) {
+      await message(`Its tasks could not be stopped, so ${bot.name} stays: ${reason instanceof Error ? reason.message : String(reason)}`, { title: "Fibril", kind: "error" });
+    }
+  }, []);
   /** Finds the folder a branch is checked out in, or makes one. */
   const branchFolder = useCallback(
     async (cwd: string, branch: string, create: boolean) => {
@@ -13359,6 +13411,18 @@ function Workspace({
         stateOf={chatStateOf}
         projectOf={shellProjectOf}
         projects={shellProjects}
+        bots={{
+          onNew: () => setBotDialog({}),
+          onOpen: (bot, chatId) => void openBot(bot, chatId),
+          onPage: (bot) => {
+            leavePages();
+            setProjectTab("instructions");
+            setShellPage({ kind: "project", path: bot.home });
+          },
+          onEdit: (bot) => setBotDialog({ bot }),
+          onStartOver: (bot) => void openBot(bot, undefined, true),
+          onRemove: (bot) => void dropBot(bot),
+        }}
         openProjectKey={
           shellPage?.kind === "project"
             ? shellProjectOf(shellPage.path)?.key
@@ -13763,6 +13827,16 @@ sidebarOpener
         leavePages();
         setProjectTab("chats");
         setShellPage({ kind: "project", path });
+      }}
+    />
+  ) : null;
+  const botWindow = botDialog ? (
+    <BotDialog
+      bot={botDialog.bot}
+      onClose={() => setBotDialog(null)}
+      onDone={(bot) => {
+        setBotDialog(null);
+        if (!botDialog.bot) void openBot(bot);
       }}
     />
   ) : null;
@@ -14273,6 +14347,7 @@ sidebarOpener
           ) : null}
           {plusMenu}
           {newProjectDialog}
+            {botWindow}
           <FilesWindowHost projects={shellProjects} actions={filesActions} />
           {shellPage?.kind === "project" ? shellProjectMenu.element : null}
           {filePickerOpen ? (

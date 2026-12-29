@@ -1,3 +1,4 @@
+import { isQuiet } from "../../bots/model/bots";
 import { mayAlert } from "../../chat-shell/model/shellSettings";
 import { sendToPhone } from "../../chat-shell/model/phone";
 import { invoke } from "@tauri-apps/api/core";
@@ -262,6 +263,7 @@ async function announceSession(
   const occurredAt = Date.now();
   const project = knownNotificationProject(session.cwd);
   const finished = event === "finished";
+  if (finished && isQuiet(session)) return;
   const subject: NotificationSubject = {
     projectId: project?.id ?? "chats",
     category: finished ? "agentFinished" : "agentInput",

@@ -10,6 +10,8 @@ import { sessionDisplayTitle } from "../../sessions/model/session";
 import { formatReminderTime, reminderTime } from "../../sessions/model/sessionReminders";
 import { sessionReminderPresets } from "../../sessions/ui/sessionReminderPresets";
 import { groupChats, shortAge, type ChatGroupBy, type ChatState } from "../model/chatGroups";
+import { BotsSection, type BotActions } from "../../bots/ui/BotsSection";
+import { botAt, useBots } from "../../bots/model/bots";
 import { ProjectIcon } from "./ProjectIcon";
 import { ShellIcon, type ShellIconName } from "./ShellIcon";
 import { StateDot } from "./StateDot";
@@ -61,6 +63,7 @@ export type ChatSidebarProps = {
   stateOf: (id: string) => ChatState;
   projectOf: (cwd: string) => ShellProject | null;
   projects: readonly ShellProject[];
+  bots?: BotActions;
   /** The project whose page is open. */
   openProjectKey?: string;
   activeChatId?: string;
@@ -140,7 +143,10 @@ function NavRow({ icon, label, end, wait, on, onClick }: {
 }
 
 function ChatSidebarView(props: ChatSidebarProps) {
-  const { chats, stateOf, projectOf } = props;
+  const { stateOf, projectOf } = props;
+  const bots = useBots();
+  // A bot's chats stand under Bots.
+  const chats = useMemo(() => (bots.length ? props.chats.filter((entry) => !botAt(entry.cwd, bots)) : props.chats), [props.chats, bots]);
   const [by, setBy] = useState<ChatGroupBy>(loadGroupBy);
   const [now, setNow] = useState(() => Date.now());
   const [shown, setShown] = useState(PAGE);
@@ -319,6 +325,7 @@ function ChatSidebarView(props: ChatSidebarProps) {
         <NavRow icon="clock" label="Scheduled" on={props.page === "scheduled"} onClick={props.onScheduled} />
       </nav>
       <div ref={list} className="cs-scroll min-h-0 flex-1 overflow-y-auto overflow-x-hidden pb-3">
+        {props.bots ? <BotsSection {...props.bots} chats={props.chats} stateOf={stateOf} openKey={props.openProjectKey} activeChatId={props.page === "chat" ? props.activeChatId : undefined} /> : null}
         <section aria-label="Projects" className="flex flex-col gap-px px-2 pt-[18px]">
           <div className="flex h-6 items-center pl-2.5 pr-1.5">
             <h2 className="flex-1 text-xs font-medium text-cs-faint">Projects</h2>

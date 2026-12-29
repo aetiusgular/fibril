@@ -7,6 +7,7 @@ import { projectKey } from "../../shared/lib/paths";
 import { useProjectTabLook } from "../workspace/ui/ProjectTabStub";
 import { machineIsGone, useRemoteMachines } from "../connections/model/connections";
 import { REMOTE_PROJECTS_CHANGED, remoteProjectFor } from "../connections/model/remoteProjects";
+import { botAt, useBots } from "../bots/model/bots";
 import { isChatHome } from "./model/chatHome";
 import { projectMark, useChatTokens } from "./model/chatLayout";
 import { newDeck, parseDeck, syncDeck, type Deck } from "./model/deck";
@@ -108,10 +109,12 @@ export function useShellProjects(recents: readonly RecentProject[]) {
   );
   // The projects of a machine that was removed come back with it.
   const { machines: known } = useRemoteMachines();
+  // A bot has a folder like a project, and its own place in the sidebar.
+  const bots = useBots();
   const projects = useMemo(
-    () => paths.flatMap((path) => projectOf(path) ?? []).filter(({ machine }) => !machine || !machineIsGone(machine)),
+    () => paths.flatMap((path) => projectOf(path) ?? []).filter(({ path, machine }) => !botAt(path, bots) && (!machine || !machineIsGone(machine))),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [paths, projectOf, known],
+    [paths, projectOf, known, bots],
   );
   return { projects, projectOf };
 }

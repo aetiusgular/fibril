@@ -4,6 +4,7 @@ import {
   createManualAutomationRun, deleteAutomation, listAutomationRuns, listAutomations, newAutomationDraft, nextTriggersRunAt, peekAutomations, saveAutomation, setAutomationEnabled, subscribeAutomations,
   type Automation, type AutomationRun,
 } from "../../automations/model/automations";
+import { botAt } from "../../bots/model/bots";
 import { defaultSessionChoice, sessionModelLabel } from "../../sessions/model/models";
 import { HARNESS_TITLE, type HarnessId } from "../../sessions/model/session";
 import { readSchedule, scheduleLabel, whenLabel } from "../model/scheduleText";
@@ -93,7 +94,9 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
   const there = useMachineModels(machine ? knownRemoteMachine(machine) : undefined, machine && path ? remoteProjectFor(path)?.projectId : undefined);
   const source = there.source ?? LOCAL_MODEL_SOURCE;
   const [chosen, setChosen] = useState<{ of: string; harness: HarnessId; model: string; settings?: Record<string, string> }>();
-  const usual = defaultSessionChoice(path ?? "");
+  /** A bot's task runs in its chat, with the agent and the access of that chat. */
+  const bot = botAt(path);
+  const usual = bot ?? defaultSessionChoice(path ?? "");
   const choice = (() => {
     if (chosen && chosen.of === path) return chosen;
     if (!machine) return { harness: usual.harness, model: usual.model, settings: undefined };
@@ -109,7 +112,7 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
     if (!path) return;
     if (!read) return setError("Start with when, for example: every weekday at 8:40, check that main is green.");
     if (!choice.model) return setError(`${machine ? machineName(machine) : HARNESS_TITLE[choice.harness]} has not said yet which models it has. Try again in a moment.`);
-    const access = loadShellSettings().access;
+    const access = bot?.access ?? loadShellSettings().access;
     act(async () => {
       if (machine)
         await saveMachineTask({
@@ -172,9 +175,9 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
       </form> : null}
       {path || error ? <div className="@container flex min-h-[44px] items-start gap-3 px-1 pb-3 pt-2">
         <p className="min-w-0 flex-1 pt-1 text-[13px] leading-[19px] text-cs-muted" role={error ? "alert" : "status"}>
-          {error ? <span className="text-cs-wait">{error}</span> : read ? `${scheduleLabel(read.trigger)}${machine ? `, started by ${machineName(machine)}, also while this computer is off` : ""}${repo ? `${machine ? "," : ""} in its own worktree` : ""}. ${(changing?.runtimeMode ?? loadShellSettings().access) === "full-access" ? "It will not ask before it acts." : "It asks first, so it can wait for you."}` : line.trim() ? "Start with when: every weekday at 8:40, mondays at 9:10, every 2 hours, tomorrow at noon." : ""}
+          {error ? <span className="text-cs-wait">{error}</span> : read ? `${scheduleLabel(read.trigger)}${machine ? `, started by ${machineName(machine)}, also while this computer is off` : ""}${repo ? `${machine ? "," : ""} in its own worktree` : ""}.${bot ? ` ${bot.name} does it in its chat and stays quiet when there is nothing to tell.` : ""} ${(changing?.runtimeMode ?? bot?.access ?? loadShellSettings().access) === "full-access" ? "It will not ask before it acts." : "It asks first, so it can wait for you."}` : line.trim() ? "Start with when: every weekday at 8:40, mondays at 9:10, every 2 hours, tomorrow at noon." : ""}
         </p>
-        {path && line.trim() ? (
+        {path && line.trim() && !bot ? (
           <ModelSourceContext.Provider value={source}>
             <HarnessMenu
               harness={choice.harness} model={choice.model} values={choice.settings} project={path} allowed={machine ? there.harnesses : undefined}
@@ -199,7 +202,7 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
           </li>
         ))}
       </ul>
-      {tasks && !mine.length && !outdated ? <p className="py-3 text-[13px] leading-[19px] text-cs-muted">{only ? `Nothing is scheduled here. A task runs as a new chat in this project${machine ? `. ${machineName(machine)} starts it, also while this computer is off.` : ", while the app is open."}` : `Nothing is scheduled. A task runs as a new chat in its project, while the app is open.${projects.some((project) => project.machine) ? " In a project on another machine, that machine starts it, also while this computer is off." : ""}`}</p> : null}
+      {tasks && !mine.length && !outdated ? <p className="py-3 text-[13px] leading-[19px] text-cs-muted">{bot ? `Nothing is scheduled. ${bot.name} does a task in its chat, while the app is open.` : only ? `Nothing is scheduled here. A task runs as a new chat in this project${machine ? `. ${machineName(machine)} starts it, also while this computer is off.` : ", while the app is open."}` : `Nothing is scheduled. A task runs as a new chat in its project, while the app is open.${projects.some((project) => project.machine) ? " In a project on another machine, that machine starts it, also while this computer is off." : ""}`}</p> : null}
       {lastRuns.length ? (
         <section aria-label="Last runs" className="pt-8">
           <h2 className="border-b border-cs-line pb-2 text-[13px] text-cs-faint">Last runs, each one is a chat</h2>
