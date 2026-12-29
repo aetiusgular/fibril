@@ -58,6 +58,8 @@ export function BotDialog({ bot, onDone, onClose, onAddMachine }: { bot?: Bot; o
     panel.current?.querySelector<HTMLInputElement>("input")?.focus();
     return () => before?.focus?.();
   }, []);
+  // The fields were off meanwhile, so none has the focus, and Escape would go nowhere.
+  useEffect(() => { if (error) panel.current?.focus(); }, [error]);
   const go = async () => {
     if (!ready) return;
     setBusy(true);

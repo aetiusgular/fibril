@@ -1,8 +1,9 @@
 import { useMemo, useState } from "react";
 import { projectKey } from "../../../shared/lib/paths";
 import type { ChatState } from "../../chat-shell/model/chatGroups";
-import { HeadButton } from "../../chat-shell/ui/ChatSidebar";
+import { HeadButton, OnMachine } from "../../chat-shell/ui/ChatSidebar";
 import { StateDot } from "../../chat-shell/ui/StateDot";
+import { parseRemotePath } from "../../connections/model/remoteProjects";
 import { ExplorerMenu } from "../../files/ui/ExplorerMenu";
 import type { SessionSummary } from "../../sessions/data/sessionStore";
 import { useBots, type Bot } from "../model/bots";
@@ -43,6 +44,7 @@ export function BotsSection({ chats, stateOf, openKey, activeChatId, onNew, onOp
       {bots.map((bot) => {
         const ids = [...new Set([...(bot.chatId ? [bot.chatId] : []), ...(chatsOf.get(bot.id) ?? [])])];
         const state = RANK.find((state) => ids.some((id) => stateOf(id) === state)) ?? "idle";
+        const place = parseRemotePath(bot.home)?.environmentId;
         const on = openKey === projectKey(bot.home) || (!!activeChatId && ids.includes(activeChatId));
         return (
           <button
@@ -53,6 +55,7 @@ export function BotsSection({ chats, stateOf, openKey, activeChatId, onNew, onOp
           >
             <BotMark name={bot.name} color={bot.color} />
             <span className="min-w-0 flex-1 truncate">{bot.name}</span>
+            {place ? <OnMachine machine={place} /> : null}
             {state === "idle" ? null : <StateDot state={state} />}
           </button>
         );

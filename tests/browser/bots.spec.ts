@@ -91,6 +91,7 @@ test("on a machine it gets its folder, its chat and its task there", async ({ pa
   await page.evaluate(() => localStorage.setItem("fibril.runsOn", "oslo"));
   await make(page, "Every day at 9:00, look around");
   await expect(page.locator('[data-bot-row="Scout"]')).toBeVisible();
+  await expect(page.locator('[data-bot-row="Scout"]').getByRole("img", { name: /^On oslo/ })).toBeVisible();
   const asked = (await calls(page, "remote_request")) as { method: string; params: Record<string, unknown> }[];
   const chat = asked.find(({ method }) => method === "commands.dispatch")!.params;
   expect(chat).toMatchObject({ type: "create", harness: "pi", model: "pi:big", runtimeMode: "supervised" });
@@ -105,4 +106,6 @@ test("a machine with an older program says what to do", async ({ page }) => {
   const dialog = await make(page);
   await expect(dialog.getByRole("alert")).toContainText("Update it under Settings, Machines");
   await expect(page.locator("[data-bot-row]")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
 });

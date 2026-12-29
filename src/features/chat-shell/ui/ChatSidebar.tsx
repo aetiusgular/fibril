@@ -109,7 +109,7 @@ const row = (on: boolean) =>
 
 const machineOf = (cwd: string) => parseRemotePath(cwd)?.environmentId;
 /** Marks what is on another machine. The row's title says which. */
-function OnMachine({ machine }: { machine: string }) {
+export function OnMachine({ machine }: { machine: string }) {
   const away = useMachineAway(machine);
   const says = `On ${machineName(machine)}${away ? ", which can’t be reached right now" : ""}`;
   return (
