@@ -313,6 +313,14 @@ export type UsageLimit = {
   resumeAtReset?: boolean;
 };
 
+/** What a chat may do with nobody there. All of it is off until the person switches it on. */
+export type ByItself = {
+  /** Go on once a usage limit has reset. */
+  limit?: boolean;
+  /** Go on after the machine or its host program started again. */
+  restart?: boolean;
+};
+
 /** Provider/model provenance captured when a user turn is submitted. */
 export type TurnModel = {
   harness: HarnessId;
@@ -491,6 +499,7 @@ export type PersistedSessionTools = {
   permissionsProfile?: string;
   /** A switch that was picked and not sent yet; without it the next agent would be told nothing. */
   pendingSwitch?: PendingHarnessSwitch;
+  byItself?: ByItself;
 };
 
 /** A standing answer for one tool's approval requests in one chat. */
@@ -584,6 +593,7 @@ export type Session = {
    * running in the background. In-memory only.
    */
   backgroundTasks?: string[];
+  byItself?: ByItself;
   /** Follow-ups retained until they have been delivered. */
   queuedMessages?: QueuedMessage[];
   /** Paused after user stops current turn; resuming waits for continued turn. */

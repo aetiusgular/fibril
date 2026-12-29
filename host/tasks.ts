@@ -188,6 +188,7 @@ export class HostTasks {
       ...(chat.preamble ? { preamble: chat.preamble } : {}),
       ownWorktree: input.ownWorktree === true,
       ...(sessionId ? { sessionId } : {}),
+      ...(chat.byItself ? { byItself: chat.byItself } : {}),
       ...(input.ifBusy === "skip" ? { ifBusy: "skip" as const } : {}),
       trigger,
       timeZone,
@@ -314,6 +315,7 @@ export class HostTasks {
       modelSettings: task.modelSettings,
       runtimeMode: task.runtimeMode,
       ...(task.preamble ? { preamble: task.preamble as HostPreamble } : {}),
+      ...(task.byItself ? { byItself: task.byItself } : {}),
       ...(own ? { worktreeCwd: own.path, autoWorktreeBranch: branch } : {}),
     });
     this.keepRun({ ...run, status: "running", startedAt: Date.now(), sessionId });

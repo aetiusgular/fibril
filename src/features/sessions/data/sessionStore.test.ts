@@ -30,6 +30,13 @@ it("persists sidebar visibility without making the session ephemeral", () => {
   expect(persistFingerprint(hidden)).not.toBe(persistFingerprint(session));
 });
 
+it("keeps what a chat may do by itself, and only what it knows", () => {
+  const session = newSession("claude", "/tmp");
+  session.blocks = [{ id: "u", role: "user", text: "Drive" }];
+  const saved = sanitizeSessionForPersist({ ...session, byItself: { limit: true, restart: false, all: true } as never });
+  expect(saved.blocks[0].sessionTools).toEqual({ byItself: { limit: true } });
+});
+
 it("saves a turn that lasts, once a minute and when only its helpers work", () => {
   const session = { ...newSession("pi", "/tmp"), busy: true };
   expect(dueWhileBusy(session, undefined, 100_000)).toBe(true);

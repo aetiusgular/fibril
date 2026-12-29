@@ -40,6 +40,32 @@ describe("usageLimitResumeDue", () => {
   });
 });
 
+describe("the reset in a limit's own words", () => {
+  // 29 Dec 2026, 10:00 in Los Angeles.
+  const now = Date.UTC(2026, 11, 29, 18, 0);
+  it.each([
+    ["You've hit your session limit · resets 3pm (America/Los_Angeles)", Date.UTC(2026, 11, 29, 23, 0)],
+    ["You've hit your 5-hour limit · resets 3:30am (UTC)", Date.UTC(2026, 11, 30, 3, 30)],
+    ["You've hit your weekly limit · resets Jan 3, 9am (America/Los_Angeles)", Date.UTC(2027, 0, 3, 17, 0)],
+    ["You're out of extra usage · resets 12am (UTC)", Date.UTC(2026, 11, 30, 0, 0)],
+    // pi-claude-bridge puts its own words, with the machine's clock, before Claude Code's.
+    ["Claude quota exceeded — rate limit (five_hour) — resets 11:05:00 PM: You've hit your session limit · resets 11:05pm (UTC)", Date.UTC(2026, 11, 29, 23, 5)],
+  ])("%s", (message, resetsAt) => {
+    expect(usageLimitFromError(message, now)).toEqual({ resetsAt });
+  });
+
+  it("reads the machine's own clock where no zone is named", () => {
+    const at = new Date(now);
+    at.setHours(at.getHours() + 1, 0, 0, 0);
+    expect(usageLimitFromError(`Claude quota exceeded — rate limit (five_hour) — resets ${at.toLocaleTimeString("en-US")}: failed`, now)).toEqual({ resetsAt: at.getTime() });
+  });
+
+  it("does not guess at what is no time", () => {
+    for (const message of ["You've hit your usage limit · resets soon", "You've hit your usage limit · resets 27:00", "You've hit your usage limit · resets 3pm (Mars/Olympus)"])
+      expect(usageLimitFromError(message, now)).toEqual({});
+  });
+});
+
 describe("provider error fallback", () => {
   it.each([
     "You've hit your usage limit.",

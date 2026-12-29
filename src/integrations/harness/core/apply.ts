@@ -26,6 +26,7 @@ import { dequeueQueuedMessage } from "../../../features/sessions/model/session";
 import { settleWaiting } from "../../../features/sessions/model/waiting";
 import type { NoteCardMeta } from "../../../features/notes/notes";
 import type { HarnessEvent } from "./types";
+import { withLimit } from "../../../features/by-itself/model/byItself";
 import { usageLimitFromError } from "../../../features/sessions/model/usageLimit";
 import { attachToolImages } from "../../../features/tool-images/model/toolImages";
 import { outboundCallAllowed } from "../../../features/settings/model/outboundCalls";
@@ -197,7 +198,7 @@ export function applyHarnessEvent(
     case "session.error": {
       const stopped = failStreaming({
         ...session,
-        usageLimit: session.usageLimit ?? usageLimitFromError(event.message),
+        usageLimit: session.usageLimit ?? withLimit(session, usageLimitFromError(event.message)),
         // Do not drain remaining messages into the same failed connection.
         queueStatus: session.queuedMessages?.length
           ? "paused"
@@ -251,7 +252,7 @@ export function applyHarnessEvent(
     case "usage.limited":
       return {
         ...session,
-        usageLimit: event.resetsAt != null ? { resetsAt: event.resetsAt } : {},
+        usageLimit: withLimit(session, event.resetsAt != null ? { resetsAt: event.resetsAt } : {}),
       };
     case "interjection":
       // A visible boundary the user must not miss, so unlike status it never

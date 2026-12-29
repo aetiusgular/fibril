@@ -1593,3 +1593,14 @@ describe("a question's answer", () => {
     expect(session.blocks.map((block) => block.approval?.decided)).toEqual(["allow", "deny"]);
   });
 });
+
+describe("a usage limit in a chat that goes on by itself", () => {
+  it("is waited out where that is switched on, however the agent says it", () => {
+    const chat = newSession("pi", "/repo");
+    const events = [{ type: "usage.limited", resetsAt: 5 }, { type: "session.error", message: "Quota exceeded" }] as const;
+    for (const event of events) {
+      expect(applyHarnessEvent(chat, event).usageLimit?.resumeAtReset).toBeUndefined();
+      expect(applyHarnessEvent({ ...chat, byItself: { limit: true } }, event).usageLimit?.resumeAtReset).toBe(true);
+    }
+  });
+});

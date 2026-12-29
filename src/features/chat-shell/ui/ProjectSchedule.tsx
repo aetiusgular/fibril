@@ -63,6 +63,8 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
   const [runs, setRuns] = useState<AutomationRun[]>([]);
   const [line, setLine] = useState("");
   const [ifBusy, setIfBusy] = useState<IfBusy>("another");
+  /** Whether a run on a machine goes on after a usage limit and after a restart. */
+  const [goesOn, setGoesOn] = useState(false);
   /** A task on a machine that is being changed in the line it was made with. */
   const [changing, setChanging] = useState<Automation | null>(null);
   const [trouble, setTrouble] = useState<{ text: string; machine?: string }>();
@@ -106,7 +108,7 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
     const harness = has(usual.harness) ? usual.harness : has("pi") ? "pi" : (there.harnesses[0] ?? usual.harness);
     return { harness, model: startingModel(machine, harness, source.modelsFor(harness), usual.model)?.id ?? "", settings: undefined };
   })();
-  const stop = () => { setChanging(null); setChosen(undefined); setIfBusy("another"); setLine(""); setError(""); };
+  const stop = () => { setChanging(null); setChosen(undefined); setIfBusy("another"); setGoesOn(false); setLine(""); setError(""); };
   // Deleted while it was being changed: saving would make it anew.
   const gone = !!changing && !theirs.tasks.some((task) => task.id === changing.id);
   useEffect(() => { if (gone) stop(); }, [gone]);
@@ -121,6 +123,7 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
         await saveMachineTask({
           id: changing?.id, cwd: path, name: read.name, prompt: read.prompt, line: line.trim(), trigger: read.trigger,
           harness: choice.harness, model: choice.model, modelSettings: choice.settings ?? {}, runtimeMode: changing?.runtimeMode ?? access, ownWorktree: repo,
+          ...(goesOn ? { byItself: { limit: true, restart: true } } : {}),
         });
       else
         await saveAutomation({
@@ -138,6 +141,7 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
     setChanging(task);
     setChosen({ of: task.cwd, harness: task.harness, model: task.model, settings: task.modelSettings });
     setIfBusy(task.ifBusy ?? "another");
+    setGoesOn(!!task.byItself);
     setLine(machineTaskLine(task.id) || `${labelOf(task)}, ${task.prompt}`);
     setError("");
   };
@@ -191,6 +195,7 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
             />
           </ModelSourceContext.Provider>
         ) : null}
+        {machine && line.trim() && !bot ? <Filter label="After a usage limit or a restart" value={goesOn ? "on" : "stop"} options={[["stop", "Cut off: stop"], ["on", "Cut off: go on by itself"]]} onChange={(value) => setGoesOn(value === "on")} /> : null}
         {path && line.trim() && bot ? <Filter label={`If ${bot.name}’s chat is busy`} value={ifBusy} options={[["another", "Busy: another chat"], ["skip", "Busy: skip the run"]]} onChange={(value) => setIfBusy(value as IfBusy)} /> : null}
       </div> : null}
       <ul aria-label="Scheduled tasks" className={mine.length ? "border-t border-cs-line" : ""}>

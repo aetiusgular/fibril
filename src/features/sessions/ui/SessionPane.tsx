@@ -55,6 +55,7 @@ import { sessionHasBtwThreads, supportsBtwHarness } from "../model/btw";
 import { BtwSheet, useBtwConversation } from "./BtwSheet";
 import { TranscriptWithApprovalRules } from "../../tool-access/ui/TranscriptWithApprovalRules";
 import { useSessionApprovalRules } from "../../tool-access/ui/approvalRules";
+import type { ByItself } from "../model/session";
 import type { SessionToolsPatch } from "../../session-tools/model/harnessInput";
 import { PooledTranscript, type TranscriptPool } from "./TranscriptPool";
 import { TranscriptFind } from "./TranscriptFind";
@@ -300,6 +301,10 @@ type Props = SessionPaneProps & {
   aboveComposer?: ReactNode;
   allowedModelHarnesses?: readonly HarnessId[];
 };
+
+const NOTHING_OFFERED: readonly (keyof ByItself)[] = [];
+/** A chat on this computer goes on only while Fibril is open, so a restart is not for it. */
+const OFFERED_HERE: readonly (keyof ByItself)[] = ["limit"];
 
 export const SessionPane = memo(function SessionPane(input: SessionPaneProps) {
   const session = useSessionSnapshot(input.session, input.visible);
@@ -713,6 +718,14 @@ const LocalSessionPane = memo(function LocalSessionPane({
     !session.ephemeral;
   const rulesAvailable =
     sessionToolsAvailable || (remote && !!remoteFeatures?.rules);
+  // A chat that has not begun on a machine yet is not there to keep them.
+  const byItselfOffered = remote
+    ? remoteSessionStarted
+      ? (remoteFeatures?.byItself ?? NOTHING_OFFERED)
+      : NOTHING_OFFERED
+    : sessionToolsAvailable
+      ? OFFERED_HERE
+      : NOTHING_OFFERED;
   const changeToolAccess = useMemo(
     () =>
       rulesAvailable && onSessionToolsChange
@@ -934,6 +947,13 @@ const LocalSessionPane = memo(function LocalSessionPane({
           : undefined
       }
       toolAccess={session.toolAccess}
+      byItself={session.byItself}
+      byItselfOffered={byItselfOffered}
+      onByItselfChange={
+        onSessionToolsChange && byItselfOffered.length
+          ? (byItself) => onSessionToolsChange(session.id, { byItself })
+          : undefined
+      }
       onToolAccessChange={changeToolAccess}
       disabledSkills={session.disabledSkills}
       onDisabledSkillsChange={

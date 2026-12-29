@@ -10,7 +10,8 @@ import {
   harnessDisabledSkills,
 } from "../../chat-skills/model/chatSkills";
 import { harnessDisabledPlugins } from "../../claude-plugins/model/chatPlugins";
-import type { Session, ToolAccess } from "../../sessions/model/session";
+import { sanitizeByItself } from "../../by-itself/model/byItself";
+import type { ByItself, Session, ToolAccess } from "../../sessions/model/session";
 import {
   harnessToolAccess,
   toolLabel,
@@ -191,6 +192,8 @@ export type SessionToolsPatch = {
   gatewayOn?: string[];
   /** A permissions profile id; an empty string returns to Fibril's sandbox. */
   permissionsProfile?: string;
+  /** What the chat may do with nobody there. What is left out stays. */
+  byItself?: ByItself;
 };
 
 /** The session with a plus-menu change applied. */
@@ -203,9 +206,20 @@ export function withSessionToolsPatch<
     | "modelProvider"
     | "gatewayOn"
     | "permissionsProfile"
+    | "byItself"
+    | "usageLimit"
   >,
 >(session: T, patch: SessionToolsPatch): T {
   let next = session;
+  if (patch.byItself) {
+    const { limit } = patch.byItself;
+    next = {
+      ...next,
+      byItself: sanitizeByItself({ ...next.byItself, ...patch.byItself }),
+      // Also for the limit it waits at now.
+      ...(next.usageLimit && limit !== undefined ? { usageLimit: { ...next.usageLimit, resumeAtReset: limit } } : {}),
+    };
+  }
   if (patch.toolAccess) {
     next = {
       ...next,

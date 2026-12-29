@@ -45,6 +45,7 @@ import {
   type CommandReceipt,
   type RemoteProvider,
 } from "../src/features/connections/model/protocol";
+import { sanitizeByItself } from "../src/features/by-itself/model/byItself";
 import type { HostProvider } from "./providers";
 import { HostStore } from "./store";
 import { parseRemoteAttachments, resolveAttachments } from "./attachments";
@@ -126,6 +127,9 @@ function preamble(value: unknown): HostPreamble {
   return out;
 }
 
+const switches = (v: Record<string, unknown>, ...keys: string[]) =>
+  Object.fromEntries(keys.flatMap((key) => (typeof v[key] === "boolean" ? [[key, v[key]]] : [])));
+
 export function parseCommand(input: unknown): HostCommand {
   if (!input || typeof input !== "object" || Array.isArray(input))
     throw new Error("Invalid command");
@@ -164,6 +168,7 @@ export function parseCommand(input: unknown): HostCommand {
         : {}),
       runtimeMode: v.runtimeMode as Session["runtimeMode"],
       ...(v.preamble !== undefined ? { preamble: preamble(v.preamble) } : {}),
+      ...(sanitizeByItself(v.byItself) ? { byItself: sanitizeByItself(v.byItself) } : {}),
     };
   }
   const sessionId = text(v.sessionId, "session ID");
@@ -186,6 +191,8 @@ export function parseCommand(input: unknown): HostCommand {
       sessionId,
       toolAccess: sanitizeToolAccess(v.toolAccess) ?? {},
     };
+  if (v.type === "byItself")
+    return { type: "byItself", commandId, sessionId, ...switches(v, "limit", "restart", "atReset", "dismissLimit") };
   if (v.type === "compact") return { type: "compact", commandId, sessionId };
   if (v.type === "queueResume")
     return { type: "queueResume", commandId, sessionId };
@@ -463,6 +470,10 @@ export class HostEngine {
   private closing = false;
   /** Told when a turn has ended, and with what. */
   onSettled?: (sessionId: string, end: TurnEnd) => void;
+  /** Told what a chat is like whenever it is not at work and something about it changed. */
+  onAtRest?: (value: HostSession) => void;
+  /** Told when a chat no longer goes on by itself. */
+  onGaveUp?: (sessionId: string) => void;
   /** What the latest turn of each chat changed. */
   readonly turns: Turns;
 
@@ -476,12 +487,15 @@ export class HostEngine {
     for (const value of store.sessions()) {
       if (value.status === "running") {
         this.save(
-          this.settled(
-            value,
-            "interrupted",
-            "The machine or its host program started again, and this turn ended there. Look at what it did before you go on.",
-            value.updatedAt,
-          ),
+          {
+            ...this.settled(
+              value,
+              "interrupted",
+              "The machine or its host program started again, and this turn ended there. Look at what it did before you go on.",
+              value.updatedAt,
+            ),
+            cutOff: true,
+          },
           { type: "interrupted" },
         );
       }
@@ -629,7 +643,29 @@ export class HostEngine {
     this.retryTimers.set(id, timer);
   }
 
-  command(raw: unknown): CommandReceipt {
+  /** A message that nobody wrote. It counts until a turn is finished again. */
+  goOn(sessionId: string, text: string): void {
+    this.command({ type: "send", commandId: randomUUID(), sessionId, text }, true);
+  }
+
+  giveUp(id: string, text: string): void {
+    const value = this.store.session(id);
+    this.save(
+      {
+        ...value,
+        cutOff: undefined,
+        session: {
+          ...value.session,
+          usageLimit: value.session.usageLimit && { ...value.session.usageLimit, resumeAtReset: false },
+          blocks: [...value.session.blocks, { id: randomUUID(), role: "system", text, notice: "error", streaming: false }],
+        },
+      },
+      { type: "gaveUp" },
+    );
+    this.onGaveUp?.(id);
+  }
+
+  command(raw: unknown, unasked = false): CommandReceipt {
     if (this.closing) throw new Error("Host is stopping");
     const command = parseCommand(raw);
     const signature = createHash("sha256")
@@ -670,6 +706,7 @@ export class HostEngine {
             runtimeMode: command.runtimeMode,
             modelSettings: command.modelSettings ?? {},
             title: "New remote session",
+            ...(command.byItself ? { byItself: command.byItself } : {}),
             ...(command.autoWorktreeBranch
               ? { branch: command.autoWorktreeBranch, worktreeCwd: cwd }
               : {}),
@@ -707,6 +744,20 @@ export class HostEngine {
               command.sessionId,
               harnessToolAccess(harness, toolAccess),
             );
+        } else if (command.type === "byItself") {
+          const { limit, restart, atReset, dismissLimit } = command;
+          const waits = value.session.usageLimit;
+          const arm = atReset ?? limit;
+          value = {
+            ...value,
+            // Switched on now, it is not for a turn that was cut off before.
+            ...(restart === undefined ? {} : { cutOff: undefined }),
+            session: {
+              ...value.session,
+              byItself: sanitizeByItself({ ...value.session.byItself, ...switches(command, "limit", "restart") }),
+              usageLimit: dismissLimit ? undefined : waits && arm !== undefined ? { ...waits, resumeAtReset: arm } : waits,
+            },
+          };
         } else if (command.type === "draft") {
           if (
             value.status === "running" ||
@@ -922,11 +973,16 @@ export class HostEngine {
             runId,
             // Nobody would see it work, or ask, in there.
             archived: false,
+            cutOff: undefined,
+            unattended: unasked ? (value.unattended ?? 0) + 1 : waiting ? value.unattended : undefined,
             session: {
               ...(waiting
                 ? dequeueQueuedMessage(value.session, waiting.id)
                 : value.session),
               busy: true,
+              usageLimit: undefined,
+              // What waited for the turn that was cut off goes out after this one.
+              ...(unasked && value.session.queuedMessages?.length ? { queueStatus: "active" as const } : {}),
               pendingQuestion: undefined,
               title:
                 firstTurn && placeholderTitle
@@ -1051,6 +1107,7 @@ export class HostEngine {
     if (live) live.value = saved;
     // A receipt means durable host acceptance, not provider completion.
     effect?.(saved);
+    if (saved.status !== "running") this.onAtRest?.(saved);
     return receipt;
   }
 
@@ -1252,7 +1309,13 @@ export class HostEngine {
                 ? undefined
                 : error;
           const cut = this.closing || active.persistenceFailed;
-          const next = this.settled(latest, cut ? "interrupted" : "idle", message);
+          const ended = this.settled(latest, cut ? "interrupted" : "idle", message);
+          const finished = !message && !active.cancelled && !ended.session.usageLimit && !lastTurnError(ended.session.blocks);
+          const next: HostSession = {
+            ...ended,
+            ...(this.closing ? { cutOff: true } : {}),
+            unattended: finished ? undefined : ended.unattended,
+          };
           this.save(
             message || (active.cancelled && !active.goesOn) ? { ...next, session: held(next.session) } : next,
             { type: "settled", error, cancelled: active.cancelled },
@@ -1269,6 +1332,7 @@ export class HostEngine {
         if (persisted.providerSessionId)
           provider.bind(session.id, persisted.providerSessionId, persisted.cwd);
         this.sendQueued(session.id);
+        if (!this.closing && !this.running.has(session.id)) this.onAtRest?.(this.store.session(session.id));
       })
       .catch((error) => {
         clearTimeout(this.live.get(session.id)?.timer);

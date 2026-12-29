@@ -332,6 +332,14 @@ it("begins a chat that was deleted anew, once for all its tasks", async () => {
   expect(store.summaries(project).map(({ id }) => id)).toEqual([chat]);
 });
 
+it("lets the chats its runs make go on by themselves, where that was asked for", async () => {
+  const { id, byItself } = await task({ byItself: { limit: true, restart: true, anything: true } });
+  expect(byItself).toEqual({ limit: true, restart: true });
+  tasks.runNow(id);
+  await begun();
+  expect(store.session(run().sessionId!).session.byItself).toEqual({ limit: true, restart: true });
+});
+
 it("takes no chat of another project for a task", async () => {
   const chat = chatIn((await folder("other")).id);
   await expect(task({ sessionId: chat })).rejects.toThrow("another project");

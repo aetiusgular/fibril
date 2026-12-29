@@ -1,3 +1,4 @@
+import { sanitizeByItself } from "../../by-itself/model/byItself";
 import { invoke } from "@tauri-apps/api/core";
 import {
   isWeakToolTitle,
@@ -343,6 +344,7 @@ function persistedSessionTools(
   const gatewayOn = sanitizeGatewayOn(source?.gatewayOn);
   const permissionsProfile = sanitizeModelProvider(source?.permissionsProfile);
   const pendingSwitch = sanitizePendingSwitch(source?.pendingSwitch);
+  const byItself = sanitizeByItself(source?.byItself);
   if (
     !extraDirs &&
     !disabledMcpServers &&
@@ -353,6 +355,7 @@ function persistedSessionTools(
     !gatewayOn
     && !permissionsProfile
     && !pendingSwitch
+    && !byItself
   ) {
     return undefined;
   }
@@ -366,6 +369,7 @@ function persistedSessionTools(
     ...(gatewayOn ? { gatewayOn } : {}),
     ...(permissionsProfile ? { permissionsProfile } : {}),
     ...(pendingSwitch ? { pendingSwitch } : {}),
+    ...(byItself ? { byItself } : {}),
   };
 }
 

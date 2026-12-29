@@ -161,6 +161,9 @@ import {
   toolRuleCount,
 } from "../../tool-access/model/toolAccess";
 import { allowedTools } from "../../tool-access/model/toolAccessRows";
+import { byItselfRows } from "../../by-itself/ui/ByItselfRows";
+import { Clock } from "../../../shared/ui/icons";
+import type { ByItself } from "../model/session";
 import { ToolAccessMenuItem } from "../../tool-access/ui/ToolAccessMenuItem";
 import { ToolAccessPopover } from "../../tool-access/ui/ToolAccessPopover";
 import {
@@ -393,6 +396,10 @@ type Props = {
   /** Per-tool rules for this chat. Shown only with a change handler. */
   toolAccess?: ToolAccess;
   onToolAccessChange?: (toolAccess: ToolAccess) => void;
+  /** What the chat may do with nobody there. Shown only with a change handler. */
+  byItself?: ByItself;
+  byItselfOffered?: readonly (keyof ByItself)[];
+  onByItselfChange?: (change: ByItself) => void;
   /** Skills switched off for this chat, by name. Shown only with a handler. */
   disabledSkills?: string[];
   onDisabledSkillsChange?: (names: string[]) => void;
@@ -571,6 +578,9 @@ export function Composer({
   disabledMcpServers = NO_DISABLED_MCP_SERVERS,
   onDisabledMcpServersChange,
   toolAccess,
+  byItself,
+  byItselfOffered = [],
+  onByItselfChange,
   onToolAccessChange,
   disabledSkills,
   onDisabledSkillsChange,
@@ -2946,6 +2956,17 @@ export function Composer({
                       ) : null,
                     ]}
                   </PlusGroup>
+                  {onByItselfChange && byItselfOffered.length ? (
+                    <PlusGroup
+                      {...plusGroupProps("by-itself")}
+                      icon={<Clock />}
+                      label="By itself"
+                      hint="What this chat may do while you are away"
+                      width={280}
+                    >
+                      {byItselfRows({ value: byItself, offered: byItselfOffered, onChange: onByItselfChange })}
+                    </PlusGroup>
+                  ) : null}
                   <PlusSeparator />
                   {!remote || remoteFeatures?.plan ? (
                     <PlusRow

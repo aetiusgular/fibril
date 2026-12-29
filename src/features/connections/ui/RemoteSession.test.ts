@@ -1370,6 +1370,22 @@ it("takes back what a chat on a machine may do without asking", async () => {
   expect(commands.at(-1)).toMatchObject({ type: "rules", sessionId: "host-session", toolAccess: {} });
 });
 
+it("switches what a chat on a machine does by itself, and its wait at a usage limit", async () => {
+  hostCan("sessions.byItself");
+  const props = { session: shell(), visible: true, focused: true, inSplit: false, composerFocused: false, recents: [], onFocus: vi.fn(), onClose: vi.fn() } as unknown as SessionPaneProps;
+  await act(async () => root.render(createElement(ShellContext.Provider, { value: { projectOf: () => null } as unknown as ShellContextValue }, createElement(SessionPane, props))));
+  await settle();
+  await send("First");
+  host = { ...host!, revision: host!.revision + 1, status: "idle", session: { ...host!.session, busy: false, usageLimit: { resetsAt: Date.now() + 3_600_000 } } };
+  await vi.waitFor(() => expect(container.querySelector("[data-usage-limit]")).not.toBeNull(), { timeout: 4_000 });
+  await act(async () => [...container.querySelectorAll<HTMLButtonElement>("[data-usage-limit] button")].find(({ textContent }) => textContent === "Resume at reset")!.click());
+  await settle();
+  expect(commands.at(-1)).toMatchObject({ type: "byItself", sessionId: "host-session", atReset: true });
+  await act(async () => container.querySelector<HTMLButtonElement>("[aria-label='Dismiss usage limit notice']")!.click());
+  await settle();
+  expect(commands.at(-1)).toMatchObject({ type: "byItself", dismissLimit: true });
+});
+
 it("knows a machine's models from last time while the machine is away", async () => {
   await render();
   expect(JSON.parse(localStorage.getItem("fibril.machineModels.v1:env")!)).toEqual(catalog);

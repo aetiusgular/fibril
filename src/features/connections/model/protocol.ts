@@ -1,5 +1,6 @@
 import type {
   Block,
+  ByItself,
   Session,
   RuntimeMode,
   ToolAccess,
@@ -21,6 +22,8 @@ export type RemoteFeatures = {
   draft: boolean;
   /** The chat keeps what it may do without asking. */
   rules?: boolean;
+  /** What a chat there may do with nobody there. */
+  byItself?: readonly (keyof ByItself)[];
 };
 export const REMOTE_PROVIDERS = [
   "codex",
@@ -91,6 +94,10 @@ export type HostSession = {
   updatedAt: number;
   archived?: boolean;
   pinned?: boolean;
+  /** The last turn ended because the machine or its program did. */
+  cutOff?: boolean;
+  /** How often it went on by itself since a turn was finished. */
+  unattended?: number;
   /** Temporary branch created by the composer for automatic first-turn naming. */
   autoWorktreeBranch?: string;
   /** Host-only: the revision at which each block last changed. */
@@ -147,6 +154,8 @@ export type HostTask = {
   sessionId?: string;
   /** What a run does then. Without it, it starts another chat. */
   ifBusy?: IfBusy;
+  /** What the chats its runs make may do with nobody there. A lasting chat has its own. */
+  byItself?: ByItself;
   trigger: AutomationTrigger;
   /** The clock its times are meant on. */
   timeZone: string;
@@ -253,6 +262,7 @@ export type HostCommand =
       modelSettings?: Record<string, string>;
       runtimeMode: RuntimeMode;
       preamble?: HostPreamble;
+      byItself?: ByItself;
     }
   | {
       type: "configure";
@@ -268,6 +278,18 @@ export type HostCommand =
       commandId: string;
       sessionId: string;
       toolAccess: ToolAccess;
+    }
+  | {
+      /** Switches what the chat may do with nobody there. What is left out stays. */
+      type: "byItself";
+      commandId: string;
+      sessionId: string;
+      limit?: boolean;
+      restart?: boolean;
+      /** For the usage limit it waits at now: go on at its reset, or not. */
+      atReset?: boolean;
+      /** Puts the notice about that limit away. */
+      dismissLimit?: boolean;
     }
   | { type: "compact"; commandId: string; sessionId: string }
   | {

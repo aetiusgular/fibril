@@ -2,12 +2,56 @@ import { formatResetDuration } from "../../providers/model/rateLimits";
 import type { Session, UsageLimit } from "./session";
 
 /** A fallback for adapters that report exhausted accounts as plain errors. */
-export function usageLimitFromError(message: string): UsageLimit | undefined {
-  return /(?:usage|spending|monthly|weekly|daily) limit (?:reached|exceeded)|(?:quota|credits?) (?:exceeded|exhausted|depleted)|insufficient[_ ](?:quota|credits)|hit your (?:usage )?limit|credit balance is too low/i.test(
-    message,
+export function usageLimitFromError(message: string, now = Date.now()): UsageLimit | undefined {
+  if (
+    !/(?:usage|spending|monthly|weekly|daily) limit (?:reached|exceeded)|(?:quota|credits?) (?:exceeded|exhausted|depleted)|insufficient[_ ](?:quota|credits)|hit your (?:[\w-]+ ){0,3}limit|out of (?:extra )?usage|credit balance is too low/i.test(
+      message,
+    )
   )
-    ? {}
-    : undefined;
+    return undefined;
+  const resetsAt = resetFromText(message, now);
+  return resetsAt === undefined ? {} : { resetsAt };
+}
+
+const MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split(" ");
+const RESET = /\bresets?(?: at)? (?:([a-z]{3}) (\d{1,2}), )?(\d{1,2})(?::(\d{2}))?(?::\d{2})?\s?([ap]m)?(?![\w:])(?: \(([\w+-]+(?:\/[\w+-]+)*)\))?/gi;
+
+/** "resets 3pm (America/Los_Angeles)" and "resets Jan 3, 9am (UTC)", as Claude Code writes them. */
+function resetFromText(message: string, now: number): number | undefined {
+  // The last one is the agent's own. What passes it on may have put its words before.
+  const all = [...message.matchAll(RESET)];
+  const found = all[all.length - 1];
+  if (!found) return undefined;
+  const [, month, day, hour, minute = "0", half, zone] = found;
+  let h = Number(hour);
+  if (half) h = h < 1 || h > 12 ? NaN : (h % 12) + (/p/i.test(half) ? 12 : 0);
+  const m = month ? MONTHS.indexOf(month.toLowerCase()) : 0;
+  if (!(h <= 23) || Number(minute) > 59 || m < 0) return undefined;
+  try {
+    const here = clockIn(zone, now);
+    const at = (year: number, monthIndex: number, dayOfMonth: number) => {
+      const meant = Date.UTC(year, monthIndex, dayOfMonth, h, Number(minute));
+      // Its offset at that time, looked up twice for the days when the clocks change.
+      const guess = meant - (clockIn(zone, meant) - meant);
+      return meant - (clockIn(zone, guess) - guess);
+    };
+    const today = new Date(here);
+    const time = month ? at(today.getUTCFullYear(), m, Number(day)) : at(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate());
+    if (time > now) return time;
+    return month ? at(today.getUTCFullYear() + 1, m, Number(day)) : at(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + 1);
+  } catch {
+    return undefined;
+  }
+}
+
+/** What a clock in that zone shows, written as if it were UTC. Throws for a zone that does not exist. */
+function clockIn(timeZone: string | undefined, at: number): number {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-US", { timeZone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric" })
+      .formatToParts(at)
+      .map(({ type, value }) => [type, Number(value)]),
+  );
+  return Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second);
 }
 
 /** Release the stopped outbox only when the user chooses to recover. */

@@ -320,6 +320,7 @@ export function createHostServer(
                 "sessions.draft",
                 "sessions.plan",
                 "sessions.rules",
+                "sessions.byItself",
                 "sessions.retry",
                 "tasks",
                 "tasks.chat",

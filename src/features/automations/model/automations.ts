@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import type { HarnessId, RuntimeMode } from "../../sessions/model/session";
+import type { ByItself, HarnessId, RuntimeMode } from "../../sessions/model/session";
 import {
   clamp,
   INTERVAL_MINUTES_MAX,
@@ -70,6 +70,8 @@ export type Automation = {
   reuseSession: boolean;
   /** Without it, the run starts another chat. */
   ifBusy?: IfBusy;
+  /** On a machine: what the chats of its runs may do with nobody there. */
+  byItself?: ByItself;
   runtimeMode: RuntimeMode;
   triggerKind: AutomationTriggerKind;
   triggerEvent: string;

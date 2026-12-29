@@ -1,3 +1,4 @@
+import { CONTINUE_PROMPT } from "../../sessions/model/inFlight";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { SessionPaneProps } from "../../sessions/ui/SessionPane";
 import type {
@@ -70,6 +71,9 @@ import {
   type RemoteMachine,
   type RemoteProvider,
 } from "../model/protocol";
+
+/** What a chat on a machine may do with nobody there. */
+const BY_ITSELF_THERE = ["limit", "restart"] as const;
 
 export type RemoteSessionOverrides = Partial<SessionPaneProps> & {
   remoteSession: boolean;
@@ -983,9 +987,10 @@ function ConnectedRemoteSession({
       );
     return true;
   };
+  /** Not through `run`: it holds at once, also while something else is on its way. */
   const onQueue = (
     command: DistributiveOmit<
-      Extract<HostCommand, { type: `queue${string}` }>,
+      Extract<HostCommand, { type: `queue${string}` | "rules" | "byItself" }>,
       "commandId" | "sessionId"
     >,
   ) => {
@@ -1416,6 +1421,7 @@ function ConnectedRemoteSession({
       draft: !!descriptor?.capabilities.includes("sessions.draft"),
       rules:
         !!sessionId && !!descriptor?.capabilities.includes("sessions.rules"),
+      byItself: descriptor?.capabilities.includes("sessions.byItself") ? BY_ITSELF_THERE : undefined,
     },
     remoteSessionLoading: !!sessionId && !hostSession && !session.blocks.length,
     remoteSessionStarted: !!sessionId,
@@ -1450,17 +1456,9 @@ function ConnectedRemoteSession({
     onRuntimeModeChange: (_, mode) =>
       updateConfiguration((current) => ({ ...current, mode })),
     // Not through `run`: the answer to the request comes right behind it.
-    onSessionToolsChange: (_, { toolAccess }) => {
-      if (!hostSession || !toolAccess) return;
-      void remoteRequest<CommandReceipt>(machine.id, "commands.dispatch", {
-        type: "rules",
-        commandId: crypto.randomUUID(),
-        sessionId: hostSession.id,
-        toolAccess,
-      } satisfies HostCommand).then(
-        () => alive.current && setRefresh((value) => value + 1),
-        (reason) => alive.current && setError(plainReason(reason)),
-      );
+    onSessionToolsChange: (_, { toolAccess, byItself }) => {
+      if (toolAccess) onQueue({ type: "rules", toolAccess });
+      if (byItself) onQueue({ type: "byItself", ...byItself });
     },
     onOpenFile: (path) => onOpenFile(hostFilePath(path)),
     onOpenDiff: (path, chat) =>
@@ -1523,9 +1521,9 @@ function ConnectedRemoteSession({
       if (hostSession?.queuedMessages?.length)
         onQueue({ type: "queueResume" });
     },
-    onUsageLimitResume: noop,
-    onUsageLimitResumeAtReset: noop,
-    onUsageLimitDismiss: noop,
+    onUsageLimitResume: () => void submit(CONTINUE_PROMPT, []),
+    onUsageLimitResumeAtReset: (_, atReset) => onQueue({ type: "byItself", atReset }),
+    onUsageLimitDismiss: () => onQueue({ type: "byItself", dismissLimit: true }),
     onOpenPlan: (_, blockId) => onOpenPlan(shell.id, blockId),
     onBuildPlan: (_, blockId, target) => buildPlan(blockId, target),
     onSecondOpinion: undefined,
