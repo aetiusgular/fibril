@@ -1,6 +1,6 @@
 # Agent setup
 
-Install and sign in to at least one agent before you use Fibril. Fibril runs the programs you installed and uses their sign-ins as they are. It never asks for your password.
+Fibril needs at least one agent. It can install Claude Code, Codex, Pi, OpenCode, Grok Build, omp, fx and Devin for you, from the first screen, the model menu or Settings. The commands below do the same in a terminal. Fibril runs the programs you installed and uses their sign-ins as they are. It never asks for your password.
 
 Follow each agent's own guide for what it needs. The sign-in commands are below.
 
