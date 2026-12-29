@@ -7,8 +7,8 @@ export type WaitingAgent = {
   steer(input: SteerTurnInput): Promise<void>;
   /** Takes it back before it was read. Agents with this report `message.read`. */
   withdraw?(sessionId: string, messageId: string): Promise<boolean>;
-  /** Has it read now, while the work goes on. */
-  hurry?(sessionId: string, messageId: string): Promise<void>;
+  /** Has it read now, while the work goes on. False when this agent has to be stopped for it. */
+  hurry?(sessionId: string, messageId: string): Promise<boolean>;
 };
 
 export type WaitingPorts = {
@@ -56,12 +56,6 @@ export function editWaiting(session: Session, messageId: string, edit: WaitingEd
         : session.editingQueuedMessageId,
   };
 }
-
-/** What a message says to an agent that was stopped for it. A command goes as it is. */
-export const stoppedFor = (text: string) =>
-  text.startsWith("/")
-    ? text
-    : `<system-reminder>\nThe user stopped your last step to send this message:\n${text}\n\nAnswer it now. Then go on with the task you were doing until it is finished, and run the stopped step again if you still need it. The message does not replace that task unless it says so.\n</system-reminder>`;
 
 /**
  * Messages sent while an agent works, in the app and on a machine. They wait
@@ -156,8 +150,7 @@ export class WaitingMessages {
         this.ports.update(id, change(messageId, { soon: true }));
         if (!(await this.hand(id, messageId, agent))) return;
       }
-      await agent.hurry(id, messageId);
-      return;
+      if (await agent.hurry(id, messageId)) return;
     }
     const first = (session: Session): Session => {
       const message = session.queuedMessages?.find((entry) => entry.id === messageId);

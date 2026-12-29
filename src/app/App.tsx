@@ -562,7 +562,6 @@ import {
 import {
   WaitingMessages,
   endsStep,
-  stoppedFor,
   type WaitingEdit,
 } from "../features/sessions/model/waiting";
 import {
@@ -1026,7 +1025,7 @@ type SubmitOptions = ComposerTurnOptions & {
   noteCard?: NoteComposerCard;
   handoffCard?: HandoffComposerCard;
   queuedMessageId?: string;
-  /** The agent was stopped for this message, and is told to go on after it. */
+  /** The agent was stopped for this message. */
   stopped?: boolean;
   planBlockId?: string;
   buildTarget?: PlanBuildTarget;
@@ -6763,11 +6762,7 @@ function Workspace({
       const ciContext = options?.ciRepair?.prompt ?? options?.ciContext;
       const harnessText =
         options?.ciRepair?.prompt ??
-        (rawCommand
-          ? submittedText
-          : options?.stopped
-            ? stoppedFor(composeNoteMessage(noteCard, promptText))
-            : composeNoteMessage(noteCard, promptText));
+        (rawCommand ? submittedText : composeNoteMessage(noteCard, promptText));
       // 3.13: only the user's own words are scanned for @file mentions, and
       // only on a local model route (security review of the Mac fixes). The
       // route is judged as the privacy panel's model row judges it, after

@@ -65,7 +65,7 @@ export interface HostProvider {
   steer?(input: SteerTurnInput): Promise<void>;
   /** See `HarnessAdapter`. */
   withdraw?(id: string, messageId: string): Promise<boolean>;
-  hurry?(id: string, messageId: string): Promise<void>;
+  hurry?(id: string, messageId: string): Promise<boolean>;
   bind(id: string, providerId: string, cwd: string): void;
   approve(id: string, request: number, decision: ApprovalDecision): void;
   /** Hands a running turn what the chat may do without asking. */
@@ -167,6 +167,7 @@ export const hostProviders: Record<RemoteProvider, HostProvider> = {
     compact: pi.compactPiContext,
     steer: pi.steerPiTurn,
     withdraw: pi.withdrawPiSteer,
+    hurry: pi.hurryPiSteer,
     cancel: pi.cancelPiTurn,
     stop: pi.forgetPiSession,
     bind: pi.bindPiSession,

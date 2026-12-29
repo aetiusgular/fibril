@@ -10,6 +10,7 @@ import {
   setToolAccess,
   steerTurn,
   withdrawSteer,
+  hurrySteer,
   stopSession,
 } from "./piFamily";
 import { PI_FLAVOR } from "./piFlavor";
@@ -44,6 +45,9 @@ export function rewindPiLastTurn(
 
 export const withdrawPiSteer = (sessionId: string, messageId: string): Promise<boolean> =>
   withdrawSteer(PI_FLAVOR, sessionId, messageId);
+
+export const hurryPiSteer = (sessionId: string, messageId: string): Promise<boolean> =>
+  hurrySteer(PI_FLAVOR, sessionId, messageId);
 
 export function steerPiTurn(input: SteerTurnInput): Promise<void> {
   return steerTurn(PI_FLAVOR, input);

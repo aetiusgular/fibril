@@ -31,7 +31,6 @@ import {
   WaitingMessages,
   editWaiting,
   endsStep,
-  stoppedFor,
 } from "../src/features/sessions/model/waiting";
 import {
   failedMessage,
@@ -975,7 +974,7 @@ export class HostEngine {
           effect = (saved) => {
             this.run(
               saved,
-              command.type === "compact" ? null : waiting?.stopped ? stoppedFor(prompt) : prompt,
+              command.type === "compact" ? null : prompt,
               intent,
               attachments,
             );

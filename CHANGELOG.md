@@ -10,17 +10,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - While subagents are at work, the line under a chat says how many: "working for 21s · 3 agents".
-- Send now, on a message that waits. Claude Code answers it at once while its running command goes on in the background. Any other agent is stopped for it and told to go on afterwards.
+- Send now, on a message that waits. Claude Code answers it at once while its running command goes on in the background. Any other agent is stopped for it.
+- A plugin for Pi, if you want it, under Settings, Plugins: [pi-mid-task](https://github.com/aetiusgular/pi-mid-task). With it Pi answers a message sent in the middle of a task and then finishes the task, and Send now leaves a running command going. Without it Pi gets just your words.
 
 ### Changed
 
 - A message you send while the agent works waits in the chat, under what the agent is doing, until the agent has read it. Until then you can change it, copy it or discard it. Up in an empty message box goes to it.
-- Pi is told that such a message came in the middle of a task, so it answers and then finishes the task.
 - An agent that takes no messages while it works now gets yours when it is done.
 
 ### Fixed
 
 - Stop no longer lets an agent go on with a message it had not read yet.
+- A Pi chat stays open when a plugin has Pi go on after its answer. Before, the turn ended there and the next message failed.
 
 ## [0.1.2] - 2026-12-28
 

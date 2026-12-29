@@ -58,6 +58,7 @@ pub mod page_mcp;
 mod pasteboard;
 mod pi_files;
 mod pi_gate;
+mod pi_mid_task;
 mod pi_usage;
 mod preview;
 mod project_context;
@@ -818,6 +819,7 @@ pub fn run() {
             claude_sessions::claude_sessions_list,
             pi_files::pi_connectors,
             pi_files::pi_packages,
+            pi_mid_task::pi_mid_task,
             pi_files::pi_sessions_list,
             pi_files::pi_session_turns,
             claude_sessions::claude_session_last_entry,

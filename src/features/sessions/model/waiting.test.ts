@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { applyHarnessEvent, stopStreaming } from "../../../integrations/harness/core/apply";
 import { newSession, type QueuedMessage, type Session } from "./session";
-import { WaitingMessages, endsStep, settleWaiting, stoppedFor, type WaitingAgent } from "./waiting";
+import { WaitingMessages, endsStep, settleWaiting, type WaitingAgent } from "./waiting";
 
 const message = (id: string, more: Partial<QueuedMessage> = {}): QueuedMessage => ({ id, text: id, attachments: [], soon: true, ...more });
 
@@ -88,13 +88,14 @@ describe("messages that wait while an agent works", () => {
   });
 
   it("are read now by an agent that can put its work aside, and any other is stopped for them", async () => {
-    const hurry = vi.fn(async () => {});
+    const hurry = vi.fn(async () => true);
     const claude = chat({ steer: async () => {}, withdraw: async () => true, hurry }, message("a", { soon: false, intent: "default" }));
     await claude.waiting.sendNow("s", "a");
     expect(hurry).toHaveBeenCalledWith("s", "a");
     expect(claude.stop).not.toHaveBeenCalled();
 
-    const pi = chat({ steer: async () => {}, withdraw: async () => true }, message("a"), message("b"));
+    // Pi has to be asked: it can only with a plugin.
+    const pi = chat({ steer: async () => {}, withdraw: async () => true, hurry: async () => false }, message("a"), message("b"));
     pi.waiting.give("s");
     await settle();
     await pi.waiting.sendNow("s", "b");
@@ -103,11 +104,9 @@ describe("messages that wait while an agent works", () => {
     expect(pi.get().queueStatus).toBe("active");
   });
 
-  it("knows a break, and says why the agent was stopped", () => {
+  it("knows a break", () => {
     expect(endsStep({ type: "tool.updated", callId: "1", status: "completed" })).toBe(true);
     expect(endsStep({ type: "tool.updated", callId: "1", status: "in_progress" })).toBe(false);
-    expect(stoppedFor("/compact")).toBe("/compact");
-    expect(stoppedFor("What is 2+2?")).toMatch(/What is 2\+2\?[^]*go on with the task/);
   });
 
   it("are read into the chat once, after what the agent said before", () => {

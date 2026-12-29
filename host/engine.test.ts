@@ -314,7 +314,7 @@ describe("headless session ownership", () => {
     it("leaves one with the agent until it is read, and takes it back for an edit", async () => {
       const { engine, store, turns, provider, id } = setup("claude");
       const steer = vi.fn(async () => {});
-      Object.assign(provider, { steer, withdraw: vi.fn(async () => true), hurry: vi.fn(async () => {}) });
+      Object.assign(provider, { steer, withdraw: vi.fn(async () => true), hurry: vi.fn(async () => true) });
       const queue = () => store.session(id).session.queuedMessages;
       engine.command({ type: "send", commandId: "first", sessionId: id, text: "First" });
       await vi.waitFor(() => expect(turns).toHaveLength(1));
@@ -336,7 +336,7 @@ describe("headless session ownership", () => {
       turns[0].finish();
     });
 
-    it("stops an agent that cannot put its work aside, and goes on with the message and the queue", async () => {
+    it("stops an agent that cannot put its work aside, and sends the message and then the queue", async () => {
       const { engine, store, turns, provider, id } = setup();
       provider.steer = vi.fn(async () => {});
       engine.command({ type: "send", commandId: "first", sessionId: id, text: "First" });
@@ -346,7 +346,7 @@ describe("headless session ownership", () => {
       engine.command({ type: "queueSteer", commandId: "now", sessionId: id, messageId: "b" });
       await vi.waitFor(() => expect(turns).toHaveLength(2));
       expect(provider.cancel).toHaveBeenCalledTimes(1);
-      expect(turns[1].input.text).toMatch(/Two[^]*go on with the task/);
+      expect(turns[1].input.text).toBe("Two");
       expect(store.session(id).session.blocks.at(-1)).toMatchObject({ id: "b", text: "Two" });
       turns[1].finish();
       await vi.waitFor(() => expect(turns[2]?.input.text).toBe("One"));

@@ -556,13 +556,13 @@ export async function withdrawClaudeSteer(
 export async function hurryClaudeSteer(
   sessionId: string,
   messageId: string,
-): Promise<void> {
+): Promise<boolean> {
   const live = liveByThread.get(sessionId);
   const uuid = live && unreadUuid(live, messageId);
-  if (!live || !uuid) return;
+  if (!live || !uuid) return true;
   if (live.openCalls.size > 0) {
     await ask(sessionId, live, { subtype: "background_tasks" });
-    return;
+    return true;
   }
   const { message } = live.unread.get(uuid)!;
   // The turn must not end between taking it back and sending it again.
@@ -572,9 +572,10 @@ export async function hurryClaudeSteer(
   noteHarnessTurnUserMessages(sessionId, live.turnUuids);
   if (!(await withdrawClaudeSteer(sessionId, messageId))) {
     forgetUnread(live, again);
-    return;
+    return true;
   }
   await writeJson(sessionId, { ...message, uuid: again, priority: "now" });
+  return true;
 }
 
 function forgetUnread(live: Live, uuid: string): void {

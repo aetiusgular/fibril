@@ -84,8 +84,8 @@ export type HarnessAdapter = {
    * too late. Only with an adapter that reports `message.read`.
    */
   withdrawSteer?(sessionId: string, messageId: string): Promise<boolean>;
-  /** Has the agent read a waiting message at once, without stopping its work. */
-  hurrySteer?(sessionId: string, messageId: string): Promise<void>;
+  /** Has the agent read a waiting message at once, without stopping its work. False when it cannot. */
+  hurrySteer?(sessionId: string, messageId: string): Promise<boolean>;
   cancelTurn(sessionId: string): Promise<void>;
   respondApproval(
     sessionId: string,

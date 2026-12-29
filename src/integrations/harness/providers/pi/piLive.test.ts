@@ -45,7 +45,7 @@ vi.mock("./piClient", () => ({
   },
 }));
 
-import { bindPiSession, cancelPiTurn, compactPiContext, respondPiApproval, sendPiTurn, steerPiTurn, stopPiSession, withdrawPiSteer } from "./pi";
+import { bindPiSession, cancelPiTurn, compactPiContext, respondPiApproval, sendPiTurn, steerPiTurn, stopPiSession, withdrawPiSteer, hurryPiSteer } from "./pi";
 import { piAdapter } from "./piAdapter";
 import type { HarnessEvent } from "../../core/types";
 import { toolExecutionEndFromEvent } from "./piProtocol";
@@ -464,32 +464,38 @@ describe("Pi live session", () => {
 
   describe("a message that waits for Pi to read it", () => {
     /** Pi's own queue, as it answers over RPC. */
-    const working = async (id: string) => {
+    const working = async (id: string, plugin?: "works" | "cannot") => {
       const events: HarnessEvent[] = [];
       let queue: string[] = [];
+      let isStreaming = false;
+      let ended = false;
       const calls: Record<string, unknown>[] = [];
       const frame = (record: Record<string, unknown>) => mocks.frames[mocks.frames.length - 1]!(record);
       const show = (next: string[]) => { queue = next; frame({ type: "queue_update", steering: queue, followUp: [] }); };
       mocks.request.mockImplementation(async (command: Record<string, unknown>) => {
         calls.push(command);
-        if (command.type === "get_state") return { data: { sessionId: "pi_session", model: { contextWindow: 200_000 } } };
+        if (command.type === "get_state") return { data: { sessionId: "pi_session", isStreaming, model: { contextWindow: 200_000 } } };
         if (command.type === "steer") { show([...queue, String(command.message)]); return { data: { disposition: "queued" } }; }
+        if (command.type === "get_commands") return { data: { commands: plugin ? [{ name: "mid-task" }] : [] } };
+        if (plugin && command.message === "/now") { frame({ type: "extension_ui_request", id: "s", method: "setStatus", statusKey: "mid-task", statusText: "In the background: sleep" }); if (plugin === "works") show([]); }
         if (command.type === "clear_queue") { const steering = queue; show([]); return { data: { steering, followUp: [] } }; }
         return { data: {} };
       });
-      void sendPiTurn({ sessionId: id, cwd: "/repo", model: "pi:default", runtimeMode: "full-access", text: "work", onEvent: (event) => events.push(event) } as Parameters<typeof sendPiTurn>[0]);
+      void sendPiTurn({ sessionId: id, cwd: "/repo", model: "pi:default", runtimeMode: "full-access", text: "work", onEvent: (event) => events.push(event) } as Parameters<typeof sendPiTurn>[0]).then(() => { ended = true; });
       await vi.waitFor(() => expect(calls.some(({ type }) => type === "prompt")).toBe(true));
       const steer = (text: string, messageId: string) => steerPiTurn({ sessionId: id, cwd: "/repo", model: "pi:default", text, messageId });
       const reads = () => events.filter((event) => event.type === "message.read").map((event) => (event as { messageId: string }).messageId);
-      return { steer, reads, calls, show, queue: () => queue };
+      const run = () => frame({ type: "tool_execution_start", toolCallId: "t", toolName: "bash", args: { command: "sleep 9" } });
+      const told = () => calls.map(({ type, message }) => message ?? type);
+      const end = (type: string) => frame({ type });
+      return { events, steer, reads, calls, show, run, told, end, done: () => ended, streaming: (on: boolean) => { isStreaming = on; }, queue: () => queue };
     };
 
-    it("says that it came mid-task, and is reported once Pi has taken it", async () => {
+    it("reaches Pi as it was written, and is reported once Pi has taken it", async () => {
       const pi = await working("pi-wait-1");
       await pi.steer("What is 2+2?", "m1");
       await pi.steer("/skill:look", "m2");
-      expect(pi.queue()[0]).toMatch(/What is 2\+2\?[^]*then go on with the task/);
-      expect(pi.queue()[1]).toBe("/skill:look");
+      expect(pi.queue()).toEqual(["What is 2+2?", "/skill:look"]);
       expect(pi.reads()).toEqual([]);
       pi.show(pi.queue().slice(1));
       expect(pi.reads()).toEqual(["m1"]);
@@ -500,12 +506,69 @@ describe("Pi live session", () => {
       const pi = await working("pi-wait-2");
       for (const [text, id] of [["one", "m1"], ["two", "m2"], ["three", "m3"]]) await pi.steer(text, id);
       expect(await withdrawPiSteer("pi-wait-2", "m2")).toBe(true);
-      expect(pi.queue().map((text) => /one|two|three/.exec(text)![0])).toEqual(["one", "three"]);
+      expect(pi.queue()).toEqual(["one", "three"]);
       expect(pi.reads()).toEqual([]);
       pi.show([]);
       expect(pi.reads()).toEqual(["m1", "m3"]);
       expect(await withdrawPiSteer("pi-wait-2", "m3")).toBe(false);
       await stopPiSession("pi-wait-2");
+    });
+
+    it("is read now with the plugin for it, and Stop then ends the background too", async () => {
+      const pi = await working("pi-now-1", "works");
+      pi.run();
+      await pi.steer("one", "m1");
+      expect(await hurryPiSteer("pi-now-1", "m1")).toBe(true);
+      expect(pi.reads()).toEqual(["m1"]);
+      expect(pi.events).toContainEqual({ type: "background.updated", tasks: ["In the background: sleep"] });
+      await cancelPiTurn("pi-now-1");
+      expect(pi.told().slice(-3)).toEqual(["/mid-task stop", "clear_queue", "abort"]);
+      await stopPiSession("pi-now-1");
+    });
+
+    it("needs Pi stopped without it, and with it when no command runs", async () => {
+      const bare = await working("pi-now-2");
+      bare.run();
+      await bare.steer("one", "m1");
+      expect(await hurryPiSteer("pi-now-2", "m1")).toBe(false);
+      expect(bare.told().at(-1)).toBe("get_commands");
+      await stopPiSession("pi-now-2");
+      const idle = await working("pi-now-3", "works");
+      await idle.steer("one", "m1");
+      expect(await hurryPiSteer("pi-now-3", "m1")).toBe(false);
+      expect(idle.told().slice(-2)).toEqual(["get_commands", "/mid-task interrupted"]);
+      await stopPiSession("pi-now-3");
+    });
+
+    it("needs Pi stopped too when the plugin cannot let the step go", async () => {
+      const pi = await working("pi-now-4", "cannot");
+      pi.run();
+      await pi.steer("one", "m1");
+      expect(await hurryPiSteer("pi-now-4", "m1")).toBe(false);
+      expect(pi.told().slice(-2)).toEqual(["/now", "/mid-task interrupted"]);
+      await stopPiSession("pi-now-4");
+    });
+
+    it("keeps the turn open while Pi goes on after its answer", async () => {
+      const pi = await working("pi-open", "works");
+      pi.streaming(true);
+      pi.end("agent_end");
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      expect(pi.done()).toBe(false);
+      expect(pi.events.map(({ type }) => type)).toContain("message.completed");
+      await pi.steer("one", "m1");
+      pi.end("agent_settled");
+      await vi.waitFor(() => expect(pi.done()).toBe(true));
+      await stopPiSession("pi-open");
+    });
+
+    it("ends the turn with an older Pi, which only says agent_end", async () => {
+      const pi = await working("pi-old");
+      pi.streaming(true);
+      pi.end("agent_end");
+      pi.streaming(false);
+      await vi.waitFor(() => expect(pi.done()).toBe(true), 2_000);
+      await stopPiSession("pi-old");
     });
 
     it("is out of Pi's queue before Stop, which would go on with it", async () => {

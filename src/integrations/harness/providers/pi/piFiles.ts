@@ -11,7 +11,7 @@ import type {
 } from "../../../../features/session-import/model/types";
 import type { HarnessMcpServer, ListMcpServersInput } from "../../core/types";
 
-/** What Pi keeps in its own files (`src-tauri/src/pi_files.rs`). Nothing here starts Pi or writes. */
+/** What Pi keeps in its own files (`src-tauri/src/pi_files.rs`). Only `setPiMidTask` starts Pi, and has it write. */
 async function ask<T>(command: string, args: Record<string, unknown>): Promise<T[]> {
   let answer: unknown;
   try {
@@ -26,6 +26,10 @@ async function ask<T>(command: string, args: Record<string, unknown>): Promise<T
 export const listPiConnectors = ({ cwd }: ListMcpServersInput) => ask<HarnessMcpServer>("pi_connectors", { cwd });
 
 export const listPiPackages = (cwd: string) => ask<string>("pi_packages", { cwd });
+
+/** The plugin that has Pi finish its task after a message in the middle of it (`src-tauri/src/pi_mid_task.rs`). */
+export const hasPiMidTask = async (cwd: string) => (await listPiPackages(cwd)).some((source) => source.includes("pi-mid-task"));
+export const setPiMidTask = (on: boolean) => invoke<void>("pi_mid_task", { on });
 
 export const listPiSessions = async ({ cwd }: ListSessionsInput): Promise<HarnessSessionRow[]> =>
   sanitizeSessionRows(await ask("pi_sessions_list", { cwd }));

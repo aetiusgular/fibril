@@ -35,7 +35,6 @@ import {
   buildPiPrompt,
   buildPiSpawnArgs,
   buildPiSteer,
-  midTask,
   contextFromSessionStats,
   contextFromUsage,
   extensionUiResponse,
@@ -130,6 +129,8 @@ type Live = {
   steering: string[];
   /** Messages Pi has and has not read: the text it keeps them under, and what was sent. */
   unread: { messageId: string; text: string; command: Record<string, unknown> }[];
+  /** The plugin pi-mid-task keeps commands going in the background. */
+  inBackground: boolean;
   cancelled: boolean;
   /** The saved session did not start; the next message tells the new one what was said. */
   begunAnew?: boolean;
@@ -365,7 +366,7 @@ export async function steerTurn(
           buildPiPrompt({ ...input, streaming: true })
       : buildPiSteer;
   const command = buildCommand({
-    text: flavor.id === "pi" ? midTask(message) : message,
+    text: message,
     attachments: input.attachments,
   });
   if (!command.message && !Array.isArray(command.images)) return;
@@ -419,6 +420,35 @@ export async function withdrawSteer(
   // Read while the answer was on its way.
   for (const entry of held) live.onEvent({ type: "message.read", messageId: entry.messageId });
   return taken;
+}
+
+/** How long a message may take to be read once its command has been let go. */
+const HURRY_MS = 3_000;
+
+/**
+ * Has Pi read a message now while its command goes on. That is what the plugin
+ * pi-mid-task adds, if the person has installed it (its README, "For apps").
+ * Without it, or with nothing it can let go, Pi has to be stopped.
+ */
+export async function hurrySteer(
+  flavor: PiFlavor,
+  sessionId: string,
+  messageId: string,
+): Promise<boolean> {
+  const live = stateFor(flavor).liveByThread.get(sessionId);
+  const unread = () => live?.unread.some((entry) => entry.messageId === messageId);
+  if (!live || !unread()) return true;
+  const commands = asRecord((await live.rpc.request({ type: "get_commands" })).data)?.commands;
+  if (!Array.isArray(commands) || !commands.some((command) => asRecord(command)?.name === "mid-task")) return !unread();
+  const tell = (message: string) => live.rpc.request(buildPiPrompt({ text: message }));
+  if ([...live.toolsById.values()].some(({ finished }) => !finished)) {
+    await tell("/now");
+    for (const end = Date.now() + HURRY_MS; unread() && Date.now() < end; )
+      await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  if (!unread()) return true;
+  await tell("/mid-task interrupted");
+  return false;
 }
 
 export function respondApproval(
@@ -479,6 +509,7 @@ export async function cancelTurn(
     question.resolve({ kind: "skipped" });
   live.questions.clear();
   live.unread = [];
+  if (live.inBackground) await live.rpc.request(buildPiPrompt({ text: "/mid-task stop" }), 5_000).catch(() => undefined);
   // `abort` alone goes on with what is queued (rpc-commands.md, clear_queue).
   if (flavor.givesQueueBack) await live.rpc.request({ type: "clear_queue" }, 5_000).catch(() => undefined);
   await live.rpc.request({ type: "abort" }, 5_000).catch(() => undefined);
@@ -644,6 +675,7 @@ async function startLive(
     toolsById: new Map(),
     steering: [],
     unread: [],
+    inBackground: false,
     cancelled: false,
     muteUpdates: false,
     compacting: false,
@@ -1144,8 +1176,33 @@ function handleFrame(
   if (willRetry === true) live.turnError = null;
   if (willRetry === false && !live.compacting && !live.retrying) {
     flushTurnError(flavor, live);
-    void settleTurn(live);
+    void settleWhenIdle(live);
   }
+}
+
+/** How often Pi is asked whether it goes on after all. */
+const IDLE_POLL_MS = 500;
+
+/**
+ * `agent_end` is not the end when a plugin has Pi go on, or keeps the run open
+ * for a command in the background (Pi docs, extensions.md, "Agent events").
+ * `agent_settled` is, but an older Pi and omp do not send it, so Pi is asked.
+ */
+async function settleWhenIdle(live: Live): Promise<void> {
+  const token = live.settleToken;
+  let said = false;
+  while (live.settleToken === token && !live.cancelled && (live.activeTurn || live.turnDone)) {
+    const state = await live.rpc.request({ type: "get_state" }).catch(() => undefined);
+    if (asRecord(state?.data)?.isStreaming !== true) break;
+    if (!said) {
+      said = true;
+      // What it said is whole, so the line under the chat can say that it works on.
+      live.onEvent({ type: "message.completed" });
+      live.onEvent({ type: "reasoning.completed" });
+    }
+    await new Promise((resolve) => setTimeout(resolve, IDLE_POLL_MS));
+  }
+  if (live.settleToken === token) await settleTurn(live);
 }
 
 function flushTurnError(flavor: PiFlavor, live: Live): void {
@@ -1192,6 +1249,11 @@ async function handleExtensionUi(
 ): Promise<void> {
   if (!needsExtensionUiReply(request)) {
     const text = request.title ? extensionUiTitle(request) : "";
+    if (request.method === "setStatus" && request.statusKey === "mid-task") {
+      live.inBackground = !!text;
+      if (!live.muteUpdates) live.onEvent({ type: "background.updated", tasks: text ? [text] : [] });
+      return;
+    }
     if (request.method === "setStatus" && request.statusKey)
       live.onEvent({ type: "status", key: request.statusKey, text });
     else if (text.trim()) live.onEvent({ type: "status", text });

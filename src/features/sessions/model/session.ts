@@ -297,7 +297,7 @@ export type QueuedMessage = {
   soon?: boolean;
   /** The agent has it, and has not read it yet. */
   handed?: boolean;
-  /** The turn was stopped for this message, so the agent is told to go on afterwards. */
+  /** The turn was stopped for this message. */
   stopped?: boolean;
   /** The phone or app request that sent it. */
   appRequestId?: string;

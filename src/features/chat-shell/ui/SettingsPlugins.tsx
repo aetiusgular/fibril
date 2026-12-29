@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { listSkills, type DiscoveredSkill } from "../../../platform/tauri/fs";
 import { pluginControl, pluginRowKey, scopeLabel } from "../../claude-plugins/model/pluginCli";
 import { setPluginEnabled, useClaudePlugins } from "../../claude-plugins/model/plugins";
@@ -12,6 +13,8 @@ import { getCachedMcpSettings, loadMcpSettings, subscribeMcpSettings, type McpSe
 import type { SettingsSectionId } from "../../settings/model/settings";
 import { loadDisabledSkillPaths, saveDisabledSkillPaths, SKILLS_CHANGE_EVENT } from "../../skills/model/skills";
 import { setConnection, useShellSettings } from "../model/shellSettings";
+import { isHarnessAvailable } from "../../../integrations/harness/core/availability";
+import { hasPiMidTask, setPiMidTask } from "../../../integrations/harness/providers/pi/piFiles";
 import { Switch } from "./SettingsPages";
 import { useOpenFullSettings } from "./SettingsWindow";
 import { ShellIcon } from "./ShellIcon";
@@ -154,6 +157,7 @@ export function PluginSettings({ tab, cwd, onSelect }: { tab: Tab; cwd: string; 
       ) : null}
       {tab === "plugins" ? (
         <ul aria-label="Plugins" className="pt-1">
+          <PiMidTask cwd={cwd} />
           {list.map((plugin) => {
             const key = pluginRowKey(plugin);
             const control = pluginControl(plugin);
@@ -170,6 +174,49 @@ export function PluginSettings({ tab, cwd, onSelect }: { tab: Tab; cwd: string; 
         </ul>
       ) : null}
     </>
+  );
+}
+
+const PI_MID_TASK = "https://github.com/aetiusgular/pi-mid-task";
+
+/** The one plugin this app knows for Pi. Pi's own menus leave this to the person, and so does this. */
+function PiMidTask({ cwd }: { cwd: string }) {
+  const [on, setOn] = useState<boolean>();
+  const [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [error, setError] = useState("");
+  const there = isHarnessAvailable("pi");
+  useEffect(() => {
+    let live = true;
+    if (there) hasPiMidTask(cwd).then((found) => live && setOn(found), (reason) => live && setError(String(reason)));
+    return () => { live = false; };
+  }, [cwd, there]);
+  if (!there) return null;
+  const change = async (next: boolean) => {
+    setBusy(true);
+    setError("");
+    try {
+      await setPiMidTask(next);
+      setOn(next);
+    } catch (reason) {
+      setError(String(reason instanceof Error ? reason.message : reason));
+    }
+    setBusy(false);
+  };
+  return (
+    <Row
+      name="pi-mid-task" note="Pi answers a message you send while it works, then finishes its task" count="For Pi, every project"
+      state={busy ? (on ? "Removing…" : "Installing…") : on ? "Installed" : ""} open={open} onOpen={() => setOpen(!open)}
+      control={<Switch label="pi-mid-task" on={!!on} disabled={busy || on === undefined} onChange={(next) => void change(next)} />}
+    >
+      {open ? (
+        <div className="cs-selectable pl-[50px] pt-2 text-[13px] leading-[19px] text-cs-muted">
+          <p>It tells Pi's model that your message came in the middle of a task, and lets Send now leave a running command going in the background. Without it Pi gets just your words, may drop its task, and Send now stops the command.</p>
+          <p className="pt-1.5">It wraps Pi's bash, works in Pi's terminal too, and counts for chats opened from now on. On another machine, run <span className="font-mono text-xs">pi install</span> there. <button type="button" className="underline" onClick={() => void openUrl(PI_MID_TASK)}>What it does</button></p>
+        </div>
+      ) : null}
+      {error ? <p role="alert" className="cs-selectable pl-[50px] pt-1 text-[13px] text-cs-wait">{error}</p> : null}
+    </Row>
   );
 }
 
