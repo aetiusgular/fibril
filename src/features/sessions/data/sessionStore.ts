@@ -152,6 +152,16 @@ export function shouldPersistSession(session: Session): boolean {
   );
 }
 
+/** How often a chat you look at is saved while its agent works. */
+const SAVED_EVERY_MS = 60_000;
+
+/**
+ * Whether a running turn is due to be saved. One can last for hours, so it is
+ * not left for its end: once a minute, and whenever only the background works.
+ */
+export const dueWhileBusy = (session: Session, savedAt: number | undefined, now = Date.now()): boolean =>
+  !!session.backgroundTasks?.length || now - (savedAt ?? 0) >= SAVED_EVERY_MS;
+
 /** Matches Rust `validate_id` — a path here fails the whole upsert. */
 export function isPersistableId(value: string): boolean {
   return /^[A-Za-z0-9_-]+$/.test(value);

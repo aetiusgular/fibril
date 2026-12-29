@@ -13,8 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Send now, on a message that waits. Claude Code answers it at once while its running command goes on in the background. Any other agent is stopped for it.
 - A plugin for Pi, if you want it, under Settings, Plugins: [pi-mid-task](https://github.com/aetiusgular/pi-mid-task). With it Pi answers a message sent in the middle of a task and then finishes the task, and Send now leaves a running command going. Without it Pi gets just your words.
 
+- A Pi chat goes on until its subagents are done, with the plugin [pi-subagents](https://www.npmjs.com/package/pi-subagents). Pi reads each report by itself, you can write meanwhile, and Stop ends the subagents too. Before, the turn ended with Pi's first answer and a report waited until you wrote again.
+
 ### Changed
 
+- A chat you look at is saved once a minute while its agent works, not only at the end.
 - A message you send while the agent works waits in the chat, under what the agent is doing, until the agent has read it. Until then you can change it, copy it or discard it. Up in an empty message box goes to it.
 - An agent that takes no messages while it works now gets yours when it is done.
 

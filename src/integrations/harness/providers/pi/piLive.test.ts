@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   close: vi.fn(),
@@ -460,6 +460,119 @@ describe("Pi live session", () => {
       { type: "status", key: "caveman", text: "" },
     ]);
     await stopPiSession("pi-caveman");
+  });
+
+  describe("helpers that work on after Pi's answer", () => {
+    const chat = async (id: string) => {
+      const events: HarnessEvent[] = [];
+      const calls: Record<string, unknown>[] = [];
+      let ended = false;
+      mocks.request.mockImplementation(async (command: Record<string, unknown>) => {
+        calls.push(command);
+        return { data: command.type === "get_state" ? { sessionId: "pi_session", isStreaming: false } : {} };
+      });
+      const frame = (record: Record<string, unknown>) => mocks.frames[mocks.frames.length - 1]!(record);
+      void sendPiTurn({ sessionId: id, cwd: "/repo", model: "pi:default", runtimeMode: "full-access", text: "work", onEvent: (event) => events.push(event) } as Parameters<typeof sendPiTurn>[0]).then(() => { ended = true; });
+      await vi.waitFor(() => expect(calls.some(({ type }) => type === "prompt")).toBe(true));
+      const list = (...runs: [string, string][]) =>
+        frame({ type: "extension_ui_request", id: "w", method: "setWidget", widgetKey: "subagent-async", ...(runs.length ? { widgetLines: [`PI_SUBAGENT_ASYNC_JSON:${JSON.stringify({ runs: runs.map(([run, state]) => ({ id: run, label: `the ${run}`, state })) })}`] } : {}) });
+      const settle = () => { frame({ type: "agent_end", willRetry: false }); frame({ type: "agent_settled" }); };
+      const wake = (...runs: string[]) => { frame({ type: "agent_start" }); frame({ type: "message_start", message: { role: "custom", customType: "subagent-notify", details: { runs: runs.map((runId) => ({ runId, status: "completed" })) } } }); };
+      const later = async (ms = 30) => { await vi.advanceTimersByTimeAsync(ms); };
+      const said = () => calls.map(({ type, message }) => (message ? `${type}: ${message}` : type));
+      return { events, frame, list, settle, wake, later, said, calls, done: () => ended };
+    };
+    beforeEach(() => { vi.useFakeTimers({ shouldAdvanceTime: true }); });
+    afterEach(() => { vi.useRealTimers(); });
+
+    it("keeps the turn open until the turn after the last one", async () => {
+      const pi = await chat("pi-help-1");
+      pi.list(["builder", "queued"], ["reviewer", "running"]);
+      pi.settle();
+      await pi.later(3_600_000);
+      expect(pi.done()).toBe(false);
+      expect(pi.events.map(({ type }) => type)).toContain("message.completed");
+      expect(pi.events).toContainEqual({ type: "background.updated", tasks: ["the builder", "the reviewer"] });
+      pi.list(["builder", "complete"], ["reviewer", "running"]);
+      await pi.later(100);
+      pi.wake("builder");
+      pi.settle();
+      await pi.later(60_000);
+      expect(pi.done()).toBe(false);
+      pi.list(["builder", "complete"], ["reviewer", "failed"]);
+      await pi.later(1_000);
+      expect(pi.done()).toBe(false);
+      pi.wake("reviewer");
+      await pi.later(20_000);
+      expect(pi.done()).toBe(false);
+      pi.settle();
+      await vi.waitFor(() => expect(pi.done()).toBe(true));
+      expect(pi.events.filter(({ type }) => type === "background.updated").at(-1)).toEqual({ type: "background.updated", tasks: [] });
+      await stopPiSession("pi-help-1");
+    });
+
+    it("waits for the wake when a helper ends just as Pi settles", async () => {
+      const pi = await chat("pi-help-2");
+      pi.list(["builder", "running"]);
+      pi.list(["builder", "complete"]);
+      pi.settle();
+      await pi.later(100);
+      expect(pi.done()).toBe(false);
+      pi.wake("builder");
+      pi.settle();
+      await vi.waitFor(() => expect(pi.done()).toBe(true));
+      await stopPiSession("pi-help-2");
+    });
+
+    it("does not wait for good for a wake that never comes, or a list that is gone", async () => {
+      const pi = await chat("pi-help-3");
+      pi.list(["builder", "running"]);
+      pi.settle();
+      pi.list();
+      await pi.later(9_000);
+      expect(pi.done()).toBe(false);
+      await pi.later(1_500);
+      await vi.waitFor(() => expect(pi.done()).toBe(true));
+      await stopPiSession("pi-help-3");
+    });
+
+    it("lets the person write meanwhile: an idle Pi reads a prompt, not its queue", async () => {
+      const pi = await chat("pi-help-4");
+      pi.list(["builder", "running"]);
+      pi.settle();
+      await pi.later();
+      await steerPiTurn({ sessionId: "pi-help-4", cwd: "/repo", model: "pi:default", text: "How far?", messageId: "m1" });
+      expect(pi.calls.at(-1)).toMatchObject({ type: "prompt", message: "How far?", streamingBehavior: "steer" });
+      expect(pi.events).toContainEqual({ type: "message.read", messageId: "m1" });
+      pi.frame({ type: "agent_start" });
+      pi.settle();
+      await pi.later(1_000);
+      expect(pi.done()).toBe(false);
+      await stopPiSession("pi-help-4");
+    });
+
+    it("ends the helpers and the turn on Stop", async () => {
+      const pi = await chat("pi-help-5");
+      pi.list(["builder", "running"], ["reviewer", "complete"]);
+      pi.settle();
+      await pi.later();
+      await cancelPiTurn("pi-help-5");
+      expect(pi.said().slice(-3)).toEqual(["prompt: /subagents-stop builder", "clear_queue", "abort"]);
+      await vi.waitFor(() => expect(pi.done()).toBe(true));
+      await stopPiSession("pi-help-5");
+    });
+
+    it("shows a helper as working until its run has ended", async () => {
+      const pi = await chat("pi-help-6");
+      pi.frame({ type: "tool_execution_start", toolCallId: "c1", toolName: "subagent", args: { agent: "worker", task: "Build it" } });
+      pi.list(["r1", "running"]);
+      pi.frame({ type: "tool_execution_end", toolCallId: "c1", toolName: "subagent", result: { content: [], details: { asyncId: "r1", results: [] } } });
+      const row = () => pi.events.filter((event) => event.type === "tool.updated" && event.callId === "c1").at(-1);
+      expect(row()).toMatchObject({ kind: "agent", status: "in_progress" });
+      pi.list(["r1", "failed"]);
+      expect(row()).toMatchObject({ kind: "agent", status: "failed" });
+      await stopPiSession("pi-help-6");
+    });
   });
 
   describe("a message that waits for Pi to read it", () => {

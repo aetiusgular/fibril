@@ -24,6 +24,7 @@ import {
 } from "../../core/child";
 import type { PiFlavor } from "./piFlavor";
 import { PiRpc } from "./piClient";
+import { PiBackground } from "./piBackground";
 import { piSubagentEvents } from "./piSubagents";
 import { beginAnew } from "../../core/recap";
 import { exitReason } from "./piText";
@@ -129,8 +130,15 @@ type Live = {
   steering: string[];
   /** Messages Pi has and has not read: the text it keeps them under, and what was sent. */
   unread: { messageId: string; text: string; command: Record<string, unknown> }[];
-  /** The plugin pi-mid-task keeps commands going in the background. */
-  inBackground: boolean;
+  /** The plugin pi-mid-task keeps commands going in the background, and says which. */
+  inBackground: string;
+  /** Helpers that work in processes of their own. */
+  background: PiBackground;
+  /** The row in the chat for each of them, by its run. */
+  helperRows: Map<string, { callId: string; title: string }>;
+  /** Pi has nothing more to say, and the turn is kept open for them. */
+  resting: boolean;
+  restTimer?: ReturnType<typeof setTimeout>;
   cancelled: boolean;
   /** The saved session did not start; the next message tells the new one what was said. */
   begunAnew?: boolean;
@@ -365,10 +373,10 @@ export async function steerTurn(
       ? (input: Parameters<typeof buildPiPrompt>[0]) =>
           buildPiPrompt({ ...input, streaming: true })
       : buildPiSteer;
-  const command = buildCommand({
-    text: message,
-    attachments: input.attachments,
-  });
+  // What a Pi at rest gets into its queue stays there until something else wakes it.
+  const command = live.resting
+    ? buildPiPrompt({ text: message, attachments: input.attachments, streaming: true })
+    : buildCommand({ text: message, attachments: input.attachments });
   if (!command.message && !Array.isArray(command.images)) return;
   await give(live, command, input.messageId);
 }
@@ -509,6 +517,9 @@ export async function cancelTurn(
     question.resolve({ kind: "skipped" });
   live.questions.clear();
   live.unread = [];
+  leaveRest(live);
+  // Stop means the whole run. A helper would go on in its own process.
+  await Promise.all(live.background.stop().map((text) => live.rpc.request(buildPiPrompt({ text }), 5_000).catch(() => undefined)));
   if (live.inBackground) await live.rpc.request(buildPiPrompt({ text: "/mid-task stop" }), 5_000).catch(() => undefined);
   // `abort` alone goes on with what is queued (rpc-commands.md, clear_queue).
   if (flavor.givesQueueBack) await live.rpc.request({ type: "clear_queue" }, 5_000).catch(() => undefined);
@@ -528,6 +539,7 @@ export async function stopSession(
   const live = liveByThread.get(sessionId);
   liveByThread.delete(sessionId);
   if (live) {
+    clearTimeout(live.restTimer);
     live.muteUpdates = true;
     live.settleToken += 1;
     for (const [, pending] of live.approvals) pending.resolve("deny");
@@ -675,7 +687,10 @@ async function startLive(
     toolsById: new Map(),
     steering: [],
     unread: [],
-    inBackground: false,
+    inBackground: "",
+    background: new PiBackground(),
+    helperRows: new Map(),
+    resting: false,
     cancelled: false,
     muteUpdates: false,
     compacting: false,
@@ -701,6 +716,7 @@ async function startLive(
     (code) => {
       const ended = new Error(exitReason(flavor.label, printed));
       rpc.close(ended);
+      clearTimeout(live.restTimer);
       liveByThread.delete(input.sessionId);
       const current = liveRef.current;
       if (!current?.muteUpdates) {
@@ -923,6 +939,10 @@ function handleFrame(
     }
     return;
   }
+  if (rec.type === "extension_ui_request" && rec.method === "setWidget" && rec.widgetKey === "subagent-async") {
+    noteHelpers(live, rec.widgetLines);
+    return;
+  }
   const ui = parseExtensionUiRequest(rec);
   if (ui) {
     void handleExtensionUi(flavor, sessionId, live, ui);
@@ -1034,6 +1054,15 @@ function handleFrame(
     }
     if (type === "agent_end" && rec.isTerminal === false) return;
   }
+  if (type === "agent_start") {
+    leaveRest(live);
+    // Pi goes on by itself while the end of its last answer is being noted.
+    if (live.settling) {
+      live.settling = false;
+      live.settleToken += 1;
+    }
+  }
+  if (type === "message_start") live.background.told(rec.message);
   if (type === "compaction_start") live.compacting = true;
   if (type === "compaction_end") live.compacting = false;
   if (type === "auto_retry_start") live.retrying = true;
@@ -1162,13 +1191,18 @@ function handleFrame(
           execEnd.isError,
         ))
           live.onEvent(event);
+        const run = stringField(asRecord(asRecord(rec.result)?.details), "asyncId");
+        if (run) {
+          live.helperRows.set(run, { callId: tool.id, title: stringField(tool.input, "description") ?? stringField(tool.input, "task") ?? tool.title });
+          showHelper(live, run);
+        }
       }
     }
   }
 
   if (isAgentSettled(rec)) {
     flushTurnError(flavor, live);
-    void settleTurn(live);
+    settleOrRest(live);
     return;
   }
   const willRetry = agentEndWillRetry(rec);
@@ -1202,7 +1236,61 @@ async function settleWhenIdle(live: Live): Promise<void> {
     }
     await new Promise((resolve) => setTimeout(resolve, IDLE_POLL_MS));
   }
-  if (live.settleToken === token) await settleTurn(live);
+  if (live.settleToken === token) settleOrRest(live);
+}
+
+/** Ends the turn, unless helpers work on: Pi starts again by itself once one has ended. */
+function settleOrRest(live: Live): void {
+  if (live.settling || live.cancelled || live.muteUpdates) return;
+  if (!live.activeTurn && !live.turnDone) return;
+  const wait = live.background.wait();
+  clearTimeout(live.restTimer);
+  if (!wait) {
+    leaveRest(live);
+    void settleTurn(live);
+    return;
+  }
+  if (!live.resting) {
+    live.resting = true;
+    live.onEvent({ type: "message.completed" });
+    live.onEvent({ type: "reasoning.completed" });
+  }
+  showBackground(live);
+  if (Number.isFinite(wait)) live.restTimer = setTimeout(() => settleOrRest(live), wait);
+}
+
+function leaveRest(live: Live): void {
+  clearTimeout(live.restTimer);
+  if (!live.resting) return;
+  live.resting = false;
+  showBackground(live);
+}
+
+function showBackground(live: Live): void {
+  if (live.muteUpdates) return;
+  const tasks = [...(live.inBackground ? [live.inBackground] : []), ...(live.resting ? live.background.names() : [])];
+  live.onEvent({ type: "background.updated", tasks });
+}
+
+function noteHelpers(live: Live, lines: unknown): void {
+  const changed = live.background.list(lines);
+  if (!changed.length || live.muteUpdates) return;
+  for (const { id } of changed) showHelper(live, id);
+  if (live.resting) settleOrRest(live);
+}
+
+/** A helper's row says that it works until its run has ended, not until it was sent off. */
+function showHelper(live: Live, run: string): void {
+  const row = live.helperRows.get(run);
+  const state = live.background.state(run);
+  if (!row || !state) return;
+  live.onEvent({
+    type: "tool.updated",
+    callId: row.callId,
+    kind: "agent",
+    title: row.title,
+    status: state === "queued" || state === "running" ? "in_progress" : state === "complete" ? "completed" : "failed",
+  });
 }
 
 function flushTurnError(flavor: PiFlavor, live: Live): void {
@@ -1250,8 +1338,8 @@ async function handleExtensionUi(
   if (!needsExtensionUiReply(request)) {
     const text = request.title ? extensionUiTitle(request) : "";
     if (request.method === "setStatus" && request.statusKey === "mid-task") {
-      live.inBackground = !!text;
-      if (!live.muteUpdates) live.onEvent({ type: "background.updated", tasks: text ? [text] : [] });
+      live.inBackground = text;
+      showBackground(live);
       return;
     }
     if (request.method === "setStatus" && request.statusKey)

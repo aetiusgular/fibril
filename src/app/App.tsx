@@ -594,6 +594,7 @@ import {
   setSessionArchived,
   setSessionPinned,
   shouldPersistSession,
+  dueWhileBusy,
   upsertSession,
   flushSessionWrites,
   type SessionSummary,
@@ -1765,6 +1766,7 @@ function Workspace({
   const turnGen = useRef(new Map<string, number>());
   const editedResends = useRef(createEditedResendCoordinator()).current;
   const lastPersisted = useRef(new Map<string, string>());
+  const lastSavedAt = useRef(new Map<string, number>());
   const lastBoundProvider = useRef(new Map<string, string>());
   const lastPersistedUserBlock = useRef(new Map<string, string>());
   const inFlightSyncKey = useRef<string | null>(null);
@@ -2512,6 +2514,7 @@ function Workspace({
             parked ||
             newlyBound ||
             newUserTurn ||
+            dueWhileBusy(session, lastSavedAt.current.get(session.id)) ||
             !lastPersisted.current.has(session.id))
         ) {
           pendingPersist.current.set(session.id, session);
@@ -2537,6 +2540,7 @@ function Workspace({
               return;
             const fingerprint = persistFingerprint(session);
             if (lastPersisted.current.get(session.id) === fingerprint) return;
+            lastSavedAt.current.set(session.id, Date.now());
             const summary = await upsertSession(session).catch(() => null);
             if (!summary) return;
             lastPersisted.current.set(session.id, fingerprint);

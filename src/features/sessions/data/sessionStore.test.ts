@@ -14,6 +14,7 @@ import {
 import {
   backfillClaudeShellCommands,
   backfillCodexShellCommands,
+  dueWhileBusy,
   isPersistableId,
   persistFingerprint,
   sanitizeSessionForPersist,
@@ -27,6 +28,14 @@ it("persists sidebar visibility without making the session ephemeral", () => {
   expect(shouldPersistSession(hidden)).toBe(true);
   expect(sanitizeSessionForPersist(hidden).sidebarHidden).toBe(true);
   expect(persistFingerprint(hidden)).not.toBe(persistFingerprint(session));
+});
+
+it("saves a turn that lasts, once a minute and when only its helpers work", () => {
+  const session = { ...newSession("pi", "/tmp"), busy: true };
+  expect(dueWhileBusy(session, undefined, 100_000)).toBe(true);
+  expect(dueWhileBusy(session, 100_000, 130_000)).toBe(false);
+  expect(dueWhileBusy(session, 100_000, 160_000)).toBe(true);
+  expect(dueWhileBusy({ ...session, backgroundTasks: ["reviewer"] }, 100_000, 101_000)).toBe(true);
 });
 
 it("saves extra folders on the first user block, where the store keeps them", () => {
