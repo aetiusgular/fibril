@@ -41,7 +41,7 @@ export function onTheirClock<T>(zone: string, work: () => T): T {
   }
 }
 
-const zoneExists = (zone: string) => {
+export const zoneExists = (zone: string) => {
   try {
     new Intl.DateTimeFormat("en", { timeZone: zone });
     return true;
@@ -86,6 +86,8 @@ function parseTrigger(value: unknown): AutomationTrigger {
 export class HostTasks {
   private timer?: ReturnType<typeof setTimeout>;
   private closed = false;
+  /** Told the name of a task whose run could not even begin. */
+  onTrouble?: (name: string) => void;
 
   constructor(
     private readonly store: HostStore,
@@ -276,14 +278,15 @@ export class HostTasks {
       return this.keepRun({ ...run, status: "skipped", completedAt: Date.now(), error: "Its chat was busy." });
     }
     this.keepRun(run);
-    void this.begin(task, run).catch((reason) =>
+    void this.begin(task, run).catch((reason) => {
       this.keepRun({
         ...run,
         status: "failed",
         completedAt: Date.now(),
         error: reason instanceof Error ? reason.message : String(reason),
-      }),
-    );
+      });
+      this.onTrouble?.(task.name);
+    });
     return run;
   }
 

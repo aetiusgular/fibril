@@ -238,19 +238,22 @@ export async function notifySession(
   });
 }
 
+/** With `phoned`, the phone has heard of it from the machine the chat is on. */
 export function announceSessionFinished(
   session: Session,
   sessionVisible: boolean,
+  phoned = false,
 ): Promise<void> {
-  return announceSession(session, "finished", sessionVisible);
+  return announceSession(session, "finished", sessionVisible, phoned);
 }
 
 export function announceSessionInput(
   session: Session,
   event: InputNotificationEvent,
   sessionVisible: boolean,
+  phoned = false,
 ): Promise<void> {
-  return announceSession(session, event, sessionVisible);
+  return announceSession(session, event, sessionVisible, phoned);
 }
 
 /** One policy decision covers both the OS banner and its in-app sound fallback. */
@@ -258,6 +261,7 @@ async function announceSession(
   session: Session,
   event: NotificationEvent,
   sessionVisible: boolean,
+  phoned: boolean,
 ): Promise<void> {
   if (session.inboxAsk) return;
   const occurredAt = Date.now();
@@ -274,6 +278,7 @@ async function announceSession(
     event,
     sessionVisible,
     subject,
+    phoned,
   );
   if (!sent && !(!mayAlert(finished ? "finished" : "needs")))
     playCue(finished ? "turnFinished" : "inputRequested", subject);
@@ -284,12 +289,13 @@ async function notifyProjectSession(
   event: NotificationEvent,
   sessionVisible: boolean,
   subject: NotificationSubject,
+  phoned = false,
 ): Promise<boolean> {
   if (!allowsProjectNotification(subject)) return false;
   const kind = event === "finished" ? "finished" : "needs";
   if (!mayAlert(kind)) return false;
   // The chat's name and nothing from inside it, and only to a topic you typed.
-  if (!(windowFocused && sessionVisible))
+  if (!phoned && !(windowFocused && sessionVisible))
     sendToPhone(
       `${kind === "needs" ? "Needs you" : "Finished"}: ${sessionDisplayTitle(session.title, session.harness)}`,
     );

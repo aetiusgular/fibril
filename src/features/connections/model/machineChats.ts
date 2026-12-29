@@ -12,6 +12,7 @@ import {
   useRemoteMachines,
 } from "./connections";
 import { forgetKeptChat, forgetKeptChats } from "./keptChats";
+import { tellMachineAboutPhone } from "./machinePhone";
 import type {
   HostOverview,
   HostProject,
@@ -41,6 +42,8 @@ export type MachineChat = {
   /** A bot said that there is nothing to report. */
   quiet?: boolean;
   error?: string;
+  /** The machine has told the phone of its latest change. */
+  phoned?: boolean;
   /** Enough of the chat for a card or a notification while it is not open here. */
   session: Session;
 };
@@ -177,6 +180,7 @@ function rebuild(tell = false) {
         runId: chat.runId,
         lastLine: chat.lastLine ?? "",
         ...(chat.error ? { error: chat.error } : {}),
+        ...((chat.phonedAt ?? 0) >= chat.updatedAt ? { phoned: true } : {}),
       });
     }
   }
@@ -233,7 +237,8 @@ const outdated = new Set<string>();
 export const machineIsOutdated = (environmentId: string) => outdated.has(environmentId);
 
 const watching = new Map<string, { count: number; stop: () => void }>();
-function watch({ id, environmentId }: RemoteMachine): () => void {
+function watch(machine: RemoteMachine): () => void {
+  const { id, environmentId } = machine;
   const running = watching.get(id);
   if (running) running.count++;
   else {
@@ -251,6 +256,7 @@ function watch({ id, environmentId }: RemoteMachine): () => void {
         outdated.delete(environmentId);
         reportRemoteMachineStatus(id, true);
         if (!stopped) takeOverview(environmentId, overview);
+        void tellMachineAboutPhone(machine);
       } catch (reason) {
         const old = /Unsupported host method/.test(String(reason));
         if (old) outdated.add(environmentId);

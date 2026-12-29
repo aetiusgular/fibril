@@ -121,6 +121,8 @@ export type HostSessionSummary = Omit<
   needsInput?: boolean;
   /** What the last turn ended with, when it failed. */
   error?: string;
+  /** When the machine itself told the phone about it, because Fibril was away. */
+  phonedAt?: number;
   /** The first line of the last reply. */
   lastLine?: string;
   /** The last reply says that there is nothing to report. The one before it that did ended then. */

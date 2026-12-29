@@ -32,6 +32,15 @@ beforeEach(() => {
 });
 
 describe("chats on a machine", () => {
+  it("say of their news whether the machine has told the phone", async () => {
+    const chats = await start();
+    const news: unknown[] = [];
+    chats.onMachineNews(({ kind, chat: { phoned } }) => news.push([kind, !!phoned]));
+    chats.takeOverview("rig", overview(chat("a", { status: "running" }), chat("b", { status: "running" })));
+    chats.takeOverview("rig", overview(chat("a", { updatedAt: 200, phonedAt: 201 }), chat("b", { updatedAt: 200, phonedAt: 150 })));
+    expect(news).toEqual([["finished", true], ["finished", false]]);
+  });
+
   it("are listed under their folder there, with the worktree they run in", async () => {
     const chats = await start();
     chats.takeOverview("rig", overview(chat("a", { cwd: "/home/node/kit-trees/a", pinned: true })));

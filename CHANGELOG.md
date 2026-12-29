@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A Pi chat goes on until its subagents are done, with the plugin [pi-subagents](https://www.npmjs.com/package/pi-subagents). Pi reads each report by itself, you can write meanwhile, and Stop ends the subagents too. Before, the turn ended with Pi's first answer and a report waited until you wrote again.
 - A scheduled task that goes on in one lasting chat can skip a run while that chat is busy, whoever keeps it busy. Until now it always started another chat, and that is still the default.
 - A chat can go on by itself, under By itself in the plus menu, off until you switch it on. After a usage limit it continues once the limit has reset, on your computer and on a machine. After a restart, a chat on a machine is told what happened, looks at what was done and continues. After three times in a row without a finished turn it stops and says so.
+- A machine tells your phone itself while Fibril is not connected: a chat is done, failed, needs you or met a usage limit. It follows the alerts and quiet hours you chose in Settings.
 - A usage limit in a chat on a machine has its buttons now: resume, resume at reset and dismiss did nothing there. The time of the reset is read from the agent's own words where it comes with no other sign.
 
 ### Changed

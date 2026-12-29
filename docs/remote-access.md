@@ -34,6 +34,19 @@ A task in a project on a machine is started by that machine, also while Fibril i
 - A run the machine missed because it was off is made up for once, up to twelve hours later. After that it is listed as skipped.
 - A run is skipped as well when the one before it has not ended.
 
+## Going on by itself
+
+Under **By itself** in the plus menu of a chat on a machine, each off until you switch it on:
+
+- **Go on after a usage limit:** the chat continues once the limit has reset. If the agent does not say when that is, it tries after one hour, then two, then three.
+- **Go on after a restart:** if the machine or its program starts again in the middle of a turn, the agent is told so, looks at what was already done and continues.
+
+After three times in a row without a finished turn the chat stops and says so.
+
+## Alerts on your phone
+
+If you have switched on phone alerts in Settings, a machine sends them itself while Fibril is not connected, up to a minute and a half later. It follows the same choices and quiet hours. An alert goes through ntfy.sh, a public server, and holds the chat's name and nothing from inside it.
+
 ## When the machine is away
 
 The sign turns to the color for waiting, and a line above the message box says why: the machine can't be reached, or it can and the host program is not running. **Reconnect** or **Start it** is right there. Your message stays in the box until the machine is back, and the chat then catches up by itself.
@@ -61,7 +74,6 @@ If SSH wants you to open a page first, as Tailscale does in check mode, Reconnec
 - Scheduled tasks that start on an event, such as a new pull request. Those that start at a time do.
 - Connectors added in Fibril, and agents added by their command.
 - Editing your last message.
-- Phone alerts while this computer is off.
 - Standing rules for git commands and package scripts. Those always ask, unless the chat is set to Never ask.
 
 ## Take it off again

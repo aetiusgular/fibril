@@ -232,9 +232,12 @@ it("keeps a project that has a task", async () => {
 it("says why a run could not begin", async () => {
   // Not a repository, so there is no worktree to make.
   const saved = await task({ ownWorktree: true });
+  const trouble = vi.fn();
+  tasks.onTrouble = trouble;
   tasks.runNow(saved.id);
   await ended("failed");
   expect(run().error).toBeTruthy();
+  expect(trouble).toHaveBeenCalledWith("Check main");
   expect(turns).toEqual([]);
 });
 

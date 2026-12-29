@@ -472,8 +472,8 @@ export class HostEngine {
   onSettled?: (sessionId: string, end: TurnEnd) => void;
   /** Told what a chat is like whenever it is not at work and something about it changed. */
   onAtRest?: (value: HostSession) => void;
-  /** Told when a chat no longer goes on by itself. */
-  onGaveUp?: (sessionId: string) => void;
+  /** Told what a person who is away would want to know. */
+  onNews?: (value: HostSession, what: "finished" | "failed" | "needs" | "limit" | "gaveUp") => void;
   /** What the latest turn of each chat changed. */
   readonly turns: Turns;
 
@@ -602,6 +602,14 @@ export class HostEngine {
     }
   }
 
+  private news(value: HostSession, what: Parameters<NonNullable<HostEngine["onNews"]>>[1]): void {
+    try {
+      this.onNews?.(value, what);
+    } catch (error) {
+      console.error("Telling the news failed:", error instanceof Error ? error.message : "unknown error");
+    }
+  }
+
   private retrySettlement(
     id: string,
     runId: string,
@@ -650,7 +658,7 @@ export class HostEngine {
 
   giveUp(id: string, text: string): void {
     const value = this.store.session(id);
-    this.save(
+    const saved = this.save(
       {
         ...value,
         cutOff: undefined,
@@ -662,7 +670,7 @@ export class HostEngine {
       },
       { type: "gaveUp" },
     );
-    this.onGaveUp?.(id);
+    this.news(saved, "gaveUp");
   }
 
   command(raw: unknown, unasked = false): CommandReceipt {
@@ -1332,7 +1340,11 @@ export class HostEngine {
         if (persisted.providerSessionId)
           provider.bind(session.id, persisted.providerSessionId, persisted.cwd);
         this.sendQueued(session.id);
-        if (!this.closing && !this.running.has(session.id)) this.onAtRest?.(this.store.session(session.id));
+        if (this.closing || this.running.has(session.id)) return;
+        const rested = this.store.session(session.id);
+        this.onAtRest?.(rested);
+        if (active.cancelled) return;
+        this.news(rested, rested.session.usageLimit ? "limit" : error || lastTurnError(rested.session.blocks) ? "failed" : "finished");
       })
       .catch((error) => {
         clearTimeout(this.live.get(session.id)?.timer);
@@ -1347,6 +1359,10 @@ export class HostEngine {
 
   private event(id: string, runId: string, event: HarnessEvent): void {
     this.apply(id, runId, event);
+    if (event.type === "approval.requested" || event.type === "question.asked") {
+      const live = this.live.get(id);
+      if (live?.value.runId === runId) this.news(live.value, "needs");
+    }
     if (endsStep(event)) this.waiting.give(id, true);
   }
 

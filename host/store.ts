@@ -56,6 +56,16 @@ export class HostStore {
     );
   }
 
+  /** Something the host keeps about itself. */
+  setting(key: string): string | undefined {
+    const row = this.db.prepare("SELECT value FROM metadata WHERE key=?").get(`setting:${key}`);
+    return row ? String(row.value) : undefined;
+  }
+
+  setSetting(key: string, value: string): void {
+    this.db.prepare("INSERT INTO metadata VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(`setting:${key}`, value);
+  }
+
   transaction<T>(fn: () => T): T {
     this.db.exec("BEGIN IMMEDIATE");
     try {

@@ -100,7 +100,7 @@ it("tries at longer and longer times when nobody knows the reset, and stops afte
   await begun(1);
   await limited();
   const said = vi.fn();
-  engine.onGaveUp = said;
+  engine.onNews = (_, what) => void (what === "gaveUp" && said());
   let now = Date.now();
   for (const [hours, count] of [[1, 2], [2, 3], [3, 4]]) {
     goOn.look(now + (hours * 60 - 5) * MINUTE);

@@ -2234,7 +2234,7 @@ function Workspace({
         const { id } = chat.row;
         const onScreen = shownChatsRef.current.has(id);
         if (kind === "finished") {
-          void announceSessionFinished(chat.session, onScreen);
+          void announceSessionFinished(chat.session, onScreen, chat.phoned);
           return;
         }
         // One that is open here asks through its own pane.
@@ -2242,7 +2242,7 @@ function Workspace({
         for (const { event } of pendingInputNotifications([
           chat.session,
         ]).values()) {
-          void announceSessionInput(chat.session, event, onScreen);
+          void announceSessionInput(chat.session, event, onScreen, chat.phoned);
           return;
         }
       }),

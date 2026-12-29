@@ -18,6 +18,7 @@ import {
   type RemoteProvider,
 } from "../src/features/connections/model/protocol";
 import { HostEngine } from "./engine";
+import { HostPhone } from "./phone";
 import { HostTasks } from "./tasks";
 import { program } from "./program";
 import { writeAttachmentChunk, readAttachmentChunk } from "./attachments";
@@ -148,6 +149,7 @@ export function createHostServer(
   providers: RemoteProvider[] | (() => Promise<RemoteProvider[]>),
   lifecycle?: (request: IncomingMessage, response: ServerResponse) => void,
   tasks = new HostTasks(engine.store, engine),
+  phone = new HostPhone(engine.store, engine),
 ) {
   const installed = async () =>
     typeof providers === "function" ? await providers() : providers;
@@ -322,6 +324,7 @@ export function createHostServer(
                 "sessions.rules",
                 "sessions.byItself",
                 "sessions.retry",
+                "phone",
                 "tasks",
                 "tasks.chat",
               ],
@@ -374,8 +377,13 @@ export function createHostServer(
                     : project,
               );
             const sessions = projects.flatMap((project) =>
-              engine.store.summaries(project.id),
+              engine.store.summaries(project.id).map((chat) => {
+                const phonedAt = phone.toldAt(chat.id);
+                return phonedAt ? { ...chat, phonedAt } : chat;
+              }),
             );
+            // Fibril asks this as long as it is there.
+            phone.seen();
             const tag = createHash("sha256")
               .update(JSON.stringify([projects, sessions]))
               .digest("base64url");
@@ -507,6 +515,10 @@ export function createHostServer(
             break;
           case "attachments.read":
             result = readAttachmentChunk(engine.store, params);
+            break;
+          case "phone.set":
+            phone.set(params);
+            result = {};
             break;
           case "tasks.list":
             result = {
