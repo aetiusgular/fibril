@@ -4,7 +4,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const { invoke } = vi.hoisted(() => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 vi.mock("../../../platform/tauri/fs", () => ({ homeDir: async () => "/home/ada" }));
-import { BOTS_KEY, botAt, botInstructions, botTaskPrompt, changeBot, createBot, isQuiet, loadBots, parseBots, removeBot } from "./bots";
+import { BOTS_KEY, botAt, botInstructions, botTaskPrompt, changeBot, isQuiet, loadBots, parseBots, removeBot } from "./bots";
+import { createBot } from "./createBot";
 import { nextUnseenFinishedSessions } from "../../sessions/model/sessionDone";
 import type { Block } from "../../sessions/model/session";
 

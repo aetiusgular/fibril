@@ -28,7 +28,7 @@ beforeEach(async () => {
   provider = {
     send: vi.fn((input) => new Promise<void>((resolve, reject) => turns.push({ input, finish: resolve, fail: reject }))),
     cancel: vi.fn(async () => turns.at(-1)?.finish()),
-    stop: vi.fn(async () => turns.at(-1)?.finish()),
+    stop: vi.fn(async (id) => turns.filter((turn) => turn.input.sessionId === id).forEach((turn) => turn.finish())),
     bind: vi.fn(),
     approve: vi.fn(),
     answer: vi.fn(),
@@ -255,4 +255,50 @@ it("puts the clock back whatever happens", () => {
   delete process.env.TZ;
   expect(onTheirClock("Asia/Tokyo", () => new Date(0).getHours())).toBe(9);
   expect(process.env.TZ).toBeUndefined();
+});
+
+const chatIn = (projectId: string) =>
+  engine.command({ type: "create", commandId: "bot-chat", projectId, sessionId: "95ee1b01-34ba-4a44-a8e6-128c3fa17d6a", harness: "pi", model: "pi:other", runtimeMode: "supervised" }).sessionId;
+
+it("does a bot's task in the bot's chat, as that chat is set, run after run", async () => {
+  const chat = chatIn((await folder()).id);
+  const { id } = await task({ sessionId: chat });
+  tasks.runNow(id);
+  await begun();
+  expect(turns[0].input).toMatchObject({ sessionId: chat, model: "pi:other", runtimeMode: "supervised", text: "Check that main is green." });
+  turns[0].finish();
+  await ended("succeeded");
+  tasks.runNow(id);
+  await begun(2);
+  expect(tasks.runs().map((entry) => entry.sessionId)).toEqual([chat, chat]);
+  turns[1].finish();
+  await ended("succeeded");
+});
+
+it("leaves a bot's chat alone while it is at work, and one that is gone", async () => {
+  const project = (await folder()).id;
+  const chat = chatIn(project);
+  const { id } = await task({ sessionId: chat });
+  engine.command({ type: "send", commandId: "mine", sessionId: chat, text: "Talk to me" });
+  await begun();
+  tasks.runNow(id);
+  await begun(2);
+  expect(run().sessionId).not.toBe(chat);
+  // What the person asked does not end the run.
+  turns[0].finish();
+  await vi.waitFor(() => expect(store.session(chat).status).toBe("idle"));
+  expect(run().status).toBe("running");
+  turns[1].finish();
+  await ended("succeeded");
+  store.deleteSession(chat);
+  tasks.runNow(id);
+  await begun(3);
+  expect(run().sessionId).not.toBe(chat);
+  turns[2].finish();
+  await ended("succeeded");
+});
+
+it("takes no chat of another project for a task", async () => {
+  const chat = chatIn((await folder("other")).id);
+  await expect(task({ sessionId: chat })).rejects.toThrow("another project");
 });

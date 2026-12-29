@@ -480,7 +480,8 @@ import { setProjectTabGroupCollapsed } from "../features/workspace/model/collaps
 import { titleTabClosable } from "./shell/TabParts";
 import { useDeck, useLastSeen, useShellProjects } from "../features/chat-shell/hooks";
 import { ShellContext, type ShellContextValue } from "../features/chat-shell/ui/ShellContext";
-import { botAt, botTaskPrompt, changeBot, removeBot, type Bot } from "../features/bots/model/bots";
+import { botAt, botTaskPrompt, changeBot, loadBots, removeBot, type Bot } from "../features/bots/model/bots";
+import { machineChatIsThere, startMachineChat, stopMachineTasks } from "../features/bots/model/createBot";
 import { BotDialog } from "../features/bots/ui/BotDialog";
 import { ChatSidebar, HeadButton, type ShellPage } from "../features/chat-shell/ui/ChatSidebar";
 import { useShowLiveApp } from "../features/computer-use/hooks/useShowLiveApp";
@@ -12988,8 +12989,19 @@ function Workspace({
   );
   /** Opens a bot's lasting chat, or another of its chats. Without one yet, or with a new one asked for, it starts. */
   const openBot = useCallback(
-    async (bot: Bot, chatId?: string, anew = false) => {
+    async (given: Bot, chatId?: string, anew = false) => {
+      const bot = loadBots().find((entry) => entry.id === given.id) ?? given;
       const id = chatId ?? bot.chatId;
+      if (isRemoteProjectPath(bot.home)) {
+        try {
+          const there = !anew && id && (await machineChatIsThere(bot, id)) ? id : await startMachineChat(bot);
+          onSelectRemoteSession(bot.home, there);
+          setComposerFocused(true);
+        } catch (reason) {
+          await message(`${bot.name} could not start a chat: ${reason instanceof Error ? reason.message : String(reason)}`, { title: "Fibril", kind: "error" });
+        }
+        return;
+      }
       if (!anew && id && (await ensureOpenSession(id))) {
         await onSelectHistorySession(id);
         return;
@@ -13007,7 +13019,7 @@ function Workspace({
       setComposerFocused(true);
       setComposerFocusToken((token) => token + 1);
     },
-    [appendTab, ensureOpenSession, leavePages, onSelectHistorySession],
+    [appendTab, ensureOpenSession, leavePages, onSelectHistorySession, onSelectRemoteSession],
   );
   const [botDialog, setBotDialog] = useState<{ bot?: Bot } | null>(null);
   const dropBot = useCallback(async (bot: Bot) => {
@@ -13020,6 +13032,7 @@ function Workspace({
     try {
       for (const task of await listAutomations())
         if (botAt(task.cwd)?.id === bot.id && task.enabled) await setAutomationEnabled(task, false);
+      await stopMachineTasks(bot);
       removeBot(bot.id);
     } catch (reason) {
       await message(`Its tasks could not be stopped, so ${bot.name} stays: ${reason instanceof Error ? reason.message : String(reason)}`, { title: "Fibril", kind: "error" });
@@ -13835,6 +13848,10 @@ sidebarOpener
   const botWindow = botDialog ? (
     <BotDialog
       bot={botDialog.bot}
+      onAddMachine={() => {
+        setBotDialog(null);
+        openSettings("connections");
+      }}
       onClose={() => setBotDialog(null)}
       onDone={(bot) => {
         setBotDialog(null);

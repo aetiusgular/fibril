@@ -129,4 +129,21 @@ describe("changing a chat on a machine", () => {
     await chats.answerMachineChat("a", 7, "allow");
     expect(remoteRequest).toHaveBeenCalledWith("m1", "commands.dispatch", expect.objectContaining({ type: "approve", sessionId: "a", runId: "a-run", requestId: 7, decision: "allow" }));
   });
+
+  it("of a bot are no news when it had nothing to report, but what it said before that stays news", async () => {
+    localStorage.setItem("fibril.bots.v1", JSON.stringify([{ id: "b", name: "Scout", color: "#5b8def", home: "remote://rig/home/node/kit", harness: "pi", model: "m", access: "supervised", createdAt: 1 }]));
+    const chats = await start();
+    const news: string[] = [];
+    chats.onMachineNews(({ kind, chat: { row } }) => news.push(`${kind} ${row.id}`));
+    chats.takeOverview("rig", overview(chat("a")));
+    chats.takeOverview("rig", overview(chat("a", { status: "running", updatedAt: 110 })));
+    chats.takeOverview("rig", overview(chat("a", { updatedAt: 120, quiet: { newsAt: 90 } })));
+    expect(stateOf(chats, "a")).toBe("idle");
+    expect(news).toEqual([]);
+    // The app was closed while it told something and then had nothing more to tell.
+    chats.takeOverview("rig", overview(chat("a", { updatedAt: 300, quiet: { newsAt: 200 } })));
+    expect(stateOf(chats, "a")).toBe("done");
+    chats.showMachineChats(new Set(["a"]));
+    expect(stateOf(chats, "a")).toBe("idle");
+  });
 });

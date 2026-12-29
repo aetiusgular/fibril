@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import type { ChatState } from "../../chat-shell/model/chatGroups";
+import { botAt } from "../../bots/model/bots";
 import type { SessionSummary } from "../../sessions/data/sessionStore";
 import type { Session } from "../../sessions/model/session";
 import {
@@ -37,6 +38,8 @@ export type MachineChat = {
   state: ChatState;
   runId?: string;
   lastLine: string;
+  /** A bot said that there is nothing to report. */
+  quiet?: boolean;
   error?: string;
   /** Enough of the chat for a card or a notification while it is not open here. */
   session: Session;
@@ -169,7 +172,8 @@ function rebuild(tell = false) {
         projectId: chat.projectId,
         row,
         session: standIn(row, chat),
-        state: stateOf(chat),
+        state: stateOf(botAt(row.cwd) && chat.quiet ? { ...chat, updatedAt: chat.quiet.newsAt } : chat),
+        ...(chat.quiet && botAt(row.cwd) ? { quiet: true } : {}),
         runId: chat.runId,
         lastLine: chat.lastLine ?? "",
         ...(chat.error ? { error: chat.error } : {}),
@@ -188,6 +192,7 @@ function rebuild(tell = false) {
     if (!was || was === chat.state) continue;
     const busy = (state: ChatState) => state === "working" || state === "needs";
     const kind = chat.state === "needs" ? "needs" : busy(was) && !busy(chat.state) ? "finished" : undefined;
+    if (kind === "finished" && chat.quiet) continue;
     if (kind && claim(`${kind}:${id}:${chat.runId ?? chat.row.updatedAt}`))
       for (const listener of newsListeners) listener({ kind, chat });
   }

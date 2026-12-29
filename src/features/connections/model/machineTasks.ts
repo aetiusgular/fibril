@@ -156,6 +156,22 @@ const onItsMachine = <T>(id: string, method: string, more: object = {}): Promise
   return tell<T>(task.environmentId, method, { id: task.id, ...more });
 };
 
+/** What is known of the tasks in a folder on a machine. Throws when the machine gave no answer. */
+export function machineTasksIn(cwd: string): Automation[] {
+  const project = remoteProjectFor(cwd);
+  if (!project || away.has(project.environmentId)) throw new Error("Its machine does not answer.");
+  return now.tasks.filter((task) => task.cwd === project.key);
+}
+
+/** After a bot began a new chat: its tasks go on in that one. */
+export async function moveMachineTasks(cwd: string, sessionId: string): Promise<void> {
+  const project = remoteProjectFor(cwd);
+  if (!project) return;
+  await refreshMachineTasks(project.environmentId);
+  for (const { id, projectId, cwd: _cwd, nextRunAt: _next, createdAt: _made, updatedAt: _changed, timeZone: _zone, ...task } of kept.get(project.environmentId)?.tasks ?? [])
+    if (projectId === project.projectId) await saveMachineTask({ ...task, id: idOf(project.environmentId, id), cwd, sessionId });
+}
+
 /** What was typed to make a task, so that it can be changed the same way. */
 export const machineTaskLine = (id: string): string | undefined => {
   const task = machineTask(id);
@@ -175,6 +191,10 @@ export async function saveMachineTask(task: {
   runtimeMode: RuntimeMode;
   ownWorktree: boolean;
   trigger: AutomationTrigger;
+  /** A bot's chat, for its runs to go on in. */
+  sessionId?: string;
+  /** On, unless it was paused. */
+  enabled?: boolean;
 }): Promise<void> {
   const project = remoteProjectFor(task.cwd);
   if (!project) throw new Error("This project’s machine details are missing.");
@@ -189,7 +209,7 @@ export async function saveMachineTask(task: {
     ...(id ? { id: machineTask(id)?.id } : {}),
     projectId: project.projectId,
     timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-    enabled: true,
+    enabled: task.enabled ?? true,
     ...(preamble ? { preamble } : {}),
   });
 }

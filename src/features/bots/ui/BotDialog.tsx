@@ -9,22 +9,42 @@ import { Choice } from "../../chat-shell/ui/SettingsPages";
 import { ShellIcon } from "../../chat-shell/ui/ShellIcon";
 import { defaultSessionChoice } from "../../sessions/model/models";
 import { HARNESS_TITLE, type HarnessId, type RuntimeMode } from "../../sessions/model/session";
-import { BOT_COLORS, changeBot, createBot, loadBots, type Bot } from "../model/bots";
+import { BOT_COLORS, changeBot, loadBots, type Bot } from "../model/bots";
+import { createBot, saveMachineBotTask } from "../model/createBot";
+import { useRemoteMachines } from "../../connections/model/connections";
+import { useMachineModels } from "../../connections/model/machineModels";
+import { startingModel } from "../../connections/model/remoteModels";
+import { machineName, useRunsOn } from "../../connections/model/runsOn";
+import { LOCAL_MODEL_SOURCE, ModelSourceContext } from "../../sessions/ui/modelSource";
 import { BotMark } from "./BotMark";
 
 const FIELD = "w-full rounded-lg border border-cs-line bg-cs-canvas px-3 text-sm outline-none placeholder:text-cs-faint focus:border-cs-local";
 const Label = ({ children }: { children: ReactNode }) => <p className="pb-2 pt-5 text-[13px] font-medium">{children}</p>;
 
 /** Makes a bot, or changes how one is called and looks. */
-export function BotDialog({ bot, onDone, onClose }: { bot?: Bot; onDone: (bot: Bot) => void; onClose: () => void }) {
+export function BotDialog({ bot, onDone, onClose, onAddMachine }: { bot?: Bot; onDone: (bot: Bot) => void; onClose: () => void; onAddMachine: () => void }) {
+  const { machines, loaded } = useRemoteMachines();
+  const standard = useRunsOn();
+  const [wanted, setOn] = useState(standard);
+  const machine = machines.find((entry) => entry.environmentId === wanted);
+  // One that was removed meanwhile leaves this computer.
+  const on = loaded && !machine ? "" : wanted;
   const [name, setName] = useState(bot?.name ?? "");
   const [color, setColor] = useState(() => bot?.color ?? BOT_COLORS[loadBots().length % BOT_COLORS.length]);
   const [job, setJob] = useState("");
   const [line, setLine] = useState("");
-  const [choice, setChoice] = useState<{ harness: HarnessId; model: string; settings?: Record<string, string> }>(() => {
-    const { harness, model } = defaultSessionChoice("");
-    return { harness, model };
-  });
+  type Agent = { on: string; harness: HarnessId; model: string; settings?: Record<string, string> };
+  const [chosen, setChosen] = useState<Agent>();
+  const there = useMachineModels(machine);
+  const source = there.source ?? LOCAL_MODEL_SOURCE;
+  const choice: Agent = (() => {
+    if (chosen?.on === on) return chosen;
+    const usual = defaultSessionChoice("");
+    if (!on) return { on, harness: usual.harness, model: usual.model };
+    const has = (id: HarnessId) => (there.harnesses as readonly HarnessId[]).includes(id);
+    const harness = has(usual.harness) ? usual.harness : (there.harnesses[0] ?? usual.harness);
+    return { on, harness, model: startingModel(on, harness, source.modelsFor(harness), usual.model)?.id ?? "" };
+  })();
   const [access, setAccess] = useState<RuntimeMode>("supervised");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -47,8 +67,10 @@ export function BotDialog({ bot, onDone, onClose }: { bot?: Bot; onDone: (bot: B
         changeBot(bot.id, { name: name.trim(), color });
         return onDone({ ...bot, name: name.trim(), color });
       }
-      made.current ??= await createBot({ name, color, job, access, ...choice });
-      if (read)
+      const { on: _on, ...agent } = choice;
+      made.current ??= await createBot({ name, color, job, access, ...agent }, on);
+      if (read && on) await saveMachineBotTask(made.current, line, read);
+      else if (read)
         await saveAutomation({
           ...newAutomationDraft(made.current.home, choice.harness, choice.model),
           ...(choice.settings ? { modelSettings: choice.settings } : {}),
@@ -89,12 +111,29 @@ export function BotDialog({ bot, onDone, onClose }: { bot?: Bot; onDone: (bot: B
                 <Label>On a schedule, if you like</Label>
                 <input value={line} disabled={busy} aria-label="On a schedule" placeholder="Every weekday at 8:40, tell me what changed since yesterday" onChange={(event) => setLine(event.target.value)} className={`${FIELD} h-10`} />
                 {line.trim() ? <p className={`pt-1.5 text-[13px] leading-[19px] ${read ? "text-cs-muted" : "text-cs-wait"}`}>{read ? `${scheduleLabel(read.trigger)}, in its chat. It stays quiet when there is nothing to tell.` : "Start with when: every weekday at 8:40, mondays at 9:10, every 2 hours."}</p> : null}
+                <Label>Runs on</Label>
+                <div role="radiogroup" aria-label="Runs on" className="flex flex-wrap items-center gap-1.5">
+                  {[{ environmentId: "", name: "This computer" }, ...machines].map(({ environmentId, name: label }) => (
+                    <button key={environmentId} type="button" role="radio" aria-checked={on === environmentId} disabled={busy || !!made.current} onClick={() => { setOn(environmentId); setError(""); }} className={`flex h-9 max-w-60 cursor-default items-center gap-2 rounded-lg border px-3 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-cs-local ${on === environmentId ? "border-cs-muted bg-cs-selected font-medium" : "border-cs-line text-cs-muted hover:text-cs-text"}`}>
+                      <ShellIcon name={environmentId ? "machine" : "screen"} size={15} />
+                      <span className="truncate">{label}</span>
+                    </button>
+                  ))}
+                  <button type="button" disabled={busy} onClick={onAddMachine} className="flex h-9 cursor-default items-center gap-1.5 rounded-lg px-2.5 text-[13px] text-cs-muted outline-none hover:text-cs-text focus-visible:ring-2 focus-visible:ring-cs-local"><ShellIcon name="plus" size={14} />{machines.length ? "Add a machine" : "Add a machine that stays on"}</button>
+                </div>
+                <p className="pt-1.5 text-[13px] leading-[19px] text-cs-muted">{on ? `It goes on when Fibril is closed and this computer is off, as long as ${machineName(on)} is on.` : "It works while Fibril is open."}</p>
                 <Label>Agent</Label>
-                <HarnessMenu
-                  harness={choice.harness} model={choice.model} values={choice.settings}
-                  onChange={(harness, model) => setChoice({ harness, model })} onSettings={(settings) => setChoice({ ...choice, settings })} onClose={() => undefined}
-                />
-                <p className="pt-1.5 text-[13px] leading-[19px] text-cs-muted">Runs on this computer with your own {HARNESS_TITLE[choice.harness]}: its subscription, your company’s key or a local model. It works while Fibril is open.</p>
+                <ModelSourceContext.Provider value={source}>
+                  <HarnessMenu
+                    harness={choice.harness} model={choice.model} values={choice.settings} allowed={on ? there.harnesses : undefined}
+                    onChange={(harness, model) => setChosen({ on, harness, model })} onSettings={(settings) => setChosen({ ...choice, settings })} onClose={() => undefined}
+                  />
+                </ModelSourceContext.Provider>
+                <p className="pt-1.5 text-[13px] leading-[19px] text-cs-muted">
+                  {on
+                    ? `Uses the ${HARNESS_TITLE[choice.harness]} on ${machineName(on)}, as it is signed in there: a subscription, your company’s key or a local model.`
+                    : `Uses your own ${HARNESS_TITLE[choice.harness]}: its subscription, your company’s key or a local model.`}
+                </p>
                 <div className="flex items-center gap-4 pt-5">
                   <p className="flex-1 text-[13px] font-medium">Commands and changes</p>
                   <Choice label="Commands and changes" value={access} options={[["supervised", "Ask first"], ["auto-accept-edits", "Edit without asking"], ["full-access", "Never ask"]]} onChange={setAccess} />

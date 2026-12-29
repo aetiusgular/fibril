@@ -1,3 +1,4 @@
+import { lastNewsAt, saidNothing } from "../src/features/bots/model/quiet";
 import { DatabaseSync } from "node:sqlite";
 import { randomUUID, createHash, randomBytes } from "node:crypto";
 import { dirname, join } from "node:path";
@@ -405,6 +406,7 @@ export function summary(value: HostSession): HostSessionSummary {
     needsInput: sessionNeedsInput(value.session),
     error: value.status === "running" ? undefined : lastTurnError(value.session.blocks)?.slice(0, 300),
     lastLine: lastReplyLine(value.session.blocks),
+    ...(value.status !== "running" && saidNothing(value.session.blocks) ? { quiet: { newsAt: lastNewsAt(value.session.blocks) } } : {}),
     brief: brief(value.session.blocks, value.status === "running"),
     question: value.session.pendingQuestion,
     draft: value.session.blocks.some((block) => block.role === "user" && block.draft),

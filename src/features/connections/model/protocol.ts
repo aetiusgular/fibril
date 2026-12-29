@@ -115,6 +115,8 @@ export type HostSessionSummary = Omit<
   error?: string;
   /** The first line of the last reply. */
   lastLine?: string;
+  /** The last reply says that there is nothing to report. The one before it that did ended then. */
+  quiet?: { newsAt: number };
   /** The blocks a card about this chat needs: its turn, the step it is on and what it asks. */
   brief?: Block[];
   question?: Session["pendingQuestion"];
@@ -140,6 +142,8 @@ export type HostTask = {
   preamble?: HostPreamble;
   /** Each run works in a worktree of its own. */
   ownWorktree: boolean;
+  /** A bot's lasting chat: runs go on in it, unless it is busy or gone. */
+  sessionId?: string;
   trigger: AutomationTrigger;
   /** The clock its times are meant on. */
   timeZone: string;

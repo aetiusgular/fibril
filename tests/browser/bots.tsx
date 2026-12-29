@@ -9,6 +9,15 @@ import "../../src/features/chat-shell/ui/chatShell.css";
 type Args = Record<string, unknown>;
 const calls: [string, Args | undefined][] = [];
 const fail = new URLSearchParams(location.search).get("fail");
+const tooOld = new URLSearchParams(location.search).has("old");
+const oslo = { id: "m1", environmentId: "oslo", name: "oslo", endpoint: "ada@oslo", platform: "linux" };
+const onOslo = (method: string, params: Args) => {
+  if (method === "environment.describe") return { capabilities: tooOld ? ["tasks"] : ["tasks", "tasks.chat"] };
+  if (method === "models.list") return { models: { pi: [{ id: "pi:big", harness: "pi", name: "Big", nativeId: "big" }] }, defaultModel: "pi:big" };
+  if (method === "projects.create") return { id: "p1", name: params.name, cwd: `/srv/ada/Fibril/Bots/${params.name}` };
+  if (method === "tasks.list") return { tasks: [], runs: [] };
+  return {};
+};
 Object.assign(window, {
   bots: { calls, said: [] as unknown[] },
   __TAURI_INTERNALS__: {
@@ -21,6 +30,8 @@ Object.assign(window, {
       if (command === "project_folder_create") return `${args!.parent}/${args!.name}`;
       if (command === "project_context_save") return "hash";
       if (command === "automation_list") return [];
+      if (command === "remote_machines") return new URLSearchParams(location.search).has("machine") ? [oslo] : [];
+      if (command === "remote_request") return onOslo(args!.method as string, args!.params as Args);
       return null;
     },
   },
@@ -55,7 +66,7 @@ function App() {
         onOpenProject={nothing} onNewChatIn={nothing} onAddProject={nothing} onRemoveProject={nothing} onOpenChat={nothing} onRenameChat={nothing} onPinChat={nothing}
         onArchiveChat={nothing} onSaveChat={nothing} onRemindChat={nothing} onArchived={nothing} onDeleteChat={nothing} onSettings={nothing}
       />
-      {dialog ? <BotDialog bot={dialog.bot} onClose={() => setDialog(null)} onDone={(bot) => { setDialog(null); if (!dialog.bot) changeBot(bot.id, { chatId: "c1" }); say(["done", bot.name]); }} /> : null}
+      {dialog ? <BotDialog bot={dialog.bot} onAddMachine={() => say(["add machine"])} onClose={() => setDialog(null)} onDone={(bot) => { setDialog(null); if (!dialog.bot) changeBot(bot.id, { chatId: "c1" }); say(["done", bot.name]); }} /> : null}
     </div>
   );
 }

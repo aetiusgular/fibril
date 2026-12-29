@@ -78,3 +78,31 @@ test("its name and color can be changed", async ({ page }) => {
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page.locator('[data-bot-row="Rex"]')).toBeVisible();
 });
+
+test("on a machine it gets its folder, its chat and its task there", async ({ page }) => {
+  await page.goto("/tests/browser/bots.html?machine");
+  await page.getByRole("button", { name: "New bot" }).click();
+  await expect(page.getByText("It works while Fibril is open.")).toBeVisible();
+  await page.getByRole("radio", { name: "oslo" }).click();
+  await expect(page.getByText("It goes on when Fibril is closed and this computer is off, as long as oslo is on.")).toBeVisible();
+  const dialog = page.getByRole("dialog", { name: "New bot" });
+  await expect(dialog.getByText("Big")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.evaluate(() => localStorage.setItem("fibril.runsOn", "oslo"));
+  await make(page, "Every day at 9:00, look around");
+  await expect(page.locator('[data-bot-row="Scout"]')).toBeVisible();
+  const asked = (await calls(page, "remote_request")) as { method: string; params: Record<string, unknown> }[];
+  const chat = asked.find(({ method }) => method === "commands.dispatch")!.params;
+  expect(chat).toMatchObject({ type: "create", harness: "pi", model: "pi:big", runtimeMode: "supervised" });
+  expect(asked.find(({ method }) => method === "tasks.save")!.params).toMatchObject({ sessionId: chat.sessionId, projectId: "p1" });
+  expect(await calls(page, "project_folder_create")).toEqual([]);
+  expect(await calls(page, "automations_upsert")).toEqual([]);
+});
+
+test("a machine with an older program says what to do", async ({ page }) => {
+  await page.goto("/tests/browser/bots.html?machine&old");
+  await page.evaluate(() => localStorage.setItem("fibril.runsOn", "oslo"));
+  const dialog = await make(page);
+  await expect(dialog.getByRole("alert")).toContainText("Update it under Settings, Machines");
+  await expect(page.locator("[data-bot-row]")).toHaveCount(0);
+});

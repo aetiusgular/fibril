@@ -322,6 +322,7 @@ export function createHostServer(
                 "sessions.rules",
                 "sessions.retry",
                 "tasks",
+                "tasks.chat",
               ],
             };
             break;

@@ -1,10 +1,8 @@
-import { invoke } from "@tauri-apps/api/core";
 import { useSyncExternalStore } from "react";
-import { homeDir } from "../../../platform/tauri/fs";
 import { projectKey } from "../../../shared/lib/paths";
-import { saveProjectContext } from "../../project-context/model/projectContext";
 import { HARNESSES, type Block, type HarnessId, type RuntimeMode, type Session } from "../../sessions/model/session";
 import { saveTabGroupCustomColor, saveTabGroupLabel } from "../../workspace/model/tabGroups";
+import { QUIET, saidNothing } from "./quiet";
 
 /**
  * A bot is an agent with a job of its own: a folder with its instructions and
@@ -64,7 +62,7 @@ export function loadBots(): readonly Bot[] {
   if (!cache || cache.text !== text) cache = { text, bots: parseBots(text) };
   return cache.bots;
 }
-function save(bots: readonly Bot[]) {
+export function saveBots(bots: readonly Bot[]) {
   localStorage.setItem(BOTS_KEY, JSON.stringify(bots));
   window.dispatchEvent(new Event(CHANGED));
 }
@@ -85,15 +83,15 @@ export function botAt(path: string | undefined, bots = loadBots()): Bot | undefi
   return bots.find((bot) => projectKey(bot.home) === key);
 }
 export function changeBot(id: string, change: Partial<Omit<Bot, "id" | "home">>) {
-  save(loadBots().map((bot) => (bot.id === id ? { ...bot, ...change } : bot)));
+  saveBots(loadBots().map((bot) => (bot.id === id ? { ...bot, ...change } : bot)));
   const bot = loadBots().find((entry) => entry.id === id);
   if (bot && (change.name || change.color)) wear(bot);
 }
 /** Takes it out of the list. Its folder and its chats stay. */
-export const removeBot = (id: string) => save(loadBots().filter((bot) => bot.id !== id));
+export const removeBot = (id: string) => saveBots(loadBots().filter((bot) => bot.id !== id));
 
 /** Its tabs and its page show its name and color. */
-function wear({ home, name, color }: Bot) {
+export function wear({ home, name, color }: Bot) {
   saveTabGroupLabel(projectKey(home), name);
   saveTabGroupCustomColor(projectKey(home), color);
 }
@@ -111,44 +109,11 @@ How you work:
 - Ask before you send, post, buy, publish or delete anything.
 - Never write passwords, keys or tokens into a file.`;
 
-export const QUIET = "Nothing to report.";
 /** What a scheduled run in the bot's chat is sent. */
 export const botTaskPrompt = (task: { name: string }, prompt: string) =>
   `${prompt}\n\n(Your scheduled task “${task.name}”. If there is nothing I need to know, your whole answer is: ${QUIET} Add nothing to it, or I get a notice for nothing.)`;
 
 /** A bot that had nothing to say: no notice, and no mark on its chat. */
 export function isQuiet(session: Pick<Session, "cwd"> & { blocks: readonly Block[] }): boolean {
-  if (!botAt(session.cwd)) return false;
-  // The newest words, and they have to be the bot's.
-  const last = [...session.blocks].reverse().find((block) => (block.role === "assistant" || block.role === "user") && !!block.text?.trim());
-  return last?.role === "assistant" && !!last.text && last.text.trim().replace(/[*_.\s]+$/g, "").replace(/^[*_\s]+/, "").toLowerCase() === "nothing to report";
-}
-
-const slug = (name: string) => name.trim().toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "bot";
-
-export type BotDraft = Pick<Bot, "name" | "color" | "harness" | "model" | "settings" | "access"> & { job: string };
-export async function createBot({ job, ...draft }: BotDraft): Promise<Bot> {
-  const name = draft.name.trim();
-  if (!name) throw new Error("Give it a name.");
-  const parent = `${(await homeDir()).replace(/[\\/]+$/, "")}/Fibril/Bots`;
-  const taken = new Set(loadBots().map((bot) => projectKey(bot.home)));
-  let home = "";
-  let refused: unknown;
-  for (let n = 1; n <= 20 && !home; n++) {
-    const folder = n === 1 ? slug(name) : `${slug(name)}-${n}`;
-    // An empty folder of another bot would be handed out again.
-    if (taken.has(projectKey(`${parent}/${folder}`))) continue;
-    try {
-      home = await invoke<string>("project_folder_create", { parent, name: folder });
-    } catch (reason) {
-      refused = reason;
-      if (!/already has files/.test(String(reason))) break;
-    }
-  }
-  if (!home) throw refused instanceof Error ? refused : new Error(String(refused ?? "Its folder could not be made."));
-  await saveProjectContext(home, "notes.md", botInstructions(name, job));
-  const bot: Bot = { ...draft, name, id: crypto.randomUUID(), home, createdAt: Date.now() };
-  save([...loadBots(), bot]);
-  wear(bot);
-  return bot;
+  return !!botAt(session.cwd) && saidNothing(session.blocks);
 }

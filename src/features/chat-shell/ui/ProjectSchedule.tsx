@@ -5,6 +5,7 @@ import {
   type Automation, type AutomationRun,
 } from "../../automations/model/automations";
 import { botAt } from "../../bots/model/bots";
+import { saveMachineBotTask } from "../../bots/model/createBot";
 import { defaultSessionChoice, sessionModelLabel } from "../../sessions/model/models";
 import { HARNESS_TITLE, type HarnessId } from "../../sessions/model/session";
 import { readSchedule, scheduleLabel, whenLabel } from "../model/scheduleText";
@@ -114,7 +115,8 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
     if (!choice.model) return setError(`${machine ? machineName(machine) : HARNESS_TITLE[choice.harness]} has not said yet which models it has. Try again in a moment.`);
     const access = bot?.access ?? loadShellSettings().access;
     act(async () => {
-      if (machine)
+      if (machine && bot) await saveMachineBotTask(bot, line, read, changing?.id);
+      else if (machine)
         await saveMachineTask({
           id: changing?.id, cwd: path, name: read.name, prompt: read.prompt, line: line.trim(), trigger: read.trigger,
           harness: choice.harness, model: choice.model, modelSettings: choice.settings ?? {}, runtimeMode: changing?.runtimeMode ?? access, ownWorktree: repo,
@@ -202,7 +204,7 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
           </li>
         ))}
       </ul>
-      {tasks && !mine.length && !outdated ? <p className="py-3 text-[13px] leading-[19px] text-cs-muted">{bot ? `Nothing is scheduled. ${bot.name} does a task in its chat, while the app is open.` : only ? `Nothing is scheduled here. A task runs as a new chat in this project${machine ? `. ${machineName(machine)} starts it, also while this computer is off.` : ", while the app is open."}` : `Nothing is scheduled. A task runs as a new chat in its project, while the app is open.${projects.some((project) => project.machine) ? " In a project on another machine, that machine starts it, also while this computer is off." : ""}`}</p> : null}
+      {tasks && !mine.length && !outdated ? <p className="py-3 text-[13px] leading-[19px] text-cs-muted">{bot ? `Nothing is scheduled. ${bot.name} does a task in its chat${machine ? `. ${machineName(machine)} starts it, also while this computer is off.` : ", while the app is open."}` : only ? `Nothing is scheduled here. A task runs as a new chat in this project${machine ? `. ${machineName(machine)} starts it, also while this computer is off.` : ", while the app is open."}` : `Nothing is scheduled. A task runs as a new chat in its project, while the app is open.${projects.some((project) => project.machine) ? " In a project on another machine, that machine starts it, also while this computer is off." : ""}`}</p> : null}
       {lastRuns.length ? (
         <section aria-label="Last runs" className="pt-8">
           <h2 className="border-b border-cs-line pb-2 text-[13px] text-cs-faint">Last runs, each one is a chat</h2>

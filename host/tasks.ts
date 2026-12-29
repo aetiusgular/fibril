@@ -168,6 +168,10 @@ export class HostTasks {
     // The rest is what a chat is started with, so the engine looks at it as one.
     const chat = parseCommand({ ...input, type: "create", commandId: id, sessionId: undefined });
     if (chat.type !== "create") throw new Error("Invalid task");
+    // A bot's task goes on in the bot's chat.
+    const sessionId = input.sessionId === undefined ? undefined : text(input.sessionId, "session ID", 200);
+    if (sessionId && this.store.has(sessionId) && this.store.session(sessionId).projectId !== chat.projectId)
+      throw new Error("That chat belongs to another project");
     const nextRunAt = nextRun({ trigger, timeZone }, now);
     if (enabled && trigger.scheduleKind === "once" && (trigger.at ?? 0) <= now)
       throw new Error("That time has passed");
@@ -183,6 +187,7 @@ export class HostTasks {
       runtimeMode: chat.runtimeMode,
       ...(chat.preamble ? { preamble: chat.preamble } : {}),
       ownWorktree: input.ownWorktree === true,
+      ...(sessionId ? { sessionId } : {}),
       trigger,
       timeZone,
       enabled,
@@ -276,6 +281,12 @@ export class HostTasks {
   }
 
   private async begin(task: HostTask, run: HostTaskRun): Promise<void> {
+    const lasting = task.sessionId;
+    if (lasting && this.store.has(lasting) && this.store.session(lasting).status !== "running") {
+      this.keepRun({ ...run, status: "running", startedAt: Date.now(), sessionId: lasting });
+      this.engine.command({ type: "send", commandId: `task-send-${run.id}`, sessionId: lasting, text: task.prompt });
+      return;
+    }
     const project = this.store.project(task.projectId);
     const branch = `fibril/${run.id.replace(/-/g, "").slice(0, 8)}`;
     const own = task.ownWorktree
