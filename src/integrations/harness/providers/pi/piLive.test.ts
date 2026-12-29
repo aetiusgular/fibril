@@ -631,11 +631,16 @@ describe("Pi live session", () => {
       await stopPiSession("pi-bg-1");
     });
 
-    it("waits for a command that moved there by itself, and not for one that Pi watches or has stopped", async () => {
+    it("waits for a command that moved there by itself or that Pi watches for a line, and not for one it has stopped", async () => {
       const pi = await open("pi-bg-2");
       pi.start("bg1", { wake_on: "ready" });
       pi.start("bg2");
       pi.report("bg2 stopped · 3s", false);
+      pi.settle();
+      await pi.later(60_000);
+      expect(pi.done()).toBe(false);
+      // A server may never end. Its line has come, so it holds nothing back.
+      pi.report("bg1 matched");
       pi.call("bash", { command: "cat notes" }, { content: [{ type: "text", text: "notes: Still running after 2m, so it moved to the background as bg9. You" }] });
       pi.call("bash", { command: "npm run e2e" }, { content: [{ type: "text", text: "Still running after 2m, so it moved to the background as bg3. You will be notified when it exits" }] });
       pi.settle();

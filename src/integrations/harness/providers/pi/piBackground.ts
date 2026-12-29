@@ -6,6 +6,7 @@ export const WAKE_MS = 10_000;
 
 /** pi-background 0.4: how it names a command that a report is about, and how a slow one says that it moved there. */
 const JOB_ENDED = /^(\S+) (?:exited|stopped|failed)\b/;
+const JOB_MATCHED = /^(\S+) matched\b/;
 const JOB_MOVED = /^Still running after [^,\n]+, so it moved to the background as (\w+)\./;
 
 type Helper = { label: string; state: string; endedAt?: number; stop: string };
@@ -54,8 +55,7 @@ export class PiBackground {
   tool(name: string, input: Record<string, unknown>, result: unknown): void {
     const { content, details } = asRecord(result) ?? {};
     let id: string | undefined;
-    // One that Pi watches for a line may never end, such as a server.
-    if (name === "bg_run" && !input.wake_on) id = stringField(asRecord(details), "id");
+    if (name === "bg_run") id = stringField(asRecord(details), "id");
     if (name === "bash") id = JOB_MOVED.exec(stringField(asRecord(Array.isArray(content) ? content[0] : undefined), "text") ?? "")?.[1];
     if (id) this.helpers.set(JOB + id, { label: stringField(input, "name") ?? stringField(input, "command") ?? id, state: "running", stop: `/bg kill ${id}` });
   }
@@ -66,7 +66,9 @@ export class PiBackground {
     if (customType === "background-job") {
       const report = asRecord(details);
       for (const part of [report, ...(Array.isArray(report?.earlier) ? report.earlier : [])]) {
-        const helper = this.helpers.get(JOB + JOB_ENDED.exec(stringField(asRecord(part), "headline") ?? "")?.[1]);
+        const headline = stringField(asRecord(part), "headline") ?? "";
+        // One that Pi watched for a line, such as a server, may never end. It is waited for until that line.
+        const helper = this.helpers.get(JOB + (JOB_ENDED.exec(headline) ?? JOB_MATCHED.exec(headline))?.[1]);
         if (helper) Object.assign(helper, { state: "ended", endedAt: 0 });
       }
     }
