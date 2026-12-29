@@ -132,7 +132,7 @@ type Live = {
   unread: { messageId: string; text: string; command: Record<string, unknown> }[];
   /** The plugin pi-mid-task keeps commands going in the background, and says which. */
   inBackground: string;
-  /** Helpers that work in processes of their own. */
+  /** Helpers that work in processes of their own, and commands in the background. */
   background: PiBackground;
   /** The row in the chat for each of them, by its run. */
   helperRows: Map<string, { callId: string; title: string }>;
@@ -1062,7 +1062,10 @@ function handleFrame(
       live.settleToken += 1;
     }
   }
-  if (type === "message_start") live.background.told(rec.message);
+  if (type === "message_start") {
+    live.background.told(rec.message);
+    if (live.resting) settleOrRest(live);
+  }
   if (type === "compaction_start") live.compacting = true;
   if (type === "compaction_end") live.compacting = false;
   if (type === "auto_retry_start") live.retrying = true;
@@ -1165,6 +1168,7 @@ function handleFrame(
     const tool = live.toolsById.get(execEnd.id);
     if (tool) {
       tool.finished = true;
+      live.background.tool(tool.name, tool.input, rec.result);
       live.onEvent({
         type: "tool.updated",
         callId: tool.id,

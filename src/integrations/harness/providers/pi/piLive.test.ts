@@ -575,6 +575,91 @@ describe("Pi live session", () => {
     });
   });
 
+  describe("commands of pi-background that work on after Pi's answer", () => {
+    const open = async (id: string) => {
+      const events: HarnessEvent[] = [];
+      const said: string[] = [];
+      let ended = false;
+      mocks.request.mockImplementation(async (command: Record<string, unknown>) => {
+        said.push(command.message ? `${command.type}: ${command.message}` : String(command.type));
+        return { data: command.type === "get_state" ? { sessionId: "pi_session", isStreaming: false } : {} };
+      });
+      const frame = (record: Record<string, unknown>) => mocks.frames[mocks.frames.length - 1]!(record);
+      void sendPiTurn({ sessionId: id, cwd: "/repo", model: "pi:default", runtimeMode: "full-access", text: "work", onEvent: (event) => events.push(event) } as Parameters<typeof sendPiTurn>[0]).then(() => { ended = true; });
+      await vi.waitFor(() => expect(said).toContain("prompt: work"));
+      let calls = 0;
+      const call = (toolName: string, args: object, result: object) => {
+        const toolCallId = `c${++calls}`;
+        frame({ type: "tool_execution_start", toolCallId, toolName, args });
+        frame({ type: "tool_execution_end", toolCallId, toolName, result });
+      };
+      return {
+        events, said, call,
+        start: (job: string, args: object = {}) => call("bg_run", { command: "npm test", name: `the ${job}`, ...args }, { content: [{ type: "text", text: `Started ${job}; log: /l. You will be notified when it exits.` }], details: { id: job, log: "/l" } }),
+        settle: () => { frame({ type: "agent_end", willRetry: false }); frame({ type: "agent_settled" }); },
+        report: (headline: string, wakes = true, earlier: string[] = []) => {
+          if (wakes) frame({ type: "agent_start" });
+          frame({ type: "message_start", message: { role: "custom", customType: "background-job", content: "", details: { headline, ...(earlier.length ? { earlier: earlier.map((one) => ({ headline: one })) } : {}) } } });
+        },
+        later: async (ms = 30) => { await vi.advanceTimersByTimeAsync(ms); },
+        done: () => ended,
+      };
+    };
+    beforeEach(() => { vi.useFakeTimers({ shouldAdvanceTime: true }); });
+    afterEach(() => { vi.useRealTimers(); });
+
+    it("keeps the turn open until the turn after the last one", async () => {
+      const pi = await open("pi-bg-1");
+      pi.start("bg1");
+      pi.start("bg2");
+      pi.settle();
+      await pi.later(40 * 60_000);
+      expect(pi.done()).toBe(false);
+      expect(pi.events).toContainEqual({ type: "background.updated", tasks: ["the bg1", "the bg2"] });
+      // One is only silent, and says so in a turn of its own.
+      pi.report("bg2 silent for 10m");
+      pi.settle();
+      // One of two is told without a turn.
+      pi.report("bg1 exited 0 · 40m", false);
+      await pi.later(30_000);
+      expect(pi.done()).toBe(false);
+      pi.report("bg2 exited 1 · 41m", true, ["bg1 exited 0 · 40m"]);
+      await pi.later(30_000);
+      expect(pi.done()).toBe(false);
+      pi.settle();
+      await vi.waitFor(() => expect(pi.done()).toBe(true));
+      await stopPiSession("pi-bg-1");
+    });
+
+    it("waits for a command that moved there by itself, and not for one that Pi watches or has stopped", async () => {
+      const pi = await open("pi-bg-2");
+      pi.start("bg1", { wake_on: "ready" });
+      pi.start("bg2");
+      pi.report("bg2 stopped · 3s", false);
+      pi.call("bash", { command: "cat notes" }, { content: [{ type: "text", text: "notes: Still running after 2m, so it moved to the background as bg9. You" }] });
+      pi.call("bash", { command: "npm run e2e" }, { content: [{ type: "text", text: "Still running after 2m, so it moved to the background as bg3. You will be notified when it exits" }] });
+      pi.settle();
+      await pi.later(1_000);
+      expect(pi.done()).toBe(false);
+      expect(pi.events.filter(({ type }) => type === "background.updated").at(-1)).toEqual({ type: "background.updated", tasks: ["npm run e2e"] });
+      // The person stops it: no turn comes from that.
+      pi.report("bg3 stopped · 5m", false);
+      await vi.waitFor(() => expect(pi.done()).toBe(true));
+      await stopPiSession("pi-bg-2");
+    });
+
+    it("ends them on Stop", async () => {
+      const pi = await open("pi-bg-3");
+      pi.start("bg1");
+      pi.settle();
+      await pi.later();
+      await cancelPiTurn("pi-bg-3");
+      expect(pi.said.slice(-3)).toEqual(["prompt: /bg kill bg1", "clear_queue", "abort"]);
+      await vi.waitFor(() => expect(pi.done()).toBe(true));
+      await stopPiSession("pi-bg-3");
+    });
+  });
+
   describe("a message that waits for Pi to read it", () => {
     /** Pi's own queue, as it answers over RPC. */
     const working = async (id: string, plugin?: "works" | "cannot") => {

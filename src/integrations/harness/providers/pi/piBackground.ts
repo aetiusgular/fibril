@@ -4,12 +4,17 @@ const WIDGET = "PI_SUBAGENT_ASYNC_JSON:";
 /** How long Pi may take to start its turn once a helper has ended (pi-subagents, docs/extension-api.md, "Host session lifetime"). */
 export const WAKE_MS = 10_000;
 
-type Helper = { label: string; state: string; endedAt?: number };
+/** pi-background 0.4: how it names a command that a report is about, and how a slow one says that it moved there. */
+const JOB_ENDED = /^(\S+) (?:exited|stopped|failed)\b/;
+const JOB_MOVED = /^Still running after [^,\n]+, so it moved to the background as (\w+)\./;
+
+type Helper = { label: string; state: string; endedAt?: number; stop: string };
 
 /**
  * What goes on when Pi has nothing more to say: helpers of `pi-subagents` that
- * run in processes of their own. Pi settles while they work and starts a turn
- * by itself when one has ended, so until then the turn is not over.
+ * run in processes of their own, and commands of `pi-background`. Pi settles
+ * while they work and starts a turn by itself when one has ended, so until then
+ * the turn is not over.
  */
 export class PiBackground {
   private helpers = new Map<string, Helper>();
@@ -27,7 +32,7 @@ export class PiBackground {
     for (const entry of Array.isArray(runs) ? runs : []) {
       const run = asRecord(entry);
       const id = stringField(run, "id");
-      if (id) shown.set(id, { label: stringField(run, "label") ?? "helper", state: stringField(run, "state") ?? "running" });
+      if (id) shown.set(id, { label: stringField(run, "label") ?? "helper", state: stringField(run, "state") ?? "running", stop: `/subagents-stop ${id}` });
     }
     const changed: { id: string; state: string }[] = [];
     for (const [id, helper] of shown) {
@@ -38,16 +43,33 @@ export class PiBackground {
     }
     // One that left the list without an end has none to wait for.
     for (const [id, helper] of this.helpers)
-      if (!shown.has(id) && atWork(helper)) {
+      if (!shown.has(id) && atWork(helper) && !isJob(id)) {
         changed.push({ id, state: "stopped" });
         this.helpers.set(id, { ...helper, state: "stopped", endedAt: now });
       }
     return changed;
   }
 
+  /** Takes in a command that Pi sent to the background, or that went there by itself after two minutes. */
+  tool(name: string, input: Record<string, unknown>, result: unknown): void {
+    const { content, details } = asRecord(result) ?? {};
+    let id: string | undefined;
+    // One that Pi watches for a line may never end, such as a server.
+    if (name === "bg_run" && !input.wake_on) id = stringField(asRecord(details), "id");
+    if (name === "bash") id = JOB_MOVED.exec(stringField(asRecord(Array.isArray(content) ? content[0] : undefined), "text") ?? "")?.[1];
+    if (id) this.helpers.set(JOB + id, { label: stringField(input, "name") ?? stringField(input, "command") ?? id, state: "running", stop: `/bg kill ${id}` });
+  }
+
   /** Pi has been told how these ended. */
   told(message: unknown): void {
     const { customType, details } = asRecord(message) ?? {};
+    if (customType === "background-job") {
+      const report = asRecord(details);
+      for (const part of [report, ...(Array.isArray(report?.earlier) ? report.earlier : [])]) {
+        const helper = this.helpers.get(JOB + JOB_ENDED.exec(stringField(asRecord(part), "headline") ?? "")?.[1]);
+        if (helper) Object.assign(helper, { state: "ended", endedAt: 0 });
+      }
+    }
     if (customType !== "subagent-notify") return;
     const runs = asRecord(details)?.runs;
     for (const run of Array.isArray(runs) ? runs : []) {
@@ -73,7 +95,7 @@ export class PiBackground {
 
   /** The commands that end what still works, for Stop. */
   stop(): string[] {
-    const commands = this.running().map(([id]) => `/subagents-stop ${id}`);
+    const commands = this.running().map(([, { stop }]) => stop);
     this.helpers.clear();
     return commands;
   }
@@ -83,4 +105,7 @@ export class PiBackground {
   }
 }
 
+/** In front of a command's ID, which could be a helper's too. */
+const JOB = "job:";
+const isJob = (id: string) => id.startsWith(JOB);
 const atWork = ({ state }: Helper) => state === "queued" || state === "running";
