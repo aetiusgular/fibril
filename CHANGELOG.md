@@ -5,14 +5,13 @@ What changed in Fibril, newest first.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.1.3] - 2026-12-29
 
 ### Added
 
 - While subagents are at work, the line under a chat says how many: "working for 21s · 3 agents".
-- Send now, on a message that waits. Claude Code answers it at once while its running command goes on in the background. Any other agent is stopped for it.
+- Send now, on a message that waits. Claude Code answers it at once while its running command goes on in the background. Any other agent is stopped for it, then reads it.
 - A plugin for Pi, if you want it, under Settings, Plugins: [pi-mid-task](https://github.com/aetiusgular/pi-mid-task). With it Pi answers a message sent in the middle of a task and then finishes the task, and Send now leaves a running command going. Without it Pi gets just your words.
-
 - A Pi chat goes on until its subagents and its commands in the background are done, with the plugins [pi-subagents](https://www.npmjs.com/package/pi-subagents) and [pi-background](https://www.npmjs.com/package/pi-background). Pi reads each report by itself, you can write meanwhile, and Stop ends the subagents and commands too. A command that Pi watches for a line, such as a server, holds the chat until that line. Before, the turn ended with Pi's first answer and a report waited until you wrote again.
 - A scheduled task that goes on in one lasting chat can skip a run while that chat is busy, whoever keeps it busy. Until now it always started another chat, and that is still the default.
 - A chat can go on by itself, under By itself in the plus menu, off until you switch it on. After a usage limit it continues once the limit has reset, on your computer and on a machine. After a restart, a chat on a machine is told what happened, looks at what was done and continues. After three times in a row without a finished turn it stops and says so.
