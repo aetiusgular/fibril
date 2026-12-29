@@ -65,7 +65,7 @@ export function editWaiting(session: Session, messageId: string, edit: WaitingEd
  * next one.
  */
 export class WaitingMessages {
-  private giving = new Set<string>();
+  private giving = new Map<string, Promise<boolean>>();
   constructor(private ports: WaitingPorts) {}
 
   /** It is on its way to the agent, so nothing else may send it. */
@@ -92,10 +92,17 @@ export class WaitingMessages {
     }
   }
 
-  private async hand(id: string, messageId: string, agent: WaitingAgent): Promise<boolean> {
+  private hand(id: string, messageId: string, agent: WaitingAgent): Promise<boolean> {
     const found = this.find(id, messageId);
-    if (!found || this.giving.has(messageId)) return false;
-    this.giving.add(messageId);
+    if (!found || this.giving.has(messageId)) return Promise.resolve(false);
+    // Known before `update` below makes somebody ask.
+    this.giving.set(messageId, Promise.resolve(false));
+    const work = this.bring(id, messageId, agent, found);
+    this.giving.set(messageId, work);
+    return work;
+  }
+
+  private async bring(id: string, messageId: string, agent: WaitingAgent, found: { session: Session; message: QueuedMessage }): Promise<boolean> {
     this.ports.update(id, change(messageId, { handed: true, error: undefined }));
     try {
       const input = await this.ports.prepare(found.session, found.message);
@@ -146,7 +153,10 @@ export class WaitingMessages {
     if (!found?.session.busy) return;
     const agent = this.ports.agent(found.session);
     if (agent?.hurry && (found.message.intent ?? "default") === "default" && !found.message.research) {
-      if (!found.message.handed) {
+      // Pressed while the message is still on its way to the agent.
+      if (await this.giving.get(messageId)) {
+        if (!this.find(id, messageId)) return;
+      } else if (!this.find(id, messageId)?.message.handed) {
         this.ports.update(id, change(messageId, { soon: true }));
         if (!(await this.hand(id, messageId, agent))) return;
       }

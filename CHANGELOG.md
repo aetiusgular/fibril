@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Send now works also when you press it right after sending. Before, the message could wait for the running command after all.
 - Stop no longer lets an agent go on with a message it had not read yet.
 - A Pi chat stays open when a plugin has Pi go on after its answer. Before, the turn ended there and the next message failed.
 

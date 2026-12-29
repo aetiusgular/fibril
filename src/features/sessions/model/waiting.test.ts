@@ -104,6 +104,23 @@ describe("messages that wait while an agent works", () => {
     expect(pi.get().queueStatus).toBe("active");
   });
 
+  it("are sent now also when they are still on their way", async () => {
+    let arrive = () => {};
+    let has = false;
+    const agent: WaitingAgent = { steer: () => new Promise((resolve) => { arrive = () => { has = true; resolve(); }; }), withdraw: async () => true, hurry: vi.fn(async () => !has) };
+    const pi = chat(agent, message("a"));
+    pi.waiting.give("s");
+    await settle();
+    const sent = pi.waiting.sendNow("s", "a");
+    await settle();
+    expect(agent.hurry).not.toHaveBeenCalled();
+    arrive();
+    await sent;
+    expect(agent.hurry).toHaveBeenCalledTimes(1);
+    expect(pi.stop).toHaveBeenCalledTimes(1);
+    expect(pi.ids()).toEqual(["a"]);
+  });
+
   it("knows a break", () => {
     expect(endsStep({ type: "tool.updated", callId: "1", status: "completed" })).toBe(true);
     expect(endsStep({ type: "tool.updated", callId: "1", status: "in_progress" })).toBe(false);
