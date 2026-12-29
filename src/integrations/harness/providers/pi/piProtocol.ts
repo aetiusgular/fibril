@@ -271,6 +271,16 @@ export function forkMessagesFromRpcData(data: unknown): PiForkMessage[] {
   return parsed;
 }
 
+/**
+ * Pi gives its model the bare text, with nothing that says it came in the
+ * middle of a task. Qwen4 then dropped the rest of the task in 6 of 14 runs,
+ * and in 0 of 8 with these words (28 Dec 2026). A command goes as it is.
+ */
+export const midTask = (text: string) =>
+  !text || text.startsWith("/")
+    ? text
+    : `<system-reminder>\nThe user sent this message while you were working:\n${text}\n\nAnswer it briefly now, then go on with the task you were doing until it is finished. It does not replace that task unless it says so.\n</system-reminder>`;
+
 export function buildPiSteer(input: {
   text: string;
   attachments?: Attachment[];

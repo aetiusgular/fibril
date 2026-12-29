@@ -9,6 +9,7 @@ import {
   setPiBinaryResolver as setFlavorBinaryResolver,
   setToolAccess,
   steerTurn,
+  withdrawSteer,
   stopSession,
 } from "./piFamily";
 import { PI_FLAVOR } from "./piFlavor";
@@ -40,6 +41,9 @@ export function rewindPiLastTurn(
 ): Promise<RewindLastTurnResult> {
   return rewindLastTurn(PI_FLAVOR, input);
 }
+
+export const withdrawPiSteer = (sessionId: string, messageId: string): Promise<boolean> =>
+  withdrawSteer(PI_FLAVOR, sessionId, messageId);
 
 export function steerPiTurn(input: SteerTurnInput): Promise<void> {
   return steerTurn(PI_FLAVOR, input);

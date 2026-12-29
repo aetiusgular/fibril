@@ -6,6 +6,7 @@ import {
   outputTail,
   plainTerminalText,
   runningElapsed,
+  runningSubagentCount,
   sessionRunningRows,
   transcriptSubagentRows,
 } from "./sessionRunning";
@@ -151,4 +152,12 @@ describe("output helpers", () => {
       ),
     ).toBe("ready on :5173\n100%\ndone");
   });
+});
+
+it("counts the subagents at work, from the list or the chat, whichever knows of more", () => {
+  const agent = (id: string, status: "running" | "done") =>
+    ({ id, kind: "subagent", title: id, status, stoppable: false, source: "harness" }) as const;
+  const call = (id: string, status: string): Block => ({ id, role: "tool", text: "Agent", tool: { title: "Agent", kind: "agent", status } });
+  expect(runningSubagentCount([agent("1", "running"), agent("2", "done")], [])).toBe(1);
+  expect(runningSubagentCount(undefined, [call("1", "in_progress"), call("2", "in_progress"), call("3", "completed")])).toBe(2);
 });

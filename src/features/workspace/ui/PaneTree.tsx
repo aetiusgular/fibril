@@ -126,7 +126,7 @@ type Shared = {
     messageId: string,
     text: string,
   ) => void;
-  onQueuedMessageEditingChange: (sessionId: string, messageId?: string) => void;
+  onQueuedMessageEditingChange: (sessionId: string, messageId: string, editing: boolean) => void;
   onSteerQueuedMessage: (sessionId: string, messageId: string) => void;
   onResumeQueue: (sessionId: string) => void;
   onUsageLimitResume: (sessionId: string) => void;

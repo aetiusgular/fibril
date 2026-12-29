@@ -63,6 +63,9 @@ export interface HostProvider {
   stop(id: string): Promise<void>;
   /** Takes a message into the running turn. Absent where the agent cannot. */
   steer?(input: SteerTurnInput): Promise<void>;
+  /** See `HarnessAdapter`. */
+  withdraw?(id: string, messageId: string): Promise<boolean>;
+  hurry?(id: string, messageId: string): Promise<void>;
   bind(id: string, providerId: string, cwd: string): void;
   approve(id: string, request: number, decision: ApprovalDecision): void;
   /** Hands a running turn what the chat may do without asking. */
@@ -118,6 +121,8 @@ export const hostProviders: Record<RemoteProvider, HostProvider> = {
     send: claude.sendClaudeTurn,
     compact: claude.compactClaudeContext,
     steer: claude.steerClaudeTurn,
+    withdraw: claude.withdrawClaudeSteer,
+    hurry: claude.hurryClaudeSteer,
     cancel: claude.cancelClaudeTurn,
     stop: claude.forgetClaudeSession,
     bind: claude.bindClaudeSession,
@@ -161,6 +166,7 @@ export const hostProviders: Record<RemoteProvider, HostProvider> = {
     send: pi.sendPiTurn,
     compact: pi.compactPiContext,
     steer: pi.steerPiTurn,
+    withdraw: pi.withdrawPiSteer,
     cancel: pi.cancelPiTurn,
     stop: pi.forgetPiSession,
     bind: pi.bindPiSession,

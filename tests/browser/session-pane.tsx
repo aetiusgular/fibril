@@ -5,11 +5,12 @@ import {
   SessionPane,
   type SessionPaneProps,
 } from "../../src/features/sessions/ui/SessionPane";
+import { ShellContext, type ShellContextValue } from "../../src/features/chat-shell/ui/ShellContext";
 import {
   TranscriptPool,
   TranscriptPoolOutlet,
 } from "../../src/features/sessions/ui/TranscriptPool";
-import type { Block } from "../../src/features/sessions/model/session";
+import type { Block, Session } from "../../src/features/sessions/model/session";
 import {
   saveTranscriptAnchor,
   saveTranscriptLayout,
@@ -37,6 +38,9 @@ Object.assign(window, {
 saveTranscriptAnchor(true);
 saveTranscriptLayout("chat");
 const noop = () => {};
+/** What the pane asked for, for a test to read. */
+const asked: unknown[][] = [];
+const did = (name: string) => (_: string, ...rest: unknown[]) => void asked.push([name, ...rest]);
 const callbacks = {
   onFocus: noop,
   onClose: noop,
@@ -53,11 +57,11 @@ const callbacks = {
   onStop: noop,
   onCompactContext: () => false,
   onPlaceSessionInFolder: noop,
-  onDeleteQueuedMessage: noop,
-  onEditQueuedMessage: noop,
-  onQueuedMessageEditingChange: noop,
-  onSteerQueuedMessage: noop,
-  onResumeQueue: noop,
+  onDeleteQueuedMessage: did("discard"),
+  onEditQueuedMessage: did("edit"),
+  onQueuedMessageEditingChange: did("editing"),
+  onSteerQueuedMessage: did("now"),
+  onResumeQueue: did("resume"),
   onUsageLimitResume: noop,
   onUsageLimitResumeAtReset: noop,
   onUsageLimitDismiss: noop,
@@ -70,14 +74,25 @@ const callbacks = {
   onNewTerminal: noop,
 } satisfies Partial<SessionPaneProps>;
 
+/** The window that shows its steps as cards. */
+const chatWindow = {
+  projects: [], chats: [], projectOf: () => null, stateOf: () => "idle",
+  showCommand: noop, stop: noop,
+} as unknown as ShellContextValue;
+
 function Fixture() {
   const [pool] = useState(() => new TranscriptPool());
   const [blocks, setBlocks] = useState<Block[]>([]);
   const [busy, setBusy] = useState(true);
+  const [shell, setShell] = useState(false);
+  const [more, setMore] = useState<Partial<Session>>({});
   useEffect(() => {
     Object.assign(window, {
       captureReaderAnchor,
       readerAnchorTop,
+      asked,
+      setSession: setMore,
+      showInShell: () => setShell(true),
       setReplayBlocks: (blocks: Block[], busy: boolean) => {
         setBlocks(blocks);
         setBusy(busy);
@@ -85,7 +100,7 @@ function Fixture() {
     });
   }, []);
   return (
-    <>
+    <ShellContext.Provider value={shell ? chatWindow : null}>
       <SessionPane
         {...callbacks}
         session={{
@@ -98,6 +113,7 @@ function Fixture() {
           runtimeMode: "supervised",
           blocks,
           busy,
+          ...more,
         }}
         visible
         focused
@@ -107,7 +123,7 @@ function Fixture() {
         transcriptPool={pool}
       />
       <TranscriptPoolOutlet pool={pool} />
-    </>
+    </ShellContext.Provider>
   );
 }
 createRoot(document.getElementById("root")!).render(<Fixture />);

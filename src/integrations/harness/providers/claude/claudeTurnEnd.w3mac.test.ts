@@ -32,6 +32,8 @@ vi.mock("../../core/child", () => ({
 const {
   sendClaudeTurn,
   steerClaudeTurn,
+  withdrawClaudeSteer,
+  hurryClaudeSteer,
   cancelClaudeTurn,
   stopClaudeSession,
   __claudeTestReset,
@@ -232,5 +234,98 @@ describe("when a Claude Code turn ends", () => {
     state("idle");
     await vi.advanceTimersByTimeAsync(0);
     expect(flag.done).toBe(true);
+  });
+});
+
+describe("a message that waits for Claude Code to read it", () => {
+  const life = (uuid: string | undefined, state: string) => emit({ type: "command_lifecycle", command_uuid: uuid, state });
+  const requests = () => sent.map((line) => JSON.parse(line)).filter((line) => line.type === "control_request").map((line) => ({ id: line.request_id, ...line.request }));
+  const answer = (id: string, response: Record<string, unknown> = {}) => emit({ type: "control_response", response: { subtype: "success", request_id: id, response } });
+  const call = (id: string) => emit({ type: "assistant", session_id: "sess_1", message: { role: "assistant", content: [{ type: "tool_use", id, name: "Bash", input: { command: "sleep 9" } }] } });
+  const reads = (events: HarnessEvent[]) => events.filter((event) => event.type === "message.read").map((event) => (event as { messageId: string }).messageId);
+  const result = (uuid?: string) => emit({ type: "result", subtype: "success", session_id: "sess_1", is_error: false, result: "x", user_message_uuids: [uuid] });
+  async function working(events: HarnessEvent[]) {
+    const { done } = await start("work", events);
+    await vi.advanceTimersByTimeAsync(0);
+    life(userUuids()[0], "queued");
+    life(userUuids()[0], "started");
+    await steerClaudeTurn({ ...base, text: "and this?", messageId: "m1" } as never);
+    return { flag: settled(done), uuid: () => userUuids().at(-1) };
+  }
+
+  it("is reported when it is read, and answered in the same turn even after the work was done", async () => {
+    const events: HarnessEvent[] = [];
+    const { flag, uuid } = await working(events);
+    life(uuid(), "queued");
+    expect(reads(events)).toEqual([]);
+    result(userUuids()[0]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(flag.done).toBe(false);
+    life(uuid(), "started");
+    expect(reads(events)).toEqual(["m1"]);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(flag.done).toBe(false);
+    result(uuid());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(flag.done).toBe(true);
+  });
+
+  it("can be taken back until then", async () => {
+    const events: HarnessEvent[] = [];
+    const { uuid } = await working(events);
+    const back = withdrawClaudeSteer("s1", "m1");
+    await vi.advanceTimersByTimeAsync(0);
+    const asked = requests().at(-1)!;
+    expect(asked).toMatchObject({ subtype: "cancel_async_message", message_uuid: uuid() });
+    answer(asked.id, { cancelled: true });
+    expect(await back).toBe(true);
+    expect(await withdrawClaudeSteer("s1", "m1")).toBe(false);
+    expect(reads(events)).toEqual([]);
+  });
+
+  it("puts a running command into the background to be read now", async () => {
+    const events: HarnessEvent[] = [];
+    await working(events);
+    call("toolu_1");
+    const now = hurryClaudeSteer("s1", "m1");
+    await vi.advanceTimersByTimeAsync(0);
+    const asked = requests().at(-1)!;
+    expect(asked.subtype).toBe("background_tasks");
+    answer(asked.id);
+    await now;
+    expect(userUuids()).toHaveLength(2);
+  });
+
+  it("cuts a reply short when nothing runs, and the turn goes on", async () => {
+    const events: HarnessEvent[] = [];
+    const { flag } = await working(events);
+    const now = hurryClaudeSteer("s1", "m1");
+    await vi.advanceTimersByTimeAsync(0);
+    answer(requests().at(-1)!.id, { cancelled: true });
+    await now;
+    const again = JSON.parse(sent.at(-1)!);
+    expect(again).toMatchObject({ type: "user", priority: "now" });
+    result(userUuids()[0]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(flag.done).toBe(false);
+    life(again.uuid, "started");
+    expect(reads(events)).toEqual(["m1"]);
+  });
+
+  it("does not start a turn of its own after Stop, and an older Claude Code counts it as read", async () => {
+    const events: HarnessEvent[] = [];
+    const { uuid } = await working(events);
+    const unread = uuid();
+    await cancelClaudeTurn("s1");
+    const kinds = requests().map(({ subtype, message_uuid }) => [subtype, message_uuid]);
+    expect(kinds.slice(-2)).toEqual([["cancel_async_message", unread], ["interrupt", undefined]]);
+
+    await stopClaudeSession("s1");
+    initialized = false;
+    const old: HarnessEvent[] = [];
+    await start("work", old);
+    await vi.advanceTimersByTimeAsync(0);
+    await steerClaudeTurn({ ...base, text: "and this?", messageId: "m2" } as never);
+    expect(reads(old)).toEqual(["m2"]);
   });
 });

@@ -1509,7 +1509,11 @@ function ConnectedRemoteSession({
       if (failed && hostSession)
         queue(text, failed.attachments, undefined, hostSession.id, messageId);
     },
-    onQueuedMessageEditingChange: noop,
+    onQueuedMessageEditingChange: (_, messageId, editing) => {
+      const message = hostSession?.queuedMessages?.find(({ id }) => id === messageId);
+      if (message)
+        onQueue({ type: "queueEdit", messageId, text: message.text, ...(editing ? { hold: true } : {}) });
+    },
     onSteerQueuedMessage: (_, messageId) =>
       onQueue({ type: "queueSteer", messageId }),
     onResumeQueue: () => {

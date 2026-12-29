@@ -90,6 +90,8 @@ import { AstraWelcome } from "./AstraWelcome";
 import { OpusWelcome } from "./OpusWelcome";
 import { projectKey } from "../../../shared/lib/paths";
 import { canEditLastTurn, lastTurnRecall } from "../model/editLastTurn";
+import { runningSubagentCount } from "../../session-panel/model/sessionRunning";
+import { WaitingBubbles } from "./WaitingBubbles";
 import { useRetryLastTurn } from "../../reply-actions/ui/useRetryLastTurn";
 import {
   loadProjectChatBackgroundSettings,
@@ -200,7 +202,7 @@ export type SessionPaneProps = {
     messageId: string,
     text: string,
   ) => void;
-  onQueuedMessageEditingChange: (sessionId: string, messageId?: string) => void;
+  onQueuedMessageEditingChange: (sessionId: string, messageId: string, editing: boolean) => void;
   onSteerQueuedMessage: (sessionId: string, messageId: string) => void;
   onResumeQueue: (sessionId: string) => void;
   onUsageLimitResume: (sessionId: string) => void;
@@ -419,10 +421,24 @@ const LocalSessionPane = memo(function LocalSessionPane({
     () => (session.busy ? undefined : sessionEditPaths(session.blocks)),
     [session.blocks, session.busy],
   );
+  const paneRef = useRef<HTMLDivElement>(null);
+  const focusMessageBox = () => {
+    onFocus(session.id);
+    paneRef.current
+      ?.querySelector<HTMLElement>("[data-session-composer] textarea.composer-field")
+      ?.focus();
+  };
   const recallLastTurnRef = useRef<(() => void) | null>(null);
   const remote = remoteSession;
   const editLastTurnSupported =
     !remote && canEditLastTurn(session);
+  const agentCount = useMemo(
+    () =>
+      session.busy
+        ? runningSubagentCount(session.backgroundItems, session.blocks)
+        : 0,
+    [session.busy, session.backgroundItems, session.blocks],
+  );
   const turnRecall = editLastTurnSupported ? lastTurnRecall(session) : null;
   const draftBlock = sessionDraftBlock(session);
   useSyncExternalStore(
@@ -968,21 +984,10 @@ const LocalSessionPane = memo(function LocalSessionPane({
       onStop={() => onStop(session.id)}
       onCompactContext={() => onCompactContext(session.id)}
       onPlaceInFolder={(target) => onPlaceSessionInFolder(session.id, target)}
-      queuedMessages={session.queuedMessages}
-      queueStatus={session.queueStatus}
-      onDeleteQueuedMessage={(messageId) =>
-        onDeleteQueuedMessage(session.id, messageId)
-      }
-      onEditQueuedMessage={(messageId, text) =>
-        onEditQueuedMessage(session.id, messageId, text)
-      }
-      onQueuedMessageEditingChange={(messageId) =>
-        onQueuedMessageEditingChange(session.id, messageId)
-      }
-      onSteerQueuedMessage={(messageId) =>
+      waitingMessageId={session.queuedMessages?.[session.queuedMessages.length - 1]?.id}
+      onSendWaitingNow={(messageId) =>
         onSteerQueuedMessage(session.id, messageId)
       }
-      onResumeQueue={() => onResumeQueue(session.id)}
       usageLimit={session.usageLimit}
       onUsageLimitResume={() => onUsageLimitResume(session.id)}
       onUsageLimitResumeAtReset={(enabled) =>
@@ -1039,6 +1044,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
       data-session-empty={isEmpty}
       data-project-chat-background={!!projectBackground}
       data-project-background-effect={projectBackground?.effect}
+      ref={paneRef}
       data-project-background-scope={projectBackground?.scope}
       style={projectBackgroundStyle}
       className={`${
@@ -1305,6 +1311,34 @@ const LocalSessionPane = memo(function LocalSessionPane({
                           onCommit={onCommitChanges}
                         />
                       )
+                    }
+                    agentCount={agentCount}
+                    waitingMessages={
+                      session.queuedMessages?.length ? (
+                        <WaitingBubbles
+                          messages={session.queuedMessages}
+                          status={session.queueStatus}
+                          onDelete={(messageId) =>
+                            onDeleteQueuedMessage(session.id, messageId)
+                          }
+                          onEdit={(messageId, text) =>
+                            onEditQueuedMessage(session.id, messageId, text)
+                          }
+                          onEditingChange={(messageId, editing) =>
+                            onQueuedMessageEditingChange(
+                              session.id,
+                              messageId,
+                              editing,
+                            )
+                          }
+                          onSendNow={(messageId) =>
+                            onSteerQueuedMessage(session.id, messageId)
+                          }
+                          onResume={() => onResumeQueue(session.id)}
+                          onOpenFile={onOpenFile}
+                          onLeave={focusMessageBox}
+                        />
+                      ) : undefined
                     }
                     turnRewind={turnRewind}
                     latestTurnVerify={

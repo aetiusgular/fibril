@@ -1000,6 +1000,9 @@ export type WorkFold = { start: number; end: number };
  * The message the agent yielded with, while work it left in the background
  * was still running, is its answer to the prompt. Whatever a finished task
  * wakes it up to say afterwards comes below that answer, not in its place.
+ *
+ * A message sent in the middle of the work is answered before the work goes
+ * on, so what comes first after it is that answer, and it stays in view.
  */
 export function foldableWork(items: TurnItem[]): WorkFold | undefined {
   let end = -1;
@@ -1019,9 +1022,26 @@ export function foldableWork(items: TurnItem[]): WorkFold | undefined {
   // Only work and the agent's commentary on it fold. A plan, a task list or a
   // call waiting on approval stays where the agent put it.
   let start = end;
-  while (start > 0 && isFoldableItem(items[start - 1])) start -= 1;
+  const first = afterAside(items);
+  while (start > first && isFoldableItem(items[start - 1])) start -= 1;
   return { start, end };
 }
+
+/** Where the work goes on after the answer to a message sent in the middle of it. */
+function afterAside(items: TurnItem[]): number {
+  const opening = items[0];
+  if (opening?.type !== "block" || opening.block.role !== "user") return 0;
+  const { aside, sentAt, startedAt } = opening.block;
+  if (!aside && (sentAt == null || startedAt != null)) return 0;
+  const answer = items.findIndex((item, index) =>
+    index > 0 && !(item.type === "activity" && item.blocks.every(isThinkingBlock)));
+  let next = answer;
+  while (next > 0 && items[next] && isProse(items[next])) next += 1;
+  return next > answer ? next : 0;
+}
+
+const isProse = (item: TurnItem) =>
+  item.type === "block" && isProseBlock(item.block);
 
 /**
  * Where the fold has to stop: the first group of background rows, which sits

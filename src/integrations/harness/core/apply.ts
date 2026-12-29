@@ -21,6 +21,10 @@ import { hasReadableText } from "../../../features/sessions/model/transcriptActi
 import { taskListText } from "../../../features/sessions/model/taskList";
 import { isReviewablePlan } from "../../../features/sessions/model/plan";
 import { sessionModelLabel } from "../../../features/sessions/model/models";
+import { displayAttachments } from "../../../features/sessions/model/attachments";
+import { dequeueQueuedMessage } from "../../../features/sessions/model/session";
+import { settleWaiting } from "../../../features/sessions/model/waiting";
+import type { NoteCardMeta } from "../../../features/notes/notes";
 import type { HarnessEvent } from "./types";
 import { usageLimitFromError } from "../../../features/sessions/model/usageLimit";
 import { attachToolImages } from "../../../features/tool-images/model/toolImages";
@@ -64,6 +68,18 @@ export function applyHarnessEvent(
       return patchStreaming(session, "assistant", event.text, true);
     case "message.completed":
       return finishRole(session, "assistant");
+    case "message.read": {
+      const message = session.queuedMessages?.find(({ id }) => id === event.messageId);
+      if (!message) return session;
+      const rest = dequeueQueuedMessage(session, message.id);
+      // Its bubble can stand in the chat already.
+      if (rest.blocks.some(({ id }) => id === (message.blockId ?? message.id))) return rest;
+      const { body: _body, ...noteCard } = message.noteCard ?? { body: "" };
+      return appendSteerUser(finishRole(rest, "assistant"), message.text, displayAttachments(message.attachments), {
+        ...(message.noteCard ? { noteCard: noteCard as NoteCardMeta } : {}),
+        ...(message.appRequestId ? { appRequestId: message.appRequestId } : {}),
+      }, message.id);
+    }
     case "image.generated":
       if (!("path" in event)) return session;
       return appendImage(session, event);
@@ -575,6 +591,7 @@ export function appendSteerUser(
   text: string,
   attachments: Attachment[] = [],
   extra?: UserTurnExtra,
+  id: string = crypto.randomUUID(),
 ): Session {
   return {
     ...session,
@@ -582,7 +599,7 @@ export function appendSteerUser(
     blocks: [
       ...session.blocks,
       {
-        id: crypto.randomUUID(),
+        id,
         role: "user",
         text,
         sentAt: Date.now(),
@@ -600,7 +617,7 @@ export function stopStreaming(session: Session, endedAt = Date.now()): Session {
     backgroundTasks: _cleared,
     backgroundItems: _clearedItems,
     ...settled
-  } = settlePendingApprovals(session);
+  } = settleWaiting(settlePendingApprovals(session));
   return {
     ...settled,
     busy: false,

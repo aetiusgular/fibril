@@ -301,6 +301,7 @@ import {
   canCompactHarnessContext,
   canRewindHarnessLastTurn,
   canSteerHarness,
+  waitingAgent,
   compactHarnessContext,
   rewindHarnessLastTurn,
   forgetHarnessSession,
@@ -558,6 +559,12 @@ import {
   dequeueQueuedMessage,
   queuedMessageForSubmit,
 } from "../features/sessions/model/messageQueue";
+import {
+  WaitingMessages,
+  endsStep,
+  stoppedFor,
+  type WaitingEdit,
+} from "../features/sessions/model/waiting";
 import {
   USAGE_LIMIT_RESUME_GRACE_MS,
   resumeUsageLimitedSession,
@@ -1019,6 +1026,8 @@ type SubmitOptions = ComposerTurnOptions & {
   noteCard?: NoteComposerCard;
   handoffCard?: HandoffComposerCard;
   queuedMessageId?: string;
+  /** The agent was stopped for this message, and is told to go on after it. */
+  stopped?: boolean;
   planBlockId?: string;
   buildTarget?: PlanBuildTarget;
   managed?: boolean;
@@ -1889,7 +1898,14 @@ function Workspace({
     [flushHarnessEvents],
   );
 
-  const enqueueHarnessEvent = harnessEvents.enqueue;
+  const waitingRef = useRef<WaitingMessages | null>(null);
+  const enqueueHarnessEvent = useCallback<typeof harnessEvents.enqueue>(
+    (sessionId, event) => {
+      harnessEvents.enqueue(sessionId, event);
+      if (endsStep(event)) waitingRef.current?.give(sessionId, true);
+    },
+    [harnessEvents],
+  );
 
   useEffect(() => {
     // A moved chat is bound like a restored one, so it resumes (Mac 4.14).
@@ -6747,7 +6763,11 @@ function Workspace({
       const ciContext = options?.ciRepair?.prompt ?? options?.ciContext;
       const harnessText =
         options?.ciRepair?.prompt ??
-        (rawCommand ? submittedText : composeNoteMessage(noteCard, promptText));
+        (rawCommand
+          ? submittedText
+          : options?.stopped
+            ? stoppedFor(composeNoteMessage(noteCard, promptText))
+            : composeNoteMessage(noteCard, promptText));
       // 3.13: only the user's own words are scanned for @file mentions, and
       // only on a local model route (security review of the Mac fixes). The
       // route is judged as the privacy panel's model row judges it, after
@@ -6767,131 +6787,52 @@ function Workspace({
       const pendingSwitch = pendingComposerSwitch(current);
 
       if (current.busy && !pendingSwitch) {
-        if (
-          operatorCommand.matched &&
-          options?.queuedMessageId &&
-          options.followUpBehavior === "steer"
-        ) {
-          enqueueHarnessEvent(sessionId, {
-            type: "status",
-            text: "/operator starts a new turn after the current turn finishes.",
-          });
-          flushHarnessEvents();
-          return false;
-        }
-        const steerable =
-          isLiveHarness(current.harness) && canSteerHarness(current.harness);
-        const followUpBehavior =
-          current.worktreePreparing ||
-          intent === "plan" ||
-          intent === "orchestrate" ||
-          options?.research ||
-          operatorCommand.matched
-            ? "queue"
-            : // The agent has yielded and only background work is left, which
-              // may never end (a dev server). Queuing would park the message
-              // behind it, so hand it to the agent now.
-              current.backgroundTasks?.length
-              ? "steer"
-              : options?.followUpBehavior ?? loadFollowUpBehavior();
-        if (followUpBehavior === "queue") {
-          setSessions((prev) =>
-            prev.map((s) =>
-              s.id === sessionId
-                ? {
-                    ...s,
-                    inboxCard: rawCommand ? s.inboxCard : undefined,
-                    noteCard: rawCommand ? s.noteCard : undefined,
-                    handoffCard: rawCommand ? s.handoffCard : undefined,
-                    queuedMessages: [
-                      ...(s.queuedMessages ?? []),
-                      {
-                        // An app request's ID, so a retried request finds it queued.
-                        id: options?.appRequestId ?? crypto.randomUUID(),
-                        text,
-                        attachments,
-                        noteCard,
-                        handoffCard,
-                        intent,
-                        research: options?.research,
-                      },
-                    ],
-                    queueStatus:
-                      s.queueStatus === "paused" ? "paused" : "active",
-                  }
-                : s,
-            ),
-          );
-          dismissNoticesForContinuedSession(sessionId);
-          return true;
-        }
-        if (!steerable) {
-          // Harnesses that cannot steer (fx) used to drop the message on the
-          // floor here, so a follow-up sent mid-turn just vanished. Say so.
-          enqueueHarnessEvent(sessionId, {
-            type: "status",
-            text: `${current.harness} cannot take a follow-up mid-turn — wait for this turn to finish, or stop it first.`,
-          });
-          flushHarnessEvents();
-          return false;
-        }
+        // For the running turn, unless it asks for a turn of its own or the
+        // agent takes none. With only background work left, which may never
+        // end (a dev server), waiting for the end would park it for good.
+        const soon =
+          canSteerHarness(current.harness) &&
+          !current.worktreePreparing &&
+          intent === "default" &&
+          !options?.research &&
+          !operatorCommand.matched &&
+          !handoffCard &&
+          (Boolean(current.backgroundTasks?.length) ||
+            (options?.followUpBehavior ?? loadFollowUpBehavior()) === "steer");
+        const queuedId = options?.appRequestId ?? crypto.randomUUID();
+        updateSessionState(sessionsRef, setSessions, (sessions) =>
+          sessions.map((s) =>
+            s.id === sessionId
+              ? {
+                  ...s,
+                  inboxCard: rawCommand ? s.inboxCard : undefined,
+                  noteCard: rawCommand ? s.noteCard : undefined,
+                  handoffCard: rawCommand ? s.handoffCard : undefined,
+                  queuedMessages: [
+                    ...(s.queuedMessages ?? []),
+                    {
+                      // An app request's ID, so a retried request finds it queued.
+                      id: queuedId,
+                      text,
+                      attachments,
+                      noteCard,
+                      handoffCard,
+                      intent,
+                      research: options?.research,
+                      ...(soon ? { soon } : {}),
+                      ...(options?.appRequestId
+                        ? { appRequestId: options.appRequestId }
+                        : {}),
+                    },
+                  ],
+                  queueStatus:
+                    s.queueStatus === "paused" ? "paused" : "active",
+                }
+              : s,
+          ),
+        );
+        waitingRef.current?.give(sessionId);
         dismissNoticesForContinuedSession(sessionId);
-        const visible = displayAttachments(attachments);
-        const cards = userTurnCards(noteCard);
-        const nextSessions = sessionsRef.current.map((s) => {
-          if (s.id !== sessionId) return s;
-          let next: Session = {
-            ...s,
-            inboxCard: rawCommand ? s.inboxCard : undefined,
-            noteCard: rawCommand ? s.noteCard : undefined,
-            handoffCard: rawCommand ? s.handoffCard : undefined,
-          };
-          if (options?.queuedMessageId) {
-            next = dequeueQueuedMessage(next, options.queuedMessageId);
-          }
-          return appendSteerUser(next, submittedText, visible, {
-            ...cards,
-            ...(options?.appRequestId
-              ? { appRequestId: options.appRequestId }
-              : {}),
-          });
-        });
-        sessionsRef.current = nextSessions;
-        setSessions(nextSessions);
-        void (async () => {
-          try {
-            const prepared = await prepareAttachments(attachments);
-            const prompt = await preparePrompt(harnessText, {
-              harness: current.harness,
-              sessionId,
-              cwd: initialWorkCwd,
-              disabledSkills: turnDisabledSkills(current),
-              inline: await inline(initialWorkCwd),
-            });
-            await steerHarnessTurn({
-              harness: current.harness,
-              sessionId,
-              cwd: initialWorkCwd,
-              model: current.model,
-              modelSettings: current.modelSettings,
-              text: inboxAskPrompt(
-                rawCommand ? undefined : current.inboxAsk,
-                prompt,
-              ),
-              attachments: prepared,
-            });
-          } catch (error: unknown) {
-            const message =
-              error instanceof Error
-                ? error.message
-                : `${current.harness} could not steer the active turn`;
-            enqueueHarnessEvent(sessionId, {
-              type: "session.error",
-              message,
-            });
-            flushHarnessEvents();
-          }
-        })();
         return true;
       }
 
@@ -7008,6 +6949,7 @@ function Workspace({
         ...(rawCommand ? undefined : userTurnCards(noteCard, card)),
         ...(ciContext ? { ciContext } : {}),
         ...(operatorCommand.matched ? { fibril: true } : {}),
+        ...(options?.stopped ? { aside: true } : {}),
         ...(intent === "plan" || intent === "orchestrate" ? { intent } : {}),
         ...(options?.research && !rawCommand
           ? { research: true }
@@ -8525,6 +8467,7 @@ function Workspace({
       }
       if (
         !canDispatchQueuedHead(session) ||
+        waitingRef.current?.isGiving(queued[0]?.id) ||
         queueDispatchingRef.current.has(session.id)
       ) {
         continue;
@@ -8571,6 +8514,8 @@ function Workspace({
                 handoffCard: head.handoffCard,
                 intent: head.intent,
                 research: head.research,
+                stopped: head.stopped,
+                appRequestId: head.appRequestId,
               },
             );
             if (accepted || steering)
@@ -8617,51 +8562,27 @@ function Workspace({
     };
   }, [submitSession, sessions, queueDispatchVersion]);
 
+  const changeWaiting = useCallback(
+    (sessionId: string, messageId: string, edit: WaitingEdit) =>
+      void waitingRef.current
+        ?.edit(sessionId, messageId, edit)
+        .catch(console.error),
+    [],
+  );
   const onDeleteQueuedMessage = useCallback(
-    (sessionId: string, messageId: string) => {
-      setSessions((prev) =>
-        prev.map((session) =>
-          session.id === sessionId
-            ? dequeueQueuedMessage(session, messageId)
-            : session,
-        ),
-      );
-    },
-    [],
+    (sessionId: string, messageId: string) =>
+      changeWaiting(sessionId, messageId, null),
+    [changeWaiting],
   );
-
   const onQueuedMessageEditingChange = useCallback(
-    (sessionId: string, messageId?: string) => {
-      setSessions((prev) =>
-        prev.map((session) =>
-          session.id === sessionId
-            ? { ...session, editingQueuedMessageId: messageId }
-            : session,
-        ),
-      );
-    },
-    [],
+    (sessionId: string, messageId: string, editing: boolean) =>
+      changeWaiting(sessionId, messageId, { hold: editing }),
+    [changeWaiting],
   );
-
   const onEditQueuedMessage = useCallback(
-    (sessionId: string, messageId: string, text: string) => {
-      setSessions((prev) =>
-        prev.map((session) =>
-          session.id === sessionId
-            ? {
-                ...session,
-                queuedMessages: session.queuedMessages?.map((message) =>
-                  message.id === messageId
-                    ? { ...message, text, error: undefined }
-                    : message,
-                ),
-                editingQueuedMessageId: undefined,
-              }
-            : session,
-        ),
-      );
-    },
-    [],
+    (sessionId: string, messageId: string, text: string) =>
+      changeWaiting(sessionId, messageId, { text }),
+    [changeWaiting],
   );
 
   const onSteerQueuedMessage = useCallback(
@@ -8673,12 +8594,18 @@ function Workspace({
         ? queuedMessageForSubmit(session, messageId, "steer")
         : undefined;
       if (!session || !message) return;
-      if (message.intent === "orchestrate" && session.busy) {
-        enqueueHarnessEvent(sessionId, {
-          type: "status",
-          text: "Orchestration planning will start after the current turn finishes.",
-        });
-        flushHarnessEvents();
+      if (session.busy) {
+        // Nothing runs yet that could read it.
+        if (session.worktreePreparing) return;
+        void waitingRef.current
+          ?.sendNow(sessionId, messageId)
+          .catch((error: unknown) => {
+            enqueueHarnessEvent(sessionId, {
+              type: "session.error",
+              message: error instanceof Error ? error.message : String(error),
+            });
+            flushHarnessEvents();
+          });
         return;
       }
       onSubmit(sessionId, message.text, message.attachments, {
@@ -8693,31 +8620,23 @@ function Workspace({
     [onSubmit, enqueueHarnessEvent, flushHarnessEvents],
   );
 
+  /** The messages a stop or a failure held back go out, one turn each. */
   const onResumeQueue = useCallback(
-    (sessionId: string) => {
-      const session = sessionsRef.current.find(
-        (entry) => entry.id === sessionId,
-      );
-      if (
-        !session ||
-        session.busy ||
-        session.queueStatus !== "paused" ||
-        !session.queuedMessages?.length
-      ) {
-        return;
-      }
+    (sessionId: string) =>
       setSessions((prev) =>
         prev.map((entry) =>
-          entry.id === sessionId
-            ? { ...entry, queueStatus: "resuming" }
+          entry.id === sessionId && entry.queueStatus === "paused"
+            ? {
+                ...entry,
+                queueStatus: "active",
+                queuedMessages: entry.queuedMessages?.map(
+                  ({ error: _error, ...message }) => message,
+                ),
+              }
             : entry,
         ),
-      );
-      onSubmit(sessionId, CONTINUE_PROMPT, [], {
-        followUpBehavior: "steer",
-      });
-    },
-    [onSubmit],
+      ),
+    [],
   );
 
   const onUsageLimitDismiss = useCallback((sessionId: string) => {
@@ -9728,7 +9647,7 @@ function Workspace({
   );
 
   const onStop = useCallback(
-    (sessionId: string, managed = false) => {
+    (sessionId: string, managed = false, goesOn = false) => {
       const remote = sessionsRef.current.find((s) => s.id === sessionId);
       if (remote && remoteProjectFor(remote.cwd)) {
         remoteSessionActions(sessionId)?.stop();
@@ -9767,7 +9686,7 @@ function Workspace({
             ? completeHandoff(stopped, buildDeterministicHandoff(stopped))
             : stopped;
           const ready = { ...completed, worktreePreparing: undefined };
-          return ready.queuedMessages?.length
+          return ready.queuedMessages?.length && !goesOn
             ? { ...ready, queueStatus: "paused" }
             : ready;
         }),
@@ -9785,6 +9704,62 @@ function Workspace({
     },
     [flushHarnessEvents],
   );
+
+  waitingRef.current ??= new WaitingMessages({
+    session: (id) => sessionsRef.current.find((entry) => entry.id === id),
+    update: (id, change) =>
+      void updateSessionState(sessionsRef, setSessions, (sessions) =>
+        sessions.map((entry) => (entry.id === id ? change(entry) : entry)),
+      ),
+    agent: ({ harness }) => waitingAgent(harness),
+    prepare: async (session, message) => {
+      const { harness, id: sessionId } = session;
+      const cwd = sessionWorkCwd(session);
+      const command = isNativeCommandPrompt(message.text, harness);
+      const prompt = await preparePrompt(
+        command
+          ? message.text
+          : composeNoteMessage(message.noteCard, message.text),
+        {
+          harness,
+          sessionId,
+          cwd,
+          disabledSkills: turnDisabledSkills(session),
+          inline: await inlineMentionSource(message.text, {
+            ...session,
+            providerAccountId:
+              session.providerAccountId ??
+              (supportsProviderAccounts(harness)
+                ? selectedProviderAccountId(harness, session.cwd)
+                : undefined),
+          }),
+        },
+      );
+      return {
+        sessionId,
+        cwd,
+        model: session.model,
+        modelSettings: session.modelSettings,
+        text: inboxAskPrompt(command ? undefined : session.inboxAsk, prompt),
+        attachments: await prepareAttachments(message.attachments),
+      };
+    },
+    read: (id, messageId) => {
+      enqueueHarnessEvent(id, { type: "message.read", messageId });
+      flushHarnessEvents();
+    },
+    stop: async (id) => {
+      // The next turn must not start while the old one is still being ended.
+      queueDispatchingRef.current.add(id);
+      try {
+        await onStop(id, true, true);
+      } finally {
+        queueDispatchingRef.current.delete(id);
+        setQueueDispatchVersion((version) => version + 1);
+      }
+    },
+    given: () => setQueueDispatchVersion((version) => version + 1),
+  });
 
   useEffect(() => {
     const onEscape = (event: KeyboardEvent) => {

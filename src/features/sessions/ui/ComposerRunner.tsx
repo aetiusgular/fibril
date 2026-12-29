@@ -252,9 +252,7 @@ export function ComposerRunner({
       // last measured track while geometry is refreshed at a lower rate.
       if (box !== geometryBox || now - geometryAt >= GEOMETRY_SAMPLE_MS) {
         const shell = box.closest("[data-composer]");
-        const review = shell?.querySelector("[data-session-review]");
-        const queue = shell?.querySelector("[data-message-queue-card]");
-        const ledge = review ?? queue;
+        const ledge = shell?.querySelector("[data-session-review]");
         cachedTrack = runnerTrack(
           box.getBoundingClientRect(),
           ledge?.getBoundingClientRect() ?? null,

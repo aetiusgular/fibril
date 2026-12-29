@@ -1,3 +1,4 @@
+import type { WaitingAgent } from "../../../features/sessions/model/waiting";
 import { isHarnessAuthError } from "./authSupport";
 import { withoutFenceFor } from "./noteFence";
 import type {
@@ -78,6 +79,13 @@ export type HarnessAdapter = {
   /** Rewind provider state so the last user turn can be replaced. */
   rewindLastTurn?(input: RewindLastTurnInput): Promise<RewindLastTurnResult>;
   steerTurn(input: SteerTurnInput): Promise<void>;
+  /**
+   * Takes a message back that the agent has and has not read. False when it is
+   * too late. Only with an adapter that reports `message.read`.
+   */
+  withdrawSteer?(sessionId: string, messageId: string): Promise<boolean>;
+  /** Has the agent read a waiting message at once, without stopping its work. */
+  hurrySteer?(sessionId: string, messageId: string): Promise<void>;
   cancelTurn(sessionId: string): Promise<void>;
   respondApproval(
     sessionId: string,
@@ -651,6 +659,18 @@ export function steerHarnessTurn(
       text: withoutFenceFor(input.sessionId, input.text),
     });
   });
+}
+
+/** What an agent can do with a message that waits, for `WaitingMessages`. */
+export function waitingAgent(harness: HarnessId): WaitingAgent | undefined {
+  const adapter = getHarness(harness);
+  if (!adapter?.live || !canSteerHarness(harness)) return undefined;
+  const { withdrawSteer, hurrySteer } = adapter;
+  return {
+    steer: (input) => steerHarnessTurn({ ...input, harness }),
+    ...(withdrawSteer ? { withdraw: (id, messageId) => withdrawSteer(id, messageId) } : {}),
+    ...(hurrySteer ? { hurry: (id, messageId) => hurrySteer(id, messageId) } : {}),
+  };
 }
 
 export async function cancelHarnessTurn(

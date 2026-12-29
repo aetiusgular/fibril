@@ -28,8 +28,8 @@ export function GeneralSettings() {
   const { search } = useShellSettings();
   return (
     <>
-      <SettingRow title="A message sent while the agent works" note="Wait sends it when the turn ends. Steer gives it to the agent right away.">
-        <Choice label="A message sent while the agent works" value={followUp} options={[["queue", "Wait"], ["steer", "Steer"]]} onChange={(value) => { saveFollowUpBehavior(value); setFollowUp(value); }} />
+      <SettingRow title="A message sent while the agent works" note="The agent reads it between two steps and goes on, or it waits until the turn is over. Send now, on the message, goes before either.">
+        <Choice label="A message sent while the agent works" value={followUp} options={[["steer", "At its next step"], ["queue", "When it is done"]]} onChange={(value) => { saveFollowUpBehavior(value); setFollowUp(value); }} />
       </SettingRow>
       <SettingRow title="Spelling and autocorrect" note="In the message box. Off keeps your text exactly as typed.">
         <Switch label="Spelling and autocorrect" on={autocorrect} onChange={saveComposerAutocorrect} />

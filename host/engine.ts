@@ -28,6 +28,12 @@ import {
   dequeueQueuedMessage,
 } from "../src/features/sessions/model/messageQueue";
 import {
+  WaitingMessages,
+  editWaiting,
+  endsStep,
+  stoppedFor,
+} from "../src/features/sessions/model/waiting";
+import {
   failedMessage,
   lastTurnError,
 } from "../src/features/sessions/model/sessionDone";
@@ -196,6 +202,7 @@ export function parseCommand(input: unknown): HostCommand {
       sessionId,
       messageId,
       ...(typeof v.text === "string" ? { text: v.text } : {}),
+      ...(v.hold === true ? { hold: true } : {}),
     };
   }
   if (v.type === "queue") {
@@ -401,7 +408,14 @@ export class HostEngine {
   private switchingProjects = new Set<string>();
   private running = new Map<
     string,
-    { runId: string; done: Promise<void>; cancelled: boolean; persistenceFailed: boolean }
+    {
+      runId: string;
+      done: Promise<void>;
+      cancelled: boolean;
+      /** Stopped for a message that goes out next. */
+      goesOn?: boolean;
+      persistenceFailed: boolean;
+    }
   >();
   /** Running sessions, including streamed events not yet written to disk. */
   private live = new Map<
@@ -413,8 +427,40 @@ export class HostEngine {
     }
   >();
   private retryTimers = new Map<string, ReturnType<typeof setTimeout>>();
-  /** The waiting message a running turn is being given, by session. */
-  private steering = new Map<string, string>();
+  private readonly waiting = new WaitingMessages({
+    session: (id) => this.live.get(id)?.value.session,
+    update: (id, change) => {
+      try {
+        this.flush(id);
+        const current = this.store.session(id);
+        const session = change(current.session);
+        if (session === current.session) return;
+        const saved = this.save({ ...current, session }, { type: "queue.changed" });
+        const live = this.live.get(id);
+        if (live) live.value = saved;
+      } catch (error) {
+        console.error("Saving a waiting message failed:", error instanceof Error ? error.message : "unknown error");
+      }
+    },
+    agent: ({ harness }) => {
+      const { steer, withdraw, hurry } = this.provider(harness);
+      return steer && { steer, withdraw, hurry };
+    },
+    prepare: async (session, message) => ({
+      sessionId: session.id,
+      cwd: session.cwd,
+      model: session.model,
+      modelSettings: session.modelSettings,
+      text: await forAgent(session, message.text),
+      attachments: withPictures(message.attachments),
+    }),
+    read: (id, messageId) => {
+      const live = this.live.get(id);
+      if (live) this.event(id, live.value.runId!, { type: "message.read", messageId });
+    },
+    stop: (id) => this.cancel(id, true),
+    given: (id) => this.sendQueued(id),
+  });
   private closing = false;
   /** Told when a turn has ended, and with what. */
   onSettled?: (sessionId: string, end: TurnEnd) => void;
@@ -726,6 +772,7 @@ export class HostEngine {
                   text: command.text,
                   attachments,
                   ...(command.intent ? { intent: command.intent } : {}),
+                  ...(command.steer && !command.intent ? { soon: true } : {}),
                 },
               ],
               queueStatus:
@@ -733,38 +780,45 @@ export class HostEngine {
             },
           };
           effect = () =>
-            command.steer
-              ? this.steerQueued(command.sessionId, command.commandId)
+            this.running.has(command.sessionId)
+              ? this.waiting.give(command.sessionId)
               : this.sendQueued(command.sessionId);
         } else if (command.type === "queueSteer") {
-          queued(value.session, command.messageId);
-          effect = () => this.steerQueued(command.sessionId, command.messageId);
+          const message = queued(value.session, command.messageId);
+          if (value.status !== "running")
+            value = { ...value, session: editWaiting(value.session, message.id, {}) };
+          effect = () => {
+            if (!this.running.has(command.sessionId)) return this.sendQueued(command.sessionId);
+            void this.waiting
+              .sendNow(command.sessionId, message.id)
+              .catch((reason) => console.error("Sending a waiting message now failed:", reason));
+          };
         } else if (command.type === "queueEdit") {
           const message = queued(value.session, command.messageId);
-          if (this.steering.get(command.sessionId) === message.id)
-            throw new Error("The agent is taking this message now");
           if (command.text !== undefined && !command.text.trim() && !message.attachments.length)
             throw new Error("Invalid prompt");
-          value = {
-            ...value,
-            session:
-              command.text === undefined
-                ? dequeueQueuedMessage(value.session, message.id)
-                : {
-                    ...value.session,
-                    queuedMessages: value.session.queuedMessages!.map((entry) =>
-                      entry === message
-                        ? { ...entry, text: command.text!, error: undefined }
-                        : entry,
-                    ),
-                  },
-          };
+          const edit = command.text === undefined ? null : { text: command.text, hold: command.hold };
+          // One the agent has is taken back first. One it reads meanwhile stands in the chat.
+          if (message.handed)
+            effect = () => {
+              void this.waiting
+                .edit(command.sessionId, message.id, edit)
+                .catch((reason) => console.error("Changing a waiting message failed:", reason));
+            };
+          else {
+            value = { ...value, session: editWaiting(value.session, message.id, edit) };
+            effect = () =>
+              this.running.has(command.sessionId)
+                ? this.waiting.give(command.sessionId)
+                : this.sendQueued(command.sessionId);
+          }
         } else if (command.type === "queueResume") {
           value = {
             ...value,
             session: {
               ...value.session,
               usageLimit: undefined,
+              editingQueuedMessageId: undefined,
               queueStatus: value.session.queuedMessages?.length
                 ? "active"
                 : undefined,
@@ -904,6 +958,7 @@ export class HostEngine {
                   text: prompt,
                   ...(attachments.length ? { attachments } : {}),
                   ...(intent === "plan" ? { intent } : {}),
+                  ...(waiting?.stopped ? { aside: true } : {}),
                   startedAt: Date.now(),
                   turnModel: {
                     harness: value.session.harness,
@@ -920,7 +975,7 @@ export class HostEngine {
           effect = (saved) => {
             this.run(
               saved,
-              command.type === "compact" ? null : prompt,
+              command.type === "compact" ? null : waiting?.stopped ? stoppedFor(prompt) : prompt,
               intent,
               attachments,
             );
@@ -938,13 +993,7 @@ export class HostEngine {
               "This request belongs to a finished or replaced turn",
             );
           if (command.type === "cancel") {
-            effect = () => {
-              const active = this.running.get(command.sessionId);
-              if (active) active.cancelled = true;
-              void provider
-                .cancel(command.sessionId)
-                .catch(() => provider.stop(command.sessionId));
-            };
+            effect = () => this.cancel(command.sessionId);
           } else if (command.type === "approve") {
             const pending = value.session.blocks.some(
               (block) =>
@@ -1014,7 +1063,7 @@ export class HostEngine {
     if (
       !head ||
       status === "running" ||
-      this.steering.get(id) === head.id ||
+      this.waiting.isGiving(head.id) ||
       this.switchingProjects.has(projectId) ||
       !canDispatchQueuedHead(session)
     )
@@ -1046,61 +1095,15 @@ export class HostEngine {
     }
   }
 
-  /** Gives a waiting message to the running turn. One it does not take stays in line. */
-  private steerQueued(id: string, messageId: string): void {
-    const { session } = this.store.session(id);
-    const provider = this.provider(session.harness);
-    const message = session.queuedMessages?.find((entry) => entry.id === messageId);
-    if (!message) return;
-    if (!this.running.has(id)) return this.sendQueued(id);
-    if (!provider.steer || message.intent || this.steering.has(id)) return;
-    this.steering.set(id, messageId);
-    const { steer } = provider;
-    void forAgent(session, message.text)
-      .then((text) =>
-        steer({
-          sessionId: id,
-          cwd: session.cwd,
-          model: session.model,
-          modelSettings: session.modelSettings,
-          text,
-          attachments: withPictures(message.attachments),
-        }),
-      )
-      .then(
-        () => {
-          this.flush(id);
-          const current = this.store.session(id);
-          const saved = this.save(
-            {
-              ...current,
-              session: {
-                ...dequeueQueuedMessage(current.session, messageId),
-                blocks: [
-                  ...current.session.blocks,
-                  {
-                    id: messageId,
-                    role: "user",
-                    text: message.text,
-                    sentAt: Date.now(),
-                    ...(message.attachments.length ? { attachments: message.attachments } : {}),
-                  },
-                ],
-              },
-            },
-            { type: "queue.steered", messageId },
-          );
-          const live = this.live.get(id);
-          if (live) live.value = saved;
-        },
-        (reason) =>
-          console.debug("[fibril] the turn did not take a message", reason),
-      )
-      .catch((reason) => console.error("Saving a message mid-turn failed:", reason))
-      .finally(() => {
-        this.steering.delete(id);
-        this.sendQueued(id);
-      });
+  /** Stops the turn. With `goesOn` the queue goes on with its first message. */
+  private cancel(id: string, goesOn = false): void {
+    const active = this.running.get(id);
+    if (active) {
+      active.goesOn = goesOn && (active.goesOn || !active.cancelled);
+      active.cancelled = true;
+    }
+    const provider = this.provider(this.store.session(id).session.harness);
+    void provider.cancel(id).catch(() => provider.stop(id));
   }
 
   private generateFirstTurnNames(
@@ -1176,7 +1179,12 @@ export class HostEngine {
   ): void {
     const { session, runId } = value;
     const provider = this.provider(session.harness);
-    const active = { runId: runId!, done: Promise.resolve(), cancelled: false, persistenceFailed: false };
+    const active: NonNullable<ReturnType<typeof this.running.get>> = {
+      runId: runId!,
+      done: Promise.resolve(),
+      cancelled: false,
+      persistenceFailed: false,
+    };
     this.running.set(session.id, active);
     this.live.set(session.id, { value, events: [] });
     active.done = Promise.resolve()
@@ -1247,7 +1255,7 @@ export class HostEngine {
           const cut = this.closing || active.persistenceFailed;
           const next = this.settled(latest, cut ? "interrupted" : "idle", message);
           this.save(
-            message || active.cancelled ? { ...next, session: held(next.session) } : next,
+            message || (active.cancelled && !active.goesOn) ? { ...next, session: held(next.session) } : next,
             { type: "settled", error, cancelled: active.cancelled },
           );
           this.tell(session.id, {
@@ -1275,6 +1283,11 @@ export class HostEngine {
   }
 
   private event(id: string, runId: string, event: HarnessEvent): void {
+    this.apply(id, runId, event);
+    if (endsStep(event)) this.waiting.give(id, true);
+  }
+
+  private apply(id: string, runId: string, event: HarnessEvent): void {
     const live = this.live.get(id);
     if (!live || live.value.runId !== runId || live.value.status !== "running")
       return;

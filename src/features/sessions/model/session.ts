@@ -293,6 +293,14 @@ export type QueuedMessage = {
   research?: ResearchRequest;
   /** Delivery failed; the message remains available to retry or edit. */
   error?: string;
+  /** For the running turn, at its next break. Without it, it waits for the end. */
+  soon?: boolean;
+  /** The agent has it, and has not read it yet. */
+  handed?: boolean;
+  /** The turn was stopped for this message, so the agent is told to go on afterwards. */
+  stopped?: boolean;
+  /** The phone or app request that sent it. */
+  appRequestId?: string;
 };
 
 export type MessageQueueStatus = "active" | "paused" | "resuming";
@@ -335,6 +343,8 @@ export type Block = {
   durationMs?: number;
   /** Epoch ms when this message joined a turn that was already running. */
   sentAt?: number;
+  /** On a user turn the agent was stopped for. It answers, then goes on with what it was doing. */
+  aside?: boolean;
   /**
    * A user message: whether Link previews was on when it was sent. Only then
    * is its link's preview fetched, even after the switch is turned on (5.9).
@@ -982,4 +992,22 @@ export function sessionWorkCwd(session: {
   worktreeCwd?: string;
 }): string {
   return session.worktreeCwd || session.cwd;
+}
+
+export function dequeueQueuedMessage(
+  session: Session,
+  messageId: string,
+): Session {
+  const queuedMessages = (session.queuedMessages ?? []).filter(
+    (message) => message.id !== messageId,
+  );
+  return {
+    ...session,
+    queuedMessages: queuedMessages.length > 0 ? queuedMessages : undefined,
+    queueStatus: queuedMessages.length > 0 ? session.queueStatus : undefined,
+    editingQueuedMessageId:
+      session.editingQueuedMessageId === messageId
+        ? undefined
+        : session.editingQueuedMessageId,
+  };
 }

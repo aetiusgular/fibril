@@ -289,9 +289,10 @@ export type HostCommand =
       text: string;
       attachments?: RemoteAttachment[];
       intent?: "default" | "plan";
-      /** Hands it to the agent now where the agent takes one mid-turn. */
+      /** For the running turn, where the agent takes one mid-turn. */
       steer?: boolean;
     }
+  /** "Send now": the agent reads it at once. An older host gives it to the running turn. */
   | { type: "queueSteer"; commandId: string; sessionId: string; messageId: string }
   | {
       type: "queueEdit";
@@ -300,6 +301,8 @@ export type HostCommand =
       messageId: string;
       /** Without a text the message is taken out. */
       text?: string;
+      /** Keeps it back while the person edits it. An older host leaves this out. */
+      hold?: boolean;
     }
   | { type: "queueResume"; commandId: string; sessionId: string }
   | {

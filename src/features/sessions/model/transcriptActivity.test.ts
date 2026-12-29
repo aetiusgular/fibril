@@ -1598,3 +1598,25 @@ describe("looking back after a handoff", () => {
     );
   });
 });
+
+describe("the answer to a message sent in the middle of the work", () => {
+  const say = (id: string, text: string): Block => ({ id, role: "assistant", text });
+  const turn = (user: Partial<Block>) =>
+    groupTurnItems([
+      { id: "u", role: "user", text: "Capital of Norway?", ...user },
+      say("a", "Oslo."),
+      shell("t"),
+      say("b", "Done."),
+    ]);
+  const folded = (user: Partial<Block>) => {
+    const items = turn(user);
+    return foldedBlocks(items, foldableWork(items)!).map(({ id }) => id);
+  };
+
+  it("stays in view when the work after it folds", () => {
+    expect(folded({ sentAt: 5 })).toEqual(["t"]);
+    expect(folded({ startedAt: 5, aside: true })).toEqual(["t"]);
+    // In a turn of its own, that is commentary.
+    expect(folded({ startedAt: 5 })).toEqual(["a", "t"]);
+  });
+});

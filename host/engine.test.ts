@@ -294,17 +294,63 @@ describe("headless session ownership", () => {
       engine.command({ type: "send", commandId: "first", sessionId: id, text: "First" });
       await vi.waitFor(() => expect(turns).toHaveLength(1));
       wait(engine, id, "now", "Look at this too", { steer: true });
+      const stepEnds = () => turns[0].input.onEvent({ type: "tool.updated", callId: "1", status: "completed" });
+      expect(steer).not.toHaveBeenCalled();
+      stepEnds();
       await vi.waitFor(() => expect(store.session(id).session.queuedMessages).toBeUndefined());
       expect(steer).toHaveBeenCalledWith(expect.objectContaining({ sessionId: id, text: "Look at this too" }));
       expect(store.session(id).session.blocks.at(-1)).toMatchObject({ id: "now", role: "user", text: "Look at this too" });
 
       steer.mockRejectedValueOnce(new Error("not now"));
       wait(engine, id, "later", "And this", { steer: true });
+      stepEnds();
       await vi.waitFor(() => expect(steer).toHaveBeenCalledTimes(2));
       expect(store.session(id).session.queuedMessages?.map((entry) => entry.id)).toEqual(["later"]);
       turns[0].finish();
       await vi.waitFor(() => expect(turns[1]?.input.text).toBe("And this"));
       turns[1].finish();
+    });
+
+    it("leaves one with the agent until it is read, and takes it back for an edit", async () => {
+      const { engine, store, turns, provider, id } = setup("claude");
+      const steer = vi.fn(async () => {});
+      Object.assign(provider, { steer, withdraw: vi.fn(async () => true), hurry: vi.fn(async () => {}) });
+      const queue = () => store.session(id).session.queuedMessages;
+      engine.command({ type: "send", commandId: "first", sessionId: id, text: "First" });
+      await vi.waitFor(() => expect(turns).toHaveLength(1));
+      wait(engine, id, "a", "Look", { steer: true });
+      await vi.waitFor(() => expect(steer).toHaveBeenCalledTimes(1));
+      expect(queue()).toMatchObject([{ id: "a", handed: true }]);
+
+      engine.command({ type: "queueEdit", commandId: "hold", sessionId: id, messageId: "a", text: "Look", hold: true });
+      await vi.waitFor(() => expect(queue()![0].handed).toBeUndefined());
+      expect(provider.withdraw).toHaveBeenCalledWith(id, "a");
+      engine.command({ type: "queueEdit", commandId: "edit", sessionId: id, messageId: "a", text: "Look here" });
+      await vi.waitFor(() => expect(steer).toHaveBeenLastCalledWith(expect.objectContaining({ text: "Look here", messageId: "a" })));
+
+      engine.command({ type: "queueSteer", commandId: "now", sessionId: id, messageId: "a" });
+      await vi.waitFor(() => expect(provider.hurry).toHaveBeenCalledWith(id, "a"));
+      turns[0].input.onEvent({ type: "message.read", messageId: "a" });
+      expect(queue()).toBeUndefined();
+      expect(store.session(id).session.blocks.at(-1)).toMatchObject({ id: "a", text: "Look here" });
+      turns[0].finish();
+    });
+
+    it("stops an agent that cannot put its work aside, and goes on with the message and the queue", async () => {
+      const { engine, store, turns, provider, id } = setup();
+      provider.steer = vi.fn(async () => {});
+      engine.command({ type: "send", commandId: "first", sessionId: id, text: "First" });
+      await vi.waitFor(() => expect(turns).toHaveLength(1));
+      wait(engine, id, "a", "One");
+      wait(engine, id, "b", "Two");
+      engine.command({ type: "queueSteer", commandId: "now", sessionId: id, messageId: "b" });
+      await vi.waitFor(() => expect(turns).toHaveLength(2));
+      expect(provider.cancel).toHaveBeenCalledTimes(1);
+      expect(turns[1].input.text).toMatch(/Two[^]*go on with the task/);
+      expect(store.session(id).session.blocks.at(-1)).toMatchObject({ id: "b", text: "Two" });
+      turns[1].finish();
+      await vi.waitFor(() => expect(turns[2]?.input.text).toBe("One"));
+      turns[2].finish();
     });
   });
 

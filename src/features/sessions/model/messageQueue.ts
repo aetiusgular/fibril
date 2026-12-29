@@ -1,6 +1,8 @@
 import { isPreparingHandoff } from "./handoff";
 import type { QueuedMessage, Session } from "./session";
 
+export { dequeueQueuedMessage } from "./session";
+
 export function queuedHead(session: Session): QueuedMessage | undefined {
   return session.queuedMessages?.[0];
 }
@@ -9,24 +11,6 @@ export function queuedHead(session: Session): QueuedMessage | undefined {
 export function isEditingQueuedHead(session: Session): boolean {
   const head = queuedHead(session);
   return Boolean(head && session.editingQueuedMessageId === head.id);
-}
-
-export function dequeueQueuedMessage(
-  session: Session,
-  messageId: string,
-): Session {
-  const queuedMessages = (session.queuedMessages ?? []).filter(
-    (message) => message.id !== messageId,
-  );
-  return {
-    ...session,
-    queuedMessages: queuedMessages.length > 0 ? queuedMessages : undefined,
-    queueStatus: queuedMessages.length > 0 ? session.queueStatus : undefined,
-    editingQueuedMessageId:
-      session.editingQueuedMessageId === messageId
-        ? undefined
-        : session.editingQueuedMessageId,
-  };
 }
 
 /**

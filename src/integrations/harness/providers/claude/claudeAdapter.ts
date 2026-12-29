@@ -12,6 +12,8 @@ import {
   sendClaudeTurn,
   setClaudeToolAccess,
   steerClaudeTurn,
+  withdrawClaudeSteer,
+  hurryClaudeSteer,
   stopClaudeBackgroundTask,
   stopClaudeSession,
 } from "./claude";
@@ -37,6 +39,8 @@ export const claudeAdapter: HarnessAdapter = {
   compactContext: compactClaudeContext,
   rewindLastTurn: rewindClaudeLastTurn,
   steerTurn: steerClaudeTurn,
+  withdrawSteer: withdrawClaudeSteer,
+  hurrySteer: hurryClaudeSteer,
   cancelTurn: cancelClaudeTurn,
   respondApproval: respondClaudeApproval,
   respondQuestion: respondClaudeQuestion,

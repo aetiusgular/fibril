@@ -68,6 +68,8 @@ export type HarnessEvent =
     }
   | { type: "reasoning.delta"; text: string }
   | { type: "reasoning.completed" }
+  /** The agent read a message that waited (`QueuedMessage.id`). */
+  | { type: "message.read"; messageId: string }
   | {
       type: "tool.started";
       agentModel?: string;
@@ -394,6 +396,8 @@ export type AttachSessionInput = HarnessSessionInput & {
 
 export type SteerTurnInput = {
   sessionId: string;
+  /** The waiting message this is. An adapter that can tell reports its reading with `message.read`. */
+  messageId?: string;
   cwd: string;
   model: string;
   modelSettings?: Record<string, string>;

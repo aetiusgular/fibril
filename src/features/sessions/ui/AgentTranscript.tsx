@@ -285,6 +285,10 @@ type Props = {
   ) => void;
   /** Session-level output shown after the latest reply and before its action row. */
   latestTurnAccessory?: ReactNode;
+  /** Messages the agent has not read yet, at the end of the chat. */
+  waitingMessages?: ReactNode;
+  /** Subagents at work right now, for the clock line. */
+  agentCount?: number;
   /** False while another tab is in front; local transcript state is retained. */
   visible?: boolean;
   /** Kept mounted after its pane closed. Showing it again counts as a new visit. */
@@ -336,6 +340,8 @@ function AgentTranscriptComponent({
   onRevealReady,
   onNavigateReady,
   latestTurnAccessory,
+  waitingMessages,
+  agentCount = 0,
 
   visible = true,
   parked = false,
@@ -1203,6 +1209,7 @@ function AgentTranscriptComponent({
                       : undefined
                 }
                 background={backgroundTasks}
+                agents={isLastTurn ? agentCount : 0}
                 modelName={turnModelName}
                 doing={runningCallLabel(turn, cwd)}
                 resending={resendingEdited || retryingLastTurn}
@@ -1374,13 +1381,15 @@ function AgentTranscriptComponent({
             (item) => item.type !== "block" || item.block.role !== "user",
           );
           const lastBlock = turn[turn.length - 1];
-          // The clock sits under the work while nothing else on screen moves.
+          // The clock sits under the work while nothing else on screen moves,
+          // and for as long as subagents are at work, to say how many.
           const quiet =
             chatShell &&
             live &&
             startedWork &&
             !waitingForApproval &&
-            !(lastBlock?.streaming && !isThinkingBlock(lastBlock));
+            ((isLastTurn && agentCount > 0) ||
+              !(lastBlock?.streaming && !isThinkingBlock(lastBlock)));
           const foldLineRow = (
             <TurnRow key="work-fold" folded={!showFoldLine}>
               {chatShell &&
@@ -1610,6 +1619,7 @@ function AgentTranscriptComponent({
                   }
                 />
               ) : null}
+              {isLastTurn && !parked ? waitingMessages : null}
             </HistoryTurn>
           );
         })}
@@ -1740,6 +1750,7 @@ function LiveFoldTitle({
   paused,
   waitingLabel,
   background,
+  agents = 0,
   modelName,
   doing,
   resending = false,
@@ -1749,6 +1760,8 @@ function LiveFoldTitle({
   paused: boolean;
   waitingLabel?: string;
   background?: string[];
+  /** Subagents at work right now. */
+  agents?: number;
   modelName?: string;
   /** The call in flight, so the folded line says what is running right now. */
   doing?: string | null;
@@ -1772,12 +1785,12 @@ function LiveFoldTitle({
   // Yielding with a command still going is not the end of the turn. The clock
   // keeps running and the line says what it is waiting on.
   // A long name of a model must not push the clock out of a narrow pane.
-  const clock = formatWorkingDuration(
+  const clock = `${formatWorkingDuration(
     elapsedMs,
     modelName && modelName.length > 28
       ? `${modelName.slice(0, 26).trimEnd()}…`
       : modelName,
-  );
+  )}${agents ? ` · ${agents} agent${agents === 1 ? "" : "s"}` : ""}`;
   const text = paused
     ? (waitingLabel ?? "Waiting for approval")
     : background?.length
@@ -2023,7 +2036,7 @@ function formatClockTime(epochMs: number): string {
   });
 }
 
-function CopyTurnButton({
+export function CopyTurnButton({
   text,
   attachments,
   label = "Copy response",

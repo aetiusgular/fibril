@@ -258,6 +258,16 @@ type Live = {
    * result naming none of them answers an earlier, stopped prompt (Mac 2.8).
    */
   turnUuids: Set<string>;
+  /** Messages Claude Code has and has not read, by uuid: the waiting message, and what was sent. */
+  unread: Map<string, { messageId: string; message: Record<string, unknown> }>;
+  /** It reports when it reads a message (`command_lifecycle`). An older one does not. */
+  reportsReading: boolean;
+  /** The main agent's calls that have no result yet. */
+  openCalls: Set<string>;
+  /** Requests of ours that wait for an answer, by id. */
+  asked: Map<string, (response: Record<string, unknown>) => void>;
+  /** Ends a turn whose last unread message Claude Code never takes up. */
+  unreadTimer: ReturnType<typeof setTimeout> | null;
   /**
    * Claude Code sends `session_state_changed`. From then on its `idle`, not
    * the result, ends the turn; before, the result does (older CLIs).
@@ -305,6 +315,10 @@ type Resume = {
 };
 
 const INIT_TIMEOUT_MS = 8_000;
+/** An answer to a request of ours comes at once or not at all. */
+const ASK_TIMEOUT_MS = 5_000;
+/** How long an unread message keeps a finished turn open. It is taken up at once. */
+const UNREAD_GRACE_MS = 15_000;
 /**
  * How long a rewind waits for Claude Code to start cut back. It loads the
  * whole conversation first, which takes longer than a plain start on a long
@@ -485,7 +499,116 @@ export async function steerClaudeTurn(input: SteerTurnInput): Promise<void> {
   // Kept for a reload, so the next page knows this turn's results (X8).
   noteHarnessTurnUserMessages(input.sessionId, live.turnUuids);
 
+  if (input.messageId && live.reportsReading)
+    live.unread.set(uuid, { messageId: input.messageId, message });
   await writeJson(input.sessionId, message);
+  if (input.messageId && !live.reportsReading)
+    live.onEvent({ type: "message.read", messageId: input.messageId });
+}
+
+const unreadUuid = (live: Live, messageId: string) =>
+  [...live.unread].find(([, entry]) => entry.messageId === messageId)?.[0];
+
+/** Asks Claude Code for something and waits for the answer. Undefined when none comes. */
+async function ask(
+  sessionId: string,
+  live: Live,
+  request: Record<string, unknown>,
+): Promise<Record<string, unknown> | undefined> {
+  const id = nextControlId(live);
+  const answer = new Promise<Record<string, unknown> | undefined>((resolve) => {
+    const timer = setTimeout(() => resolve(undefined), ASK_TIMEOUT_MS);
+    live.asked.set(id, (response) => {
+      clearTimeout(timer);
+      resolve(response);
+    });
+  });
+  try {
+    await writeJson(sessionId, buildControlRequest(id, request));
+    return await answer;
+  } finally {
+    live.asked.delete(id);
+  }
+}
+
+/** Takes a message out of Claude Code's queue. False when it has been read. */
+export async function withdrawClaudeSteer(
+  sessionId: string,
+  messageId: string,
+): Promise<boolean> {
+  const live = liveByThread.get(sessionId);
+  const uuid = live && unreadUuid(live, messageId);
+  if (!live || !uuid) return false;
+  const answer = await ask(sessionId, live, {
+    subtype: "cancel_async_message",
+    message_uuid: uuid,
+  });
+  if (answer?.cancelled !== true) return false;
+  forgetUnread(live, uuid);
+  return true;
+}
+
+/**
+ * Has Claude Code read a message now. A command or a subagent that holds it up
+ * goes on in the background, as with Ctrl+B in the terminal. A reply it is
+ * writing is cut short, and it goes on after the message by itself.
+ */
+export async function hurryClaudeSteer(
+  sessionId: string,
+  messageId: string,
+): Promise<void> {
+  const live = liveByThread.get(sessionId);
+  const uuid = live && unreadUuid(live, messageId);
+  if (!live || !uuid) return;
+  if (live.openCalls.size > 0) {
+    await ask(sessionId, live, { subtype: "background_tasks" });
+    return;
+  }
+  const { message } = live.unread.get(uuid)!;
+  // The turn must not end between taking it back and sending it again.
+  const again = crypto.randomUUID();
+  live.unread.set(again, { messageId, message });
+  live.turnUuids.add(again);
+  noteHarnessTurnUserMessages(sessionId, live.turnUuids);
+  if (!(await withdrawClaudeSteer(sessionId, messageId))) {
+    forgetUnread(live, again);
+    return;
+  }
+  await writeJson(sessionId, { ...message, uuid: again, priority: "now" });
+}
+
+function forgetUnread(live: Live, uuid: string): void {
+  if (!live.unread.delete(uuid) || live.unread.size > 0) return;
+  if (live.unreadTimer) clearTimeout(live.unreadTimer);
+  live.unreadTimer = null;
+  maybeFinishTurn(live);
+}
+
+function handleCommandLifecycle(live: Live, rec: Record<string, unknown>): void {
+  live.reportsReading = true;
+  const uuid = stringField(rec, "command_uuid");
+  const state = stringField(rec, "state");
+  const entry = uuid ? live.unread.get(uuid) : undefined;
+  if (!uuid || !entry || state === "queued") return;
+  if (state !== "cancelled" && !live.muteUpdates) {
+    // What follows is an answer of its own.
+    live.turnResultSeen = false;
+    live.onEvent({ type: "message.read", messageId: entry.messageId });
+  }
+  forgetUnread(live, uuid);
+}
+
+/** Keeps `openCalls` from the lines of the main agent. */
+function noteOpenCalls(live: Live, rec: Record<string, unknown>): void {
+  if (isSubagentMessage(rec)) return;
+  const content = (rec.message as { content?: unknown } | undefined)?.content;
+  if (!Array.isArray(content)) return;
+  for (const part of content as Record<string, unknown>[]) {
+    if (part?.type === "tool_use" && typeof part.id === "string")
+      live.openCalls.add(part.id);
+    else if (part?.type === "tool_result" && typeof part.tool_use_id === "string")
+      live.openCalls.delete(part.tool_use_id);
+  }
 }
 
 export function respondClaudeApproval(
@@ -564,6 +687,16 @@ export async function cancelClaudeTurn(sessionId: string): Promise<void> {
   for (const [, pending] of live.questions)
     pending.resolve({ kind: "skipped" });
   live.questions.clear();
+  // What it has not read must not start a turn of its own after the stop.
+  for (const uuid of live.unread.keys())
+    await writeJson(
+      sessionId,
+      buildControlRequest(nextControlId(live), {
+        subtype: "cancel_async_message",
+        message_uuid: uuid,
+      }),
+    ).catch(() => undefined);
+  live.unread.clear();
   // Stop means the whole run, including what Claude left going in the
   // background. Otherwise it finishes later and wakes Claude up again.
   for (const taskId of live.backgroundTasks.keys()) {
@@ -899,6 +1032,11 @@ async function ensureLive(
     claudeTasks,
     turnResultSeen: false,
     turnUuids: new Set(),
+    unread: new Map(),
+    reportsReading: false,
+    openCalls: new Set(),
+    asked: new Map(),
+    unreadTimer: null,
     sessionStates: false,
     claudeIdle: false,
     usageLimit: null,
@@ -1035,6 +1173,7 @@ async function runTurn(live: Live, input: SendTurnInput): Promise<void> {
   live.taskNotes = [];
   live.turnResultSeen = false;
   live.turnUuids = new Set([uuid]);
+  live.openCalls.clear();
   live.failedRequest = undefined;
   if (!live.manualCompaction)
     noteHarnessTurnUserMessages(input.sessionId, live.turnUuids);
@@ -1172,9 +1311,20 @@ function handleLine(sessionId: string, live: Live, line: string): void {
       live.serversAsked = undefined;
       return;
     }
+    const waiting = typeof answered === "string" ? live.asked.get(answered) : undefined;
+    if (waiting) {
+      const { response } = rec.response as { response?: Record<string, unknown> };
+      waiting(response ?? {});
+      return;
+    }
     markInitialized(live);
     return;
   }
+  if (type === "command_lifecycle") {
+    handleCommandLifecycle(live, rec);
+    return;
+  }
+  if (type === "assistant" || type === "user") noteOpenCalls(live, rec);
 
   if (live.manualCompaction && type !== "system" && type !== "result") {
     return;
@@ -2485,6 +2635,15 @@ function maybeFinishTurn(live: Live): void {
   if (live.agentTasks.size > 0 || live.backgroundTasks.size > 0) return;
   if (live.awaitingResume) return;
   if (!live.activeTurn && !live.turnDone) return;
+  // A message it has not read is its next piece of work, in the same turn.
+  if (live.unread.size > 0) {
+    live.unreadTimer ??= setTimeout(() => {
+      live.unreadTimer = null;
+      live.unread.clear();
+      maybeFinishTurn(live);
+    }, UNREAD_GRACE_MS);
+    return;
+  }
   finishActiveTurn(live, [
     { type: "message.completed" },
     { type: "reasoning.completed" },
@@ -2493,6 +2652,9 @@ function maybeFinishTurn(live: Live): void {
 
 function finishActiveTurn(live: Live, extraEvents: HarnessEvent[] = []): void {
   clearAwaitingResume(live);
+  if (live.unreadTimer) clearTimeout(live.unreadTimer);
+  live.unreadTimer = null;
+  live.unread.clear();
   live.turnEndPending = false;
   live.activeTurn = false;
   for (const event of extraEvents) live.onEvent(event);
@@ -3030,6 +3192,11 @@ export async function attachClaudeSession(
     // The old page's prompt and steers: a result naming none of them is an
     // earlier, stopped prompt's, and must not end this turn (X8).
     turnUuids: new Set(input.userMessageUuids ?? []),
+    unread: new Map(),
+    reportsReading: false,
+    openCalls: new Set(),
+    asked: new Map(),
+    unreadTimer: null,
     sessionStates: false,
     claudeIdle: false,
     usageLimit: null,

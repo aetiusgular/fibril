@@ -75,8 +75,6 @@ import type {
   Attachment,
   Block,
   HarnessId,
-  MessageQueueStatus,
-  QueuedMessage,
   ToolAccess,
   UsageLimit,
   RuntimeMode,
@@ -191,7 +189,6 @@ import { NoteMiniCard } from "../../notes/ui/NoteMiniCard";
 import { HandoffMiniCard } from "./HandoffMiniCard";
 import { ModelControlPills, ModelPicker } from "./ModelPicker";
 import { QuestionForm } from "./QuestionForm";
-import { MessageQueue } from "./MessageQueue";
 import { SkillPicker } from "../../skills/ui/SkillPicker";
 import type { RemoteFeatures } from "../../connections/model/protocol";
 import { pathKey, projectKey } from "../../../shared/lib/paths";
@@ -368,8 +365,8 @@ type Props = {
   allowBusySubmit?: boolean;
   editLastTurnSupported?: boolean;
   lastTurnRecall?: LastTurnRecall | null;
-  queuedMessages?: QueuedMessage[];
-  queueStatus?: MessageQueueStatus;
+  /** The last message that waits for the agent. Up in an empty box goes to it. */
+  waitingMessageId?: string;
   usageLimit?: UsageLimit;
   hotkeys?: boolean;
   onFocus: () => void;
@@ -429,11 +426,7 @@ type Props = {
   onStop?: () => void;
   onCompactContext?: () => boolean;
   onPlaceInFolder?: (target: SessionFolderTarget) => void;
-  onDeleteQueuedMessage?: (messageId: string) => void;
-  onEditQueuedMessage?: (messageId: string, text: string) => void;
-  onQueuedMessageEditingChange?: (messageId?: string) => void;
-  onSteerQueuedMessage?: (messageId: string) => void;
-  onResumeQueue?: () => void;
+  onSendWaitingNow?: (messageId: string) => void;
   onUsageLimitResume?: () => void;
   onUsageLimitResumeAtReset?: (enabled: boolean) => void;
   onUsageLimitDismiss?: () => void;
@@ -509,6 +502,14 @@ function ToolButton({
   );
 }
 
+/** Up in an empty message box goes to the last message that waits. */
+function focusWaitingMessage(messageId: string): boolean {
+  const bubble = [...document.querySelectorAll<HTMLElement>("[data-waiting-message]")]
+    .find((element) => element.dataset.waitingMessage === messageId);
+  bubble?.focus();
+  return !!bubble;
+}
+
 export function Composer({
   enabled = true,
   focused,
@@ -548,8 +549,7 @@ export function Composer({
   allowBusySubmit = true,
   editLastTurnSupported = false,
   lastTurnRecall = null,
-  queuedMessages = [],
-  queueStatus,
+  waitingMessageId,
   usageLimit,
   onFocus,
   onCwdChange,
@@ -592,11 +592,7 @@ export function Composer({
   onStop,
   onCompactContext,
   onPlaceInFolder,
-  onDeleteQueuedMessage,
-  onEditQueuedMessage,
-  onQueuedMessageEditingChange,
-  onSteerQueuedMessage,
-  onResumeQueue,
+  onSendWaitingNow,
   onUsageLimitResume,
   onUsageLimitResumeAtReset,
   onUsageLimitDismiss,
@@ -1985,6 +1981,18 @@ export function Composer({
       }
     }
 
+    if (waitingMessageId && navigationEmpty) {
+      if (e.key === "ArrowUp" && focusWaitingMessage(waitingMessageId)) {
+        e.preventDefault();
+        return;
+      }
+      if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && busy) {
+        e.preventDefault();
+        onSendWaitingNow?.(waitingMessageId);
+        return;
+      }
+    }
+
     if (
       e.key === "ArrowUp" &&
       editLastTurnSupported &&
@@ -2456,15 +2464,6 @@ export function Composer({
           }
         />
       ) : null}
-      <MessageQueue
-        messages={queuedMessages}
-        status={queueStatus}
-        onDelete={onDeleteQueuedMessage}
-        onEdit={onEditQueuedMessage}
-        onEditingChange={onQueuedMessageEditingChange}
-        onSteer={onSteerQueuedMessage}
-        onResume={onResumeQueue}
-      />
       <div className="relative overflow-visible">
         {mcpPickerOpen ? (
           <div className={`absolute inset-x-0 z-30 ${listSide}`}>
@@ -2765,7 +2764,7 @@ export function Composer({
                           (pageProject === null ? null : `Start a new chat in ${pageProject}`) ??
                           (shell
                             ? (chatBox ? "Ask, build, / for skills, @ for files" : "Ask, build, / for commands, @ for references... ")
-                            : chatBox ? (busy ? "Reply, or queue the next message" : "Reply") : "Ask, build, / for commands, @ for references... "))
+                            : chatBox ? "Reply" : "Ask, build, / for commands, @ for references... "))
               }
               aria-label={inputAriaLabel}
               disabled={disabled}

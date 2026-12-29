@@ -8,6 +8,7 @@ import {
   sendPiTurn,
   setPiToolAccess,
   steerPiTurn,
+  withdrawPiSteer,
   stopPiSession,
 } from "./pi";
 import { refreshPiCatalog } from "./piCatalog";
@@ -28,6 +29,7 @@ export const piAdapter: HarnessAdapter = {
   compactContext: compactPiContext,
   rewindLastTurn: rewindPiLastTurn,
   steerTurn: steerPiTurn,
+  withdrawSteer: withdrawPiSteer,
   cancelTurn: cancelPiTurn,
   respondApproval: respondPiApproval,
   setToolAccess: setPiToolAccess,

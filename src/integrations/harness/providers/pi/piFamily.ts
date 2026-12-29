@@ -35,6 +35,7 @@ import {
   buildPiPrompt,
   buildPiSpawnArgs,
   buildPiSteer,
+  midTask,
   contextFromSessionStats,
   contextFromUsage,
   extensionUiResponse,
@@ -125,6 +126,10 @@ type Live = {
   nextApprovalUiId: number;
   toolsByIndex: Map<number, InFlightTool>;
   toolsById: Map<string, InFlightTool>;
+  /** Pi's steering queue as it reported it last. */
+  steering: string[];
+  /** Messages Pi has and has not read: the text it keeps them under, and what was sent. */
+  unread: { messageId: string; text: string; command: Record<string, unknown> }[];
   cancelled: boolean;
   /** The saved session did not start; the next message tells the new one what was said. */
   begunAnew?: boolean;
@@ -360,11 +365,60 @@ export async function steerTurn(
           buildPiPrompt({ ...input, streaming: true })
       : buildPiSteer;
   const command = buildCommand({
-    text: message,
+    text: flavor.id === "pi" ? midTask(message) : message,
     attachments: input.attachments,
   });
   if (!command.message && !Array.isArray(command.images)) return;
-  await live.rpc.request(command);
+  await give(live, command, input.messageId);
+}
+
+async function give(live: Live, command: Record<string, unknown>, messageId?: string): Promise<void> {
+  const answer = asRecord((await live.rpc.request(command)).data);
+  if (!messageId) return;
+  // Pi reports its queue right before it answers, with the new message last.
+  const text = answer?.disposition === "queued" ? live.steering[live.steering.length - 1] : undefined;
+  if (text === undefined) live.onEvent({ type: "message.read", messageId });
+  else live.unread.push({ messageId, text, command });
+}
+
+/** Whatever has left Pi's queue has been read. */
+function noteQueue(live: Live, steering: string[]): void {
+  live.steering = steering;
+  const left = [...steering];
+  live.unread = live.unread.filter(({ messageId, text }) => {
+    const at = left.indexOf(text);
+    if (at >= 0) {
+      left.splice(at, 1);
+      return true;
+    }
+    if (!live.muteUpdates) live.onEvent({ type: "message.read", messageId });
+    return false;
+  });
+}
+
+/** Pi gives its whole queue back at once, so the others go in again. */
+export async function withdrawSteer(
+  flavor: PiFlavor,
+  sessionId: string,
+  messageId: string,
+): Promise<boolean> {
+  const live = stateFor(flavor).liveByThread.get(sessionId);
+  if (!live?.unread.some((entry) => entry.messageId === messageId)) return false;
+  const held = live.unread;
+  live.unread = [];
+  const answer = asRecord((await live.rpc.request({ type: "clear_queue" })).data);
+  const texts = (value: unknown) => (Array.isArray(value) ? value.filter((text): text is string => typeof text === "string") : []);
+  let taken = false;
+  for (const text of texts(answer?.steering)) {
+    const at = held.findIndex((entry) => entry.text === text);
+    const entry = at < 0 ? undefined : held.splice(at, 1)[0];
+    if (entry?.messageId === messageId) taken = true;
+    else await give(live, entry?.command ?? buildPiSteer({ text }), entry?.messageId);
+  }
+  for (const text of texts(answer?.followUp)) await live.rpc.request({ type: "follow_up", message: text });
+  // Read while the answer was on its way.
+  for (const entry of held) live.onEvent({ type: "message.read", messageId: entry.messageId });
+  return taken;
 }
 
 export function respondApproval(
@@ -424,6 +478,9 @@ export async function cancelTurn(
   for (const question of live.questions.values())
     question.resolve({ kind: "skipped" });
   live.questions.clear();
+  live.unread = [];
+  // `abort` alone goes on with what is queued (rpc-commands.md, clear_queue).
+  if (flavor.givesQueueBack) await live.rpc.request({ type: "clear_queue" }, 5_000).catch(() => undefined);
   await live.rpc.request({ type: "abort" }, 5_000).catch(() => undefined);
   finishActiveTurn(live, [
     { type: "message.completed" },
@@ -585,6 +642,8 @@ async function startLive(
     nextApprovalUiId: 1,
     toolsByIndex: new Map(),
     toolsById: new Map(),
+    steering: [],
+    unread: [],
     cancelled: false,
     muteUpdates: false,
     compacting: false,
@@ -840,6 +899,10 @@ function handleFrame(
   if (live.muteUpdates) return;
 
   const type = stringField(rec, "type");
+  if (type === "queue_update") {
+    noteQueue(live, Array.isArray(rec.steering) ? rec.steering.filter((text): text is string => typeof text === "string") : []);
+    return;
+  }
   if (flavor.id === "omp") {
     // OMP emits persisted custom_message entries on the live RPC stream as a
     // message_start/message_end pair. Render the start once; consume the end

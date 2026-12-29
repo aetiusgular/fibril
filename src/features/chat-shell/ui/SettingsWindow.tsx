@@ -32,7 +32,7 @@ export const settingsPageOf = (section: SettingsSectionId) =>
 
 /** Rows on the window's own pages, with other words for them. Rows of the full pages are in SETTINGS_INDEX. */
 export const OWN_SETTINGS: [SettingsSectionId, string, string][] = [
-  ["general", "A message sent while the agent works", "follow up queue wait steer"],
+  ["general", "A message sent while the agent works", "follow up queue wait steer next step send now"],
   ["general", "Spelling and autocorrect", "typing composer"],
   ["general", "Format files on save", "prettier editor"],
   ["general", "Browser tabs search with", "google engine address"],

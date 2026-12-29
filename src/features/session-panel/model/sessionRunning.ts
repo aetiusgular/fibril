@@ -48,6 +48,20 @@ export function transcriptSubagentRows(blocks: readonly Block[]): RunningRow[] {
   return rows;
 }
 
+/**
+ * How many subagents are at work. A harness that lists the ones it left in
+ * the background leaves out those the turn waits for, so the larger counts.
+ */
+export function runningSubagentCount(
+  pushed: readonly BackgroundItem[] | undefined,
+  blocks: readonly Block[],
+): number {
+  const listed = (pushed ?? []).filter(
+    ({ kind, status }) => kind === "subagent" && status === "running",
+  );
+  return Math.max(listed.length, transcriptSubagentRows(blocks).length);
+}
+
 export type RunningInput = {
   harness: HarnessId;
   /** What the harness pushed as events (Claude Code). */

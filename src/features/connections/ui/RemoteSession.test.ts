@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, createElement } from "react";
+import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
@@ -31,7 +31,9 @@ vi.mock("@tauri-apps/api/webview", () => ({
   getCurrentWebview: () => ({ onDragDropEvent: async () => () => {} }),
 }));
 vi.mock("../../sessions/ui/AgentTranscript", () => ({
+  CopyTurnButton: () => null,
   AgentTranscript: ({
+    waitingMessages,
     blocks,
     busy,
     onSendDraft,
@@ -40,6 +42,7 @@ vi.mock("../../sessions/ui/AgentTranscript", () => ({
     onOpenDiff,
     onRetryLastTurn,
   }: {
+    waitingMessages?: ReactNode;
     blocks: Block[];
     busy: boolean;
     onSendDraft?: (block: Block) => void;
@@ -81,6 +84,7 @@ vi.mock("../../sessions/ui/AgentTranscript", () => ({
             : null,
         ),
       ),
+      waitingMessages,
     ),
 }));
 
@@ -420,7 +424,7 @@ async function type(text: string) {
 }
 async function send(text: string) {
   await type(text);
-  await act(async () => byLabel("Send")!.click());
+  await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Send"]')!.click());
   await settle();
 }
 async function chooseEffort(label: string) {
@@ -1245,7 +1249,7 @@ async function working() {
   host = { ...host!, revision: host!.revision + 1, status: "running", runId: "run", session: { ...host!.session, busy: true } };
   await vi.waitFor(() => expect(byLabel("Stop")).not.toBeNull(), { timeout: 4_000 });
 }
-const queued = () => container.querySelector<HTMLElement>("[data-message-queue]");
+const queued = () => container.querySelector<HTMLElement>("[data-waiting-messages]");
 const press = async (name: string) => {
   const button = [...queued()!.querySelectorAll("button")].find((one) => one.textContent === name || one.getAttribute("aria-label") === name)!;
   await act(async () => button.click());
@@ -1290,17 +1294,19 @@ it("changes, hands over and removes a message that waits on the machine", async 
   await working();
   host = { ...host!, revision: host!.revision + 1, session: { ...host!.session, queuedMessages: [{ id: "q1", text: "Later", attachments: [] }] } };
   await vi.waitFor(() => expect(queued()?.textContent).toContain("Later"), { timeout: 4_000 });
-  await press("Edit queued message");
+  await press("Edit waiting message");
+  // The machine keeps it back from the agent meanwhile. An older one takes this for an edit that changes nothing.
+  expect(commands.at(-1)).toMatchObject({ type: "queueEdit", messageId: "q1", text: "Later", hold: true });
   const box = queued()!.querySelector("textarea")!;
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(box, "Much later");
     box.dispatchEvent(new Event("input", { bubbles: true }));
   });
-  await press("Save queued message");
+  await press("Save");
   expect(commands.at(-1)).toMatchObject({ type: "queueEdit", messageId: "q1", text: "Much later" });
-  await press("Steer");
+  await press("Send now");
   expect(commands.at(-1)).toMatchObject({ type: "queueSteer", messageId: "q1" });
-  await press("Remove queued message");
+  await press("Discard waiting message");
   expect(commands.at(-1)).toMatchObject({ type: "queueEdit", messageId: "q1" });
   expect(commands.at(-1)).not.toHaveProperty("text");
 });

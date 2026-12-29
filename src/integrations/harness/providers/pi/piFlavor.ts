@@ -18,6 +18,8 @@ export type PiFlavor = {
   isolateFlags: readonly string[];
   /** Read-only tools exposed while the shared composer is in Plan mode. */
   planTools: readonly string[];
+  /** Reports its queue and gives it back (`queue_update`, `clear_queue`). */
+  givesQueueBack?: boolean;
   /** Child id for the shared catalog probe. */
   probeChildId: string;
   /** Child id for the shared one-shot text generator. */
@@ -31,6 +33,7 @@ export const PI_FLAVOR: PiFlavor = {
   resumeFlag: "--session",
   isolateFlags: ["--no-tools", "--no-skills", "--no-context-files"],
   planTools: ["read", "grep", "find", "ls"],
+  givesQueueBack: true,
   probeChildId: "fibril-pi-probe",
   textChildId: "fibril-pi-text",
 };
