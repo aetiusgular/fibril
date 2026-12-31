@@ -151,3 +151,29 @@ it("puts a message aside with the save key, and gives it back", async () => {
     localStorage.clear();
   }
 });
+
+it("keeps a pasted key out of the message, and the rest of the paste in", async () => {
+  const key = `ghp_${"aB3dEF5gH7jK9mN1pQ2rS4tU6vW8xY0zA".repeat(2).slice(0, 36)}`;
+  const view = await mount({});
+  try {
+    const box = view.container.querySelector("textarea")!;
+    const paste = async (text: string) => act(async () => {
+      const event = new Event("paste", { bubbles: true, cancelable: true });
+      Object.assign(event, { clipboardData: { getData: (kind: string) => (kind === "text/plain" ? text : ""), files: [], items: [], types: ["text/plain"] } });
+      box.dispatchEvent(event);
+    });
+    await paste(`TOKEN=${key}\nPORT=3000`);
+    expect(box.value).toBe("PORT=3000");
+    const held = view.container.querySelector("[data-pasted-keys]")!;
+    expect(held.textContent).toContain("TOKEN");
+    expect(view.container.innerHTML).not.toContain(key);
+    await act(async () => [...held.querySelectorAll("button")].find((one) => one.textContent === "Drop")!.click());
+    expect(view.container.querySelector("[data-pasted-keys]")).toBeNull();
+    // Cmd+Shift+V is a plain paste, which the page makes itself.
+    await type(view, "v", { metaKey: true, shiftKey: true });
+    await paste(key);
+    expect(view.container.querySelector("[data-pasted-keys]")).toBeNull();
+  } finally {
+    view.done();
+  }
+});

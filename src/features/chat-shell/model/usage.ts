@@ -4,7 +4,7 @@ import type { HarnessId } from "../../sessions/model/session";
 import { isYours, modelPlace } from "./modelPlace";
 
 /** One finished turn, as the session store reads it back. */
-export type UsageTurn = { cwd: string; harness: HarnessId; model: string; at: number; tokens: number };
+export type UsageTurn = { cwd: string; harness: HarnessId; model: string; at: number; tokens: number; input: number; output: number; cacheRead: number; cacheWrite: number };
 export type UsageSplit = { local: number; hosted: number };
 export type UsageDay = UsageSplit & { day: number; label: string };
 
@@ -24,10 +24,11 @@ export const turnIsLocal = (turn: UsageTurn) => isYours(modelPlace(findModel(tur
 export function usageByDay(turns: readonly UsageTurn[], now: number, days = 7, local = turnIsLocal): UsageDay[] {
   const out: UsageDay[] = Array.from({ length: days }, (_, index) => {
     const day = startOfDay(now, days - 1 - index);
-    return { day, label: new Date(day).toLocaleDateString([], { weekday: "short" }), local: 0, hosted: 0 };
+    return { day, label: new Date(day).toLocaleDateString([], days > 7 ? { month: "short", day: "numeric" } : { weekday: "short" }), local: 0, hosted: 0 };
   });
+  const byDay = new Map(out.map((entry) => [entry.day, entry]));
   for (const turn of turns) {
-    const day = out.find((entry) => entry.day === startOfDay(turn.at));
+    const day = byDay.get(startOfDay(turn.at));
     if (day) day[local(turn) ? "local" : "hosted"] += turn.tokens;
   }
   return out;

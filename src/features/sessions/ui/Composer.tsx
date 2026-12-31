@@ -287,6 +287,8 @@ import { MOD } from "../../../platform/tauri/platform";
 import { COMPARE_COMMAND, isModelMention, modelsAsFiles, namedModels, type NamedModel, rankModels } from "../../model-handoff/model/modelMentions";
 import { subscribeModels } from "../model/models";
 import { asideFiles, type Aside, dropAside, putAside } from "../model/putAside";
+import { detectPastedSecrets } from "../../private-keys/pastedSecret";
+import { type HeldKeys, PastedKeys } from "../../private-keys/PastedKeys";
 import { AsideMessages } from "./AsideMessages";
 import { SuggestedPromptChips } from "../../suggested-prompts/ui/SuggestedPromptChips";
 import type { SuggestedPrompt } from "../../suggested-prompts/model/suggestions";
@@ -2018,6 +2020,9 @@ export function Composer({
       }
     }
 
+    // Cmd+Shift+V pastes a key as it is.
+    plainPaste.current = (e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "v";
+
     if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "s") {
       e.preventDefault();
       e.stopPropagation();
@@ -2085,8 +2090,27 @@ export function Composer({
     ref.current?.focus();
   };
 
+  const plainPaste = useRef(false);
+  const [heldKeys, setHeldKeys] = useState<HeldKeys>([]);
+  /** Writes text where the cursor is, as if it had been typed. */
+  const writeHere = (text: string) => {
+    const el = ref.current;
+    if (!el || !text) return;
+    el.focus();
+    el.setRangeText(text, el.selectionStart, el.selectionEnd, "end");
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  };
   const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
     setPasteError(null);
+    const asIs = plainPaste.current;
+    plainPaste.current = false;
+    const found = asIs || remote ? null : detectPastedSecrets(e.clipboardData.getData("text/plain"));
+    if (found) {
+      e.preventDefault();
+      setHeldKeys((held) => [...held, ...found.secrets.filter((one) => !held.some((other) => other.value === one.value))]);
+      writeHere(found.text);
+      return;
+    }
     const messageFiles = messageFilesFromClipboard(e.clipboardData);
     if (messageFiles) {
       e.preventDefault();
@@ -2772,6 +2796,7 @@ export function Composer({
             />
           ) : null}
 
+          {heldKeys.length ? <PastedKeys key={heldKeys.length} keys={heldKeys} onInsert={(text) => { setHeldKeys([]); writeHere(text); }} onDrop={() => setHeldKeys([])} /> : null}
           {!compact ? <AsideMessages onTake={takeAside} /> : null}
 
           {attachments.length > 0 ? (

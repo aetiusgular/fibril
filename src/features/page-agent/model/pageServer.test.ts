@@ -48,11 +48,11 @@ describe("the browser as a server for a chat", () => {
 });
 
 it("knows its own tools by their whole name only", () => {
-  for (const name of ["mcp__fibril_browser__browser_click", "fibril_browser_browser_navigate", "browser_click (fibril_browser MCP Server)", "fibril_browser: browser_type"]) expect(isPageTool(name)).toBe(true);
-  for (const name of ["rm -rf / # fibril_browser_browser_click", "mcp__fibril_browser__browser_click; rm -rf /", "mcp__other__browser_click", "browser_click", "mcp__fibril_browser__", "", undefined]) expect(isPageTool(name)).toBe(false);
+  for (const name of ["mcp__fibril_browser__browser_click", "fibril_browser_browser_navigate", "browser_click (fibril_browser MCP Server)", "fibril_browser: browser_type", "mcp__fibril_browser__request_secret", "request_secret (fibril_browser MCP Server)"]) expect(isPageTool(name)).toBe(true);
+  for (const name of ["rm -rf / # fibril_browser_browser_click", "mcp__fibril_browser__browser_click; rm -rf /", "mcp__other__browser_click", "request_secret", "mcp__other__request_secret", "mcp__fibril_browser__request_secret; ls", "browser_click", "mcp__fibril_browser__", "", undefined]) expect(isPageTool(name)).toBe(false);
 });
 
 it("offers the tools that the app can do, and no others", () => {
   const offered = (JSON.parse(readFileSync("src-tauri/resources/page-tools.json", "utf8")) as { name: string }[]).map((tool) => tool.name);
-  expect([...offered].sort()).toEqual([...PAGE_TOOLS].sort());
+  expect([...offered].sort()).toEqual([...PAGE_TOOLS, "request_secret"].sort());
 });

@@ -147,5 +147,19 @@
       },
       "required": ["accept"]
     }
+  },
+  {
+    "name": "request_secret",
+    "title": "Ask the person for a key",
+    "description": "Ask the person for a key, token or password that a command needs. Never ask for one in the chat. They see a private card, and what they type never comes into the conversation: you get a message with the path of a file only this user can read, for a day. Read it inside a command and never print it. The call returns at once; end your turn if you cannot go on without it.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "description": "Its name as an environment variable, such as STRIPE_SECRET_KEY" },
+        "reason": { "type": "string", "description": "What you need it for, in one sentence" }
+      },
+      "required": ["name", "reason"]
+    },
+    "annotations": { "readOnlyHint": true }
   }
 ]

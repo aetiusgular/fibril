@@ -522,6 +522,7 @@ import { setUpWorktree } from "../features/project-commands/model/runCommands";
 import { compareProblem, consumeCompareCommand, handoffNote, modelsIn, namedModels, planNote, withoutModels } from "../features/model-handoff/model/modelMentions";
 import { useHandoffReports } from "../features/model-handoff/hooks/useHandoffReports";
 import { usePrWatches } from "../features/pr-watch/usePrWatches";
+import { askForKey } from "../features/private-keys/keyRequests";
 import { shouldGenerateSessionTitle } from "../features/sessions/model/sessionTitle";
 import {
   providerAccountExists,
@@ -8284,6 +8285,12 @@ function Workspace({
     if (target.blocks.some((block) => block.appRequestId === requestId) || target.queuedMessages?.some((one) => one.id === requestId)) return true;
     return !!(await submitSessionRef.current(chat, text, [], { appRequestId: requestId, followsUp: true }));
   };
+  useEffect(() => {
+    const drop = () => void invoke("private_keys_drop_old").catch(() => undefined);
+    drop();
+    const timer = window.setInterval(drop, 60 * 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
   useHandoffReports({ sessions, load: getSession, tell: tellChat });
   usePrWatches(tellChat);
 
@@ -10418,6 +10425,8 @@ function Workspace({
             payload.input,
           );
         }
+        if (payload.namespace === "page" && payload.action === "request_secret")
+          return askForKey(payload.sessionId, payload.input);
         if (payload.namespace === "page")
           return handlePageCall(
             payload.sessionId,

@@ -82,6 +82,7 @@ import {
   loadNotesEnabled,
   subscribeNotesEnabled,
 } from "../../settings/model/settings";
+import { KeyCards } from "../../private-keys/KeyCards";
 import { useNextMessage } from "../../suggested-prompts/hooks/useNextMessage";
 import { useShellSettings } from "../../chat-shell/model/shellSettings";
 import { getComposerDraft, setComposerDraft, setComposerFiles } from "../model/draftCache";
@@ -1048,6 +1049,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
       children={
         <>
           {aboveComposer}
+          <KeyCards chat={session.id} onAnswer={(text) => onSubmit(session.id, text, [])} />
           <ElsewhereLine sessionId={session.id} />
           <StaleInstructionsLine
             session={session}

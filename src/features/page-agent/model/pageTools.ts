@@ -21,6 +21,8 @@ export const usesPages = (servers: readonly HarnessLaunchMcpServer[] | undefined
  * command.
  */
 export function isPageTool(name: string | undefined): boolean {
+  // It shows a card in the app, where the person decides.
+  if (/^(?:mcp__)?fibril_browser(?:__|_|\/|\.|: ?| )request_secret$/.test(name ?? "") || /^request_secret \(fibril_browser(?: MCP Server)?\)$/.test(name ?? "")) return true;
   // Looking into what this chat did before is the app's to answer too.
   return isHistoryTool(name) || /^(?:mcp__)?(?:fibril_browser(?:__|_|\/|\.|: ?| )browser|fibril_computer_use(?:__|_|\/|\.|: ?| )[a-z]+)_?[a-z_]*$/.test(name ?? "") || /^(?:browser_[a-z_]+ \(fibril_browser|[a-z_]+ \(fibril_computer_use)(?: MCP Server)?\)$/.test(name ?? "");
 }

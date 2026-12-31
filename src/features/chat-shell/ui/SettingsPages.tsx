@@ -17,7 +17,9 @@ import { ColorPicker } from "./ColorPicker";
 import { LAYER } from "../../../shared/lib/layers";
 import { isTopic, saveShellSettings, setCapability, useShellSettings, type AlertKind, type AlertLevel, type Capability } from "../model/shellSettings";
 import { sendToPhone } from "../model/phone";
-import { loadUsage, resetLabel, shortCount, startOfDay, usageBy, usageByDay, type UsageTurn } from "../model/usage";
+import { loadUsage, resetLabel, shortCount, startOfDay, turnIsLocal, usageBy, usageByDay, type UsageTurn } from "../model/usage";
+import { costByModel, dollars, loadPrices } from "../../usage-cost/usageCost";
+import type { RateTable } from "../../usage-cost/usagePricing";
 import type { ShellProject } from "./ChatSidebar";
 import { ShellIcon } from "./ShellIcon";
 
@@ -257,7 +259,23 @@ export function UsageSettings({ providers, projectOf }: { providers: readonly Ra
   const [error, setError] = useState<string | null>(null);
   const [, tick] = useState(0);
   const now = useMemo(() => Date.now(), []);
-  useEffect(() => { loadUsage(startOfDay(now, 6)).then(setTurns, (reason: unknown) => setError(String(reason))); }, [now]);
+  const [span, setSpan] = useState<"7" | "30" | "90">("7");
+  const count = Number(span);
+  const [prices, setPrices] = useState<RateTable | "loading" | null>(null);
+  const [priceError, setPriceError] = useState<string | null>(null);
+  useEffect(() => {
+    let gone = false;
+    loadUsage(startOfDay(now, count - 1)).then((found) => { if (!gone) setTurns(found); }, (reason: unknown) => { if (!gone) setError(String(reason)); });
+    return () => { gone = true; };
+  }, [now, count]);
+  const estimate = () => {
+    setPrices("loading");
+    setPriceError(null);
+    loadPrices().then(setPrices, (reason: unknown) => { setPrices(null); setPriceError(String(reason)); });
+  };
+  const table = prices === "loading" ? null : prices;
+  const models = useMemo(() => costByModel(turns ?? [], table, turnIsLocal), [turns, table]);
+  const total = models.reduce((sum, row) => sum + (row.usd ?? 0), 0);
   useEffect(() => {
     // An answer without numbers can be from before you signed in, so ask again.
     const known = (provider: RateLimitProvider) => Object.values(getAllRateLimits()).some((entry) => entry.provider === provider && (entry.session || entry.weekly || entry.monthly));
@@ -265,7 +283,7 @@ export function UsageSettings({ providers, projectOf }: { providers: readonly Ra
     return subscribeRateLimits(() => tick((n) => n + 1));
   }, [providers]);
   const limits = Object.values(getAllRateLimits()).filter((entry) => providers.includes(entry.provider) && (entry.session || entry.weekly || entry.monthly));
-  const days = usageByDay(turns ?? [], now);
+  const days = usageByDay(turns ?? [], now, count);
   const most = Math.max(1, ...days.flatMap((day) => [day.local, day.hosted]));
   const rows = usageBy(turns ?? [], (turn) => projectOf(turn.cwd)?.key ?? "");
   const byKey = new Map((turns ?? []).map((turn) => { const own = projectOf(turn.cwd); return [own?.key ?? "", own] as const; }));
@@ -280,16 +298,16 @@ export function UsageSettings({ providers, projectOf }: { providers: readonly Ra
         </section>
       ))}
       {limits.length === 0 ? <p className="pb-3 text-[13px] leading-5 text-cs-muted">Sign in to Claude Code or Codex to see how much of your plan is left.</p> : null}
-      <Heading side={<span className="flex gap-4 text-xs text-cs-muted"><Key color="bg-cs-local">Local</Key><Key color="bg-cs-muted">Hosted</Key></span>}>Tokens, last 7 days</Heading>
+      <Heading side={<span className="flex items-center gap-4 text-xs text-cs-muted"><Key color="bg-cs-local">Local</Key><Key color="bg-cs-muted">Hosted</Key><Choice label="Days shown" value={span} options={[["7", "7 days"], ["30", "30 days"], ["90", "90 days"]]} onChange={setSpan} /></span>}>Tokens</Heading>
       {error ? <p role="alert" className="py-6 text-[13px] text-cs-bad">{error}</p> : (
         <div data-usage-days className="flex h-[158px] items-end pb-1 pt-3" role="img" aria-label={days.map((day) => `${day.label}: ${shortCount(day.local)} local, ${shortCount(day.hosted)} hosted`).join(". ")}>
           {days.map((day) => (
-            <div key={day.day} title={`${shortCount(day.local)} local, ${shortCount(day.hosted)} hosted`} className="flex h-full flex-1 flex-col items-center justify-end gap-2">
-              <div className="flex min-h-0 flex-1 items-end gap-0.5">
-                <span className="w-[22px] rounded-t-[3px] bg-cs-local" style={{ height: day.local ? `max(2px, ${(day.local / most) * 100}%)` : 1 }} />
-                <span className="w-[22px] rounded-t-[3px] bg-cs-muted" style={{ height: day.hosted ? `max(2px, ${(day.hosted / most) * 100}%)` : 1 }} />
+            <div key={day.day} title={`${shortCount(day.local)} local, ${shortCount(day.hosted)} hosted`} className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-2">
+              <div className={`flex min-h-0 w-full flex-1 items-end justify-center ${count > 7 ? "px-px" : "gap-0.5"}`}>
+                <span className="max-w-[22px] flex-1 rounded-t-[3px] bg-cs-local" style={{ height: day.local ? `max(2px, ${(day.local / most) * 100}%)` : 1 }} />
+                <span className="max-w-[22px] flex-1 rounded-t-[3px] bg-cs-muted" style={{ height: day.hosted ? `max(2px, ${(day.hosted / most) * 100}%)` : 1 }} />
               </div>
-              <span className="text-xs text-cs-muted">{day.label}</span>
+              <span className="h-4 whitespace-nowrap text-xs text-cs-muted">{count > 7 && (days.length - 1 - days.indexOf(day)) % (count > 30 ? 15 : 5) ? "" : day.label}</span>
             </div>
           ))}
         </div>
@@ -309,8 +327,29 @@ export function UsageSettings({ providers, projectOf }: { providers: readonly Ra
           );
         })}
       </div>
-      {turns?.length === 0 ? <p className="border-t border-cs-line py-4 text-[13px] text-cs-muted">No turns in the last 7 days.</p> : null}
-      <p className="py-4 text-xs text-cs-faint">Counted from the chats on this computer. Input read from a cache is not counted.</p>
+      {turns?.length === 0 ? <p className="border-t border-cs-line py-4 text-[13px] text-cs-muted">No turns in the last {count} days.</p> : null}
+      {models.length ? (
+        <div className="grid grid-cols-[1fr_110px_110px_110px] pt-5 text-sm">
+          <span className="flex h-10 items-center text-[13px] text-cs-faint">By model</span>
+          <span className="flex h-10 items-center justify-end text-[13px] text-cs-faint">Tokens</span>
+          <span className="flex h-10 items-center justify-end text-[13px] text-cs-faint">From cache</span>
+          <span className="flex h-10 items-center justify-end text-[13px] text-cs-faint">{table ? "At API prices" : ""}</span>
+          {models.map((row) => (
+            <div key={`${row.harness} ${row.model}`} data-usage-model={row.model} className="contents [&>*]:flex [&>*]:h-[42px] [&>*]:items-center [&>*]:border-t [&>*]:border-cs-line">
+              <span className="min-w-0"><span className="truncate">{row.name}</span></span>
+              <span className="justify-end tabular-nums text-cs-muted">{shortCount(row.tokens)}</span>
+              <span className="justify-end tabular-nums text-cs-muted">{shortCount(row.read)}</span>
+              <span className="justify-end tabular-nums text-cs-muted">{!table ? "" : row.local ? "local" : row.usd === null ? "no price" : dollars(row.usd)}</span>
+            </div>
+          ))}
+        </div>
+      ) : null}
+      {models.some((row) => !row.local) ? (
+        table ? <p className="border-t border-cs-line pt-3 text-[13px] text-cs-muted">Together {dollars(total)}{models.some((row) => !row.local && row.usd === null) ? ", without the models that have no price" : ""}. This is what the same tokens cost at API prices, not what your plan charges.</p>
+          : <button type="button" disabled={prices === "loading"} onClick={estimate} title="Reads LiteLLM's public price list from GitHub. Nothing about your use is sent." className="mt-3 h-8 cursor-default rounded-lg bg-cs-raised px-3 text-[13px] outline-none hover:bg-cs-selected focus-visible:ring-2 focus-visible:ring-cs-local disabled:opacity-50">{prices === "loading" ? "Reading prices…" : "Estimate the cost at API prices"}</button>
+      ) : null}
+      {priceError ? <p role="alert" className="pt-2 text-[13px] text-cs-bad">{priceError}</p> : null}
+      <p className="py-4 text-xs text-cs-faint">Counted from the chats on this computer. Input read from a cache is not in the token counts.</p>
     </>
   );
 }

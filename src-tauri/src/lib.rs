@@ -54,6 +54,7 @@ mod mobile_router;
 mod model_setup;
 mod notes;
 mod notifications;
+mod model_prices;
 pub mod page_mcp;
 mod pasteboard;
 mod pi_files;
@@ -61,6 +62,7 @@ mod pi_gate;
 mod pi_mid_task;
 mod pi_usage;
 mod preview;
+mod private_keys;
 mod project_context;
 mod project_logo;
 mod provider_session_transfer;
@@ -723,6 +725,9 @@ pub fn run() {
             artifact_versions::artifact_saved_file,
             acp_agents::acp_registry,
             session_store::usage_turns,
+            model_prices::model_prices,
+            private_keys::private_key_save,
+            private_keys::private_keys_drop_old,
             fs::chat_picture_save,
             session_store::session_search,
             session_store::cancel_session_search,

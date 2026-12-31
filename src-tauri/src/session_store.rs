@@ -326,6 +326,11 @@ pub struct UsageTurn {
     model: String,
     at: i64,
     tokens: i64,
+    /// Input that no cache held.
+    input: i64,
+    output: i64,
+    cache_read: i64,
+    cache_write: i64,
 }
 
 /// Every turn since a moment with the tokens its provider reported. Input read
@@ -338,17 +343,22 @@ pub fn usage_turns(store: State<'_, SessionStore>, since: i64) -> Result<Vec<Usa
 
 fn list_usage(conn: &Connection, since: i64) -> rusqlite::Result<Vec<UsageTurn>> {
     let mut query = conn.prepare(
-        "SELECT cwd, harness, model, at, tokens FROM (
+        "SELECT cwd, harness, model, at, input + output + cache_write, input, output, cache_read, cache_write FROM (
+          SELECT cwd, harness, model, at, output, cache_read, cache_write,
+                 -- Codex counts what came from the cache as input too.
+                 CASE WHEN harness = 'codex' THEN MAX(input - cache_read, 0) ELSE input END AS input
+          FROM (
            SELECT s.cwd AS cwd,
                   COALESCE(json_extract(b.value, '$.turnModel.harness'), s.harness) AS harness,
                   COALESCE(json_extract(b.value, '$.turnModel.id'), s.model) AS model,
                   json_extract(b.value, '$.startedAt') AS at,
-                  CAST(COALESCE(json_extract(b.value, '$.turnMetrics.inputTokens'), 0)
-                     + COALESCE(json_extract(b.value, '$.turnMetrics.outputTokens'), 0)
-                     + COALESCE(json_extract(b.value, '$.turnMetrics.cacheWriteTokens'), 0) AS INTEGER) AS tokens
+                  CAST(COALESCE(json_extract(b.value, '$.turnMetrics.inputTokens'), 0) AS INTEGER) AS input,
+                  CAST(COALESCE(json_extract(b.value, '$.turnMetrics.outputTokens'), 0) AS INTEGER) AS output,
+                  CAST(COALESCE(json_extract(b.value, '$.turnMetrics.cacheReadTokens'), 0) AS INTEGER) AS cache_read,
+                  CAST(COALESCE(json_extract(b.value, '$.turnMetrics.cacheWriteTokens'), 0) AS INTEGER) AS cache_write
              FROM sessions s, json_each(CASE WHEN json_valid(s.blocks_json) THEN s.blocks_json ELSE '[]' END) b
             WHERE s.updated_at >= ?1 AND json_extract(b.value, '$.turnMetrics') IS NOT NULL
-         ) WHERE at >= ?1 AND tokens > 0 ORDER BY at",
+         )) WHERE at >= ?1 AND input + output + cache_read + cache_write > 0 ORDER BY at",
     )?;
     let rows = query.query_map(params![since], |row| {
         Ok(UsageTurn {
@@ -357,6 +367,10 @@ fn list_usage(conn: &Connection, since: i64) -> rusqlite::Result<Vec<UsageTurn>>
             model: row.get(2)?,
             at: row.get(3)?,
             tokens: row.get(4)?,
+            input: row.get(5)?,
+            output: row.get(6)?,
+            cache_read: row.get(7)?,
+            cache_write: row.get(8)?,
         })
     })?;
     rows.collect()
@@ -2913,7 +2927,8 @@ mod tests {
           {"role":"assistant","text":"hi"},
           {"role":"user","startedAt":2500,"turnMetrics":{"inputTokens":7}},
           {"role":"user","startedAt":500,"turnMetrics":{"inputTokens":7}},
-          {"role":"user","startedAt":2600}
+          {"role":"user","startedAt":2600},
+          {"role":"user","startedAt":2700,"turnModel":{"harness":"codex","id":"codex:gpt"},"turnMetrics":{"inputTokens":1000,"outputTokens":10,"cacheReadTokens":900}}
         ]"#;
         for (id, json) in [("a", blocks), ("b", "not json")] {
             conn.execute(
@@ -2931,9 +2946,12 @@ mod tests {
                 .collect::<Vec<_>>(),
             [
                 ("claude", "claude:opus", 2000, 125),
-                ("pi", "pi:qwen", 2500, 7)
+                ("pi", "pi:qwen", 2500, 7),
+                ("codex", "codex:gpt", 2700, 110)
             ]
         );
+        assert_eq!((turns[0].input, turns[0].cache_read), (100, 9000));
+        assert_eq!((turns[2].input, turns[2].cache_read), (100, 900));
     }
 
     #[test]
