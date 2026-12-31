@@ -201,6 +201,7 @@ fn serve(listener: TcpListener, proxy: Arc<Proxy>) {
                     let mut stream = stream;
                     if let Err(message) = handle(&mut stream, &proxy) {
                         let _ = respond(&mut stream, message.0, &message.1);
+                        finish_refusal(&stream);
                     }
                 }
             });
@@ -227,6 +228,15 @@ fn respond(stream: &mut TcpStream, status: u16, message: &str) -> std::io::Resul
         body.len()
     )?;
     stream.flush()
+}
+
+/// Closing a socket that still holds unread bytes resets it, and the client may
+/// lose the answer with it. So read on for a moment, and throw it away.
+fn finish_refusal(stream: &TcpStream) {
+    if stream.shutdown(std::net::Shutdown::Write).is_ok() {
+        let mut rest = Armed::new(stream, Instant::now() + Duration::from_secs(1));
+        let _ = std::io::copy(&mut rest, &mut std::io::sink());
+    }
 }
 
 fn reason(status: u16) -> &'static str {
