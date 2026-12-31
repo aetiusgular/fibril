@@ -376,6 +376,7 @@ import {
 } from "../features/sessions/model/editLastTurn";
 import {
   beginSessionTurn,
+  ensureSessionCheckpoint,
   finishSessionTurn,
   applySessionCheckpoint,
   captureSessionCheckpoint,
@@ -7575,7 +7576,8 @@ function Workspace({
             revealHandoff(wrap.text);
           }
           nudgeOpenEditors(event, workCwd);
-          if (!orchestrator.forSession(sessionId))
+          // A worker's edits are what its lead takes over when it accepts them.
+          if (!orchestrator.run(sessionId))
             trackSessionEdits(sessionId, workCwd, event);
           const routed = routePlanEvent(event);
           if (routed) enqueueHarnessEvent(sessionId, routed);
@@ -10180,6 +10182,9 @@ function Workspace({
                   ),
                 );
         const checkoutCwd = workspace.checkoutCwd;
+        // Before it writes anything: only against this can its files be brought back.
+        if (workspace.kind === "worktree")
+          await ensureSessionCheckpoint(task.sessionId, checkoutCwd);
         const scratchDir = await invoke<string>("control_attach_worker", {
           leadId: run.leadId,
           sessionId: task.sessionId,
@@ -10997,6 +11002,12 @@ function Workspace({
           confirmingOrchestration.current.delete(leadId);
         }
       },
+      resume: async (leadId: string) => {
+        const run = orchestrator.run(leadId);
+        if (run?.status !== "paused") return;
+        await orchestrator.start(leadId, run.allowedHarnesses, run.maxWorkers);
+      },
+      stop: (leadId: string) => orchestrator.stopRun(leadId),
       retry: (leadId: string, blockId: string) => {
         const session = sessionsRef.current.find(
           (entry) => entry.id === leadId,

@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
-import { act, createElement, StrictMode, useEffect, useState } from "react";
+import { act, createElement, StrictMode, useContext, useEffect, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { OrchestrationActions } from "../../orchestration/ui/OrchestrationActions";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   TRANSCRIPT_POOL_LIMIT,
@@ -334,4 +335,20 @@ it("keeps two heavy revisits warm and reduces parked memory during pressure", ()
   ).toBeLessThanOrEqual(10_000);
   expect(probe(ids[2])).not.toBeNull();
   expect(unmounts.length).toBeGreaterThan(0);
+});
+
+it("gives a transcript what its pane provides, though it is drawn elsewhere", () => {
+  const there = { confirm: async () => {} } as never;
+  const seen: unknown[] = [];
+  const Look = (_: { visible?: boolean }) => { seen.push(useContext(OrchestrationActions)); return null; };
+  const pool = new TranscriptPool();
+  const pane = document.body.appendChild(document.createElement("div"));
+  const own = createRoot(pane);
+  act(() => own.render(createElement("div", null,
+    createElement(OrchestrationActions.Provider, { value: there }, createElement(PooledTranscript, { pool, sessionId: "a", children: createElement(Look, { visible: true }) })),
+    createElement(TranscriptPoolOutlet, { pool }),
+  )));
+  expect(seen.at(-1)).toBe(there);
+  act(() => own.unmount());
+  pane.remove();
 });

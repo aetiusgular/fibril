@@ -1,13 +1,18 @@
 import {
   cloneElement,
   memo,
+  useContext,
+  useMemo,
   useLayoutEffect,
   useRef,
   useSyncExternalStore,
+  type ContextType,
   type ReactElement,
 } from "react";
 import { createPortal } from "react-dom";
 import { estimateRetainedBytes } from "../data/sessionCache";
+import { OrchestrationActions } from "../../orchestration/ui/OrchestrationActions";
+import { ModelSourceContext } from "./modelSource";
 import { detachedHistoryNodes } from "./useMeasuredHistory";
 
 /** Transcripts kept mounted after their pane closes, so a revisit skips the rebuild. */
@@ -22,6 +27,11 @@ export const TRANSCRIPT_POOL_NODE_LIMIT = 50_000;
 const PRESSURED_NODE_LIMIT = 10_000;
 export const TRANSCRIPT_POOL_DATA_LIMIT = 8 * 1024 * 1024;
 
+/** What a pane provides to its transcript. The pool draws it outside of the pane, so it is handed over. */
+export type PaneContexts = {
+  models: ContextType<typeof ModelSourceContext>;
+  orchestration: ContextType<typeof OrchestrationActions>;
+};
 type PooledProps = { visible?: boolean; parked?: boolean; blocks?: object[] };
 
 export type TranscriptPoolEntry = {
@@ -29,6 +39,7 @@ export type TranscriptPoolEntry = {
   container: HTMLDivElement;
   element: ReactElement<PooledProps>;
   onMouseDown?: () => void;
+  contexts?: PaneContexts;
   host: HTMLElement | null;
   retainedNodes: number;
   retainedBytes: number;
@@ -85,6 +96,7 @@ export class TranscriptPool {
     host: HTMLElement,
     element: ReactElement<PooledProps>,
     onMouseDown?: () => void,
+    contexts?: PaneContexts,
   ) {
     const previous = this.entries.get(id);
     const container = previous?.container ?? createContainer();
@@ -95,6 +107,7 @@ export class TranscriptPool {
     if (
       previous?.host === host &&
       previous.onMouseDown === onMouseDown &&
+      previous.contexts === contexts &&
       sameElement(previous.element, element)
     )
       return;
@@ -105,6 +118,7 @@ export class TranscriptPool {
       container,
       element,
       onMouseDown,
+      contexts,
       host,
       retainedNodes: 0,
       retainedBytes: 0,
@@ -230,9 +244,16 @@ const PooledEntry = memo(function PooledEntry({
 }) {
   // React events bubble through the portal's owner, not the pane. Forward the
   // one the pane listens for so clicking the transcript still focuses it.
+  const models = useContext(ModelSourceContext);
+  const orchestration = useContext(OrchestrationActions);
+  const { contexts = { models, orchestration } } = entry;
   return createPortal(
     <div className="contents" onMouseDown={entry.onMouseDown}>
-      {entry.element}
+      <ModelSourceContext.Provider value={contexts.models}>
+        <OrchestrationActions.Provider value={contexts.orchestration}>
+          {entry.element}
+        </OrchestrationActions.Provider>
+      </ModelSourceContext.Provider>
     </div>,
     entry.container,
   );
@@ -254,6 +275,9 @@ export function PooledTranscript({
   children: ReactElement<PooledProps>;
 }) {
   const host = useRef<HTMLDivElement>(null);
+  const models = useContext(ModelSourceContext);
+  const orchestration = useContext(OrchestrationActions);
+  const contexts = useMemo(() => ({ models, orchestration }), [models, orchestration]);
 
   useLayoutEffect(() => {
     const node = host.current;
@@ -263,7 +287,7 @@ export function PooledTranscript({
 
   useLayoutEffect(() => {
     if (pool && host.current) {
-      pool.show(sessionId, host.current, children, onMouseDown);
+      pool.show(sessionId, host.current, children, onMouseDown, contexts);
     }
   });
 
