@@ -208,3 +208,12 @@ it("says when the program on a machine is too old to start tasks", async () => {
   await draw();
   expect([...box.querySelectorAll('select[aria-label="Project"] option')].map((option) => option.textContent)).toEqual(["gate-kit", "search-kit"]);
 });
+
+it("says of a run that it came late, and why", async () => {
+  store.tasks = [];
+  const run = { id: "rig:r", automationId: "rig:m", trigger: "scheduled", scheduledFor: 1, createdAt: 1 + 134 * 60_000, status: "succeeded", sessionId: "chat-9" };
+  far.tasks = { tasks: [{ ...task("m", there.path), id: "rig:m", name: "Task m" }], runs: [run], old: new Set(), away: new Set() };
+  await draw(there.path);
+  expect(box.querySelector("[data-scheduled-run]")?.textContent).toContain("All green");
+  expect(box.querySelector("[data-scheduled-run]")?.textContent).toContain("Ran 2 h 14 min late, because");
+});

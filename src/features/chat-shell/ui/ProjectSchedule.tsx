@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { projectKey } from "../../../shared/lib/paths";
 import {
-  createManualAutomationRun, deleteAutomation, listAutomationRuns, listAutomations, newAutomationDraft, nextTriggersRunAt, peekAutomations, saveAutomation, setAutomationEnabled, subscribeAutomations,
+  createManualAutomationRun, deleteAutomation, listAutomationRuns, listAutomations, newAutomationDraft, nextTriggersRunAt, peekAutomations, ranLate, saveAutomation, setAutomationEnabled, subscribeAutomations,
   type Automation, type AutomationRun, type IfBusy,
 } from "../../automations/model/automations";
 import { botAt, botTaskPrompt } from "../../bots/model/bots";
@@ -328,16 +328,22 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
         <section aria-label="Last runs" className="pt-8">
           <h2 className="border-b border-cs-line pb-2 text-[13px] text-cs-faint">Last runs, each one is a chat</h2>
           <ul>
-            {lastRuns.map((run) => (
+            {lastRuns.map((run) => {
+              const late = ranLate(run, !!machineTask(run.automationId));
+              return (
               <li key={run.id} className="border-b border-cs-line last:border-0">
-                <button type="button" data-scheduled-run={run.status} disabled={!run.sessionId} onClick={() => run.sessionId && onOpenChat(run.sessionId)} className="grid h-10 w-full cursor-default grid-cols-[14px_200px_minmax(0,1fr)_110px] items-center gap-2 text-left text-[13px] outline-none enabled:hover:bg-cs-side focus-visible:bg-cs-side">
+                <button type="button" data-scheduled-run={run.status} disabled={!run.sessionId} onClick={() => run.sessionId && onOpenChat(run.sessionId)} className="grid min-h-10 w-full cursor-default grid-cols-[14px_200px_minmax(0,1fr)_110px] items-center gap-2 text-left text-[13px] outline-none enabled:hover:bg-cs-side focus-visible:bg-cs-side">
                   <span aria-hidden className={`size-2 rounded-full ${waits(run) ? "bg-cs-wait" : run.status === "failed" ? "bg-cs-bad" : run.status === "succeeded" ? "bg-cs-ok" : run.status === "running" ? "border-2 border-cs-text" : "border-2 border-cs-faint"}`} />
                   <span className="truncate">{taskOf(run.automationId)?.name}</span>
-                  <span className={`truncate ${waits(run) ? "text-cs-wait" : "text-cs-muted"}`}>{wordsFor(run)}</span>
+                  <span className="min-w-0">
+                    <span className={`block truncate ${waits(run) ? "text-cs-wait" : "text-cs-muted"}`}>{wordsFor(run)}</span>
+                    {late ? <span className="block pb-1.5 text-xs text-cs-faint">{late}</span> : null}
+                  </span>
                   <span className="text-right text-xs text-cs-faint">{whenLabel(run.startedAt ?? run.createdAt)}</span>
                 </button>
               </li>
-            ))}
+              );
+            })}
           </ul>
         </section>
       ) : null}
