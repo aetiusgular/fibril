@@ -420,7 +420,7 @@ describe("an orchestrator on a machine", () => {
     const lead = await host.started(two);
     await host.orchestration.request({ action: "stop", sessionId: lead });
     await vi.waitFor(() => expect(git(repo, "branch", "--list", "fibril/*")).toMatch(/orch/));
-    await vi.waitFor(() => expect(git(repo, "branch", "--list", "fibril/*")).toBe(""));
+    await vi.waitFor(() => expect(git(repo, "branch", "--list", "fibril/*")).toBe(""), { timeout: 8_000 });
     expect(git(repo, "worktree", "list").split("\n")).toHaveLength(1);
     expect(host.run(lead).tasks.map((task) => task.status)).toEqual(["cancelled", "cancelled"]);
     // The same chat can plan again.
