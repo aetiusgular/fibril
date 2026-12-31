@@ -96,7 +96,7 @@ describe("storage", () => {
   it("survives a reload (case 14)", () => {
     saveWorktreeSettings({ folder: "~/trees", prefix: "wt/" });
     resetWorktreeSettingsCache();
-    expect(loadWorktreeSettings()).toEqual({ folder: "~/trees", prefix: "wt/" });
+    expect(loadWorktreeSettings()).toEqual({ folder: "~/trees", prefix: "wt/", tidyDays: 0 });
   });
 
   it("sanitizes what it reads back", () => {
@@ -105,11 +105,11 @@ describe("storage", () => {
       JSON.stringify({ folder: "relative", prefix: "-bad" }),
     );
     resetWorktreeSettingsCache();
-    expect(loadWorktreeSettings()).toEqual({ folder: "", prefix: "fibril/" });
+    expect(loadWorktreeSettings()).toEqual({ folder: "", prefix: "fibril/", tidyDays: 0 });
     localStorage.setItem(WORKTREE_SETTINGS_KEY, "{broken");
     resetWorktreeSettingsCache();
-    expect(loadWorktreeSettings()).toEqual({ folder: "", prefix: "fibril/" });
-    expect(sanitizeWorktreeSettings([1])).toEqual({ folder: "", prefix: "fibril/" });
+    expect(loadWorktreeSettings()).toEqual({ folder: "", prefix: "fibril/", tidyDays: 0 });
+    expect(sanitizeWorktreeSettings([1])).toEqual({ folder: "", prefix: "fibril/", tidyDays: 0 });
   });
 });
 

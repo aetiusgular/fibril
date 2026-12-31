@@ -96,6 +96,22 @@ export function WorktreeSettingsFields() {
           Starts the branch name of a new worktree once it is named. The default is {DEFAULT_BRANCH_PREFIX}.
         </span>
       </label>
+      <div className="flex flex-col gap-1">
+        <label className="flex items-center gap-2 text-[12px] font-medium text-content/70">
+          <input type="checkbox" checked={settings.tidyDays > 0} onChange={(event) => saveWorktreeSettings({ tidyDays: event.target.checked ? 14 : 0 })} />
+          Delete finished worktrees by themselves
+        </label>
+        {settings.tidyDays ? (
+          <label className="flex items-center gap-2 text-[12px] text-content/70">
+            After
+            <input type="number" min={1} max={365} className={`${INPUT} !w-20`} defaultValue={settings.tidyDays} onBlur={(event) => { const days = event.target.valueAsNumber; if (Number.isInteger(days) && days >= 1 && days <= 365) saveWorktreeSettings({ tidyDays: days }); else event.target.value = String(settings.tidyDays); }} />
+            days without use
+          </label>
+        ) : null}
+        <span className="text-[11px] text-content/40">
+          Once a day, in the worktree folder above. One stays while a chat in it is open, and when it holds changes that are not committed or an ignored file that is only there. Branches, commits and chats are kept.
+        </span>
+      </div>
       <p className="text-[11px] leading-4 text-content/40">
         Gitignored files listed in a repository's <code>.worktreeinclude</code> are copied into each new worktree. Links and paths outside the repository are skipped, and nothing in the file is run.
       </p>

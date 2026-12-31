@@ -167,6 +167,38 @@ export async function removeOrchestrationBranch(
   notifyGitChanged();
 }
 
+export type UnusedWorktree = { path: string; branch: string | null; usedAt: number; ours: boolean; keep: string | null };
+const DAY = 24 * 60 * 60_000;
+/** The worktrees nobody used for that many days, and why some of them stay. */
+export const unusedWorktrees = (cwd: string, days: number, now = Date.now()) => {
+  const { folder } = loadWorktreeSettings();
+  return invoke<UnusedWorktree[]>("git_worktrees_unused", { cwd, before: now - days * DAY, ...(folder ? { folder } : {}) });
+};
+
+/**
+ * Removes what is finished in these projects: unused for the days that were
+ * set, in the folder where Fibril puts worktrees, with nothing in it that is
+ * only there, and in no open chat. Branches, commits and chats stay.
+ */
+export async function tidyWorktrees(
+  projects: readonly string[],
+  { days, inUse, remove }: { days: number; inUse: (path: string) => boolean; remove: (cwd: string, path: string, force: boolean, keepSessions: boolean) => Promise<unknown> },
+): Promise<number> {
+  if (!(days > 0)) return 0;
+  let gone = 0;
+  const seen = new Set<string>();
+  for (const cwd of projects) {
+    if (isRemoteProjectPath(cwd)) continue;
+    for (const tree of await unusedWorktrees(cwd, days).catch(() => [])) {
+      if (tree.keep || !tree.ours || seen.has(pathKey(tree.path)) || inUse(tree.path)) continue;
+      seen.add(pathKey(tree.path));
+      // Never by force: git looks once more, and refuses when something changed since.
+      await remove(cwd, tree.path, false, true).then(() => { gone += 1; }, (error) => console.debug("[fibril] worktree stays", tree.path, error));
+    }
+  }
+  return gone;
+}
+
 /** Read-only preflight; final removal must still recheck for new blockers. */
 export const checkWorktreeRemoval: RemoveWorktree = (cwd, path, force) =>
   invoke("git_worktree_check_remove", { cwd, path, force });

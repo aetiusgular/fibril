@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { CreateWorktreeDialog } from "./CreateWorktreeDialog";
 import { DeleteWorktreeDialog } from "./DeleteWorktreeDialog";
+import { UnusedWorktrees } from "./UnusedWorktrees";
 import { WorktreeSettingsFields, worktreeLocation } from "./WorktreeSettingsFields";
 import { useWorktreeSettings } from "../model/worktreeSettings";
 import { SearchableProjectPicker } from "../../projects/ui/SearchableProjectPicker";
@@ -16,7 +17,7 @@ import {
 import { revealPath } from "../../../platform/tauri/fs";
 import { useProjectWorktrees } from "../hooks/useProjectWorktrees";
 import { isEqualOrInside, pathKey, prettyCwd, projectName } from "../../../shared/lib/paths";
-import { loadArchivedProjects, type RecentProject } from "../../projects/model/recents";
+import { isRemoteProjectPath, loadArchivedProjects, type RecentProject } from "../../projects/model/recents";
 import type { Session } from "../../sessions/model/session";
 import {
   checkWorktreeRemoval,
@@ -239,6 +240,7 @@ export function WorktreesPage({
           .
         </p>
       )}
+      {data && worktrees.length && !isRemoteProjectPath(project) ? <UnusedWorktrees key={project} cwd={project} onRemove={onRemove} onRemoved={refresh} /> : null}
       <WorktreeSettingsFields />
       {creating && (
         <CreateWorktreeDialog

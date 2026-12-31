@@ -229,6 +229,162 @@ fn worktree_state(path: &Path) -> (Option<bool>, Option<u64>) {
     (dirty, unpushed)
 }
 
+/// A worktree nobody used for a while. `keep` says why it stays all the same.
+#[derive(Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnusedWorktree {
+    pub path: String,
+    pub branch: Option<String>,
+    /// Epoch ms of its last chat, commit or checkout.
+    pub used_at: i64,
+    /// In the folder where Fibril puts new ones, so probably made by it.
+    pub ours: bool,
+    pub keep: Option<String>,
+}
+
+/// Folders a tool makes again. Whatever else git ignores may be the only copy.
+const MADE_AGAIN: &[&str] = &[
+    "node_modules",
+    "target",
+    "dist",
+    "build",
+    "out",
+    "coverage",
+    "__pycache__",
+    ".venv",
+    "venv",
+    ".next",
+    ".nuxt",
+    ".turbo",
+    ".cache",
+    ".vite",
+    ".parcel-cache",
+    ".pytest_cache",
+    ".mypy_cache",
+    ".ruff_cache",
+    ".gradle",
+];
+
+fn modified_ms(path: &Path) -> Option<i64> {
+    let time = std::fs::metadata(path).ok()?.modified().ok()?;
+    let since = time.duration_since(std::time::UNIX_EPOCH).ok()?;
+    i64::try_from(since.as_millis()).ok()
+}
+
+/// When git last changed this worktree: its making, a commit, a checkout.
+fn git_used_at(path: &Path) -> Option<i64> {
+    let dir = git_read(path, &["rev-parse", "--absolute-git-dir"]).ok()?;
+    let dir = Path::new(dir.trim_end_matches(['\r', '\n']));
+    ["HEAD", "index", "logs/HEAD"]
+        .iter()
+        .filter_map(|name| modified_ms(&dir.join(name)))
+        .max()
+}
+
+/// What would be lost with this worktree, or nothing. Its branch and commits
+/// stay in the repository; files git does not know would be gone.
+fn only_here(main: &Path, path: &Path) -> Option<String> {
+    let Ok(status) = git_read(
+        path,
+        &[
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "--untracked-files=normal",
+            "--ignored=traditional",
+        ],
+    ) else {
+        return Some("Its state could not be read".into());
+    };
+    for entry in status.split('\0').filter(|entry| !entry.is_empty()) {
+        let Some(name) = entry.strip_prefix("!! ") else {
+            return Some("It has changes that are not committed".into());
+        };
+        let name = name.trim_end_matches('/');
+        let last = name.rsplit('/').next().unwrap_or(name);
+        let here = path.join(name);
+        if last == ".DS_Store"
+            || (here.is_dir()
+                && (MADE_AGAIN.contains(&last) || here.join("CACHEDIR.TAG").is_file()))
+            || last.ends_with(".pyc")
+        {
+            continue;
+        }
+        // A copy of the main folder's file, such as one from `.worktreeinclude`.
+        let copy = here.is_file()
+            && matches!(
+                (std::fs::read(&here), std::fs::read(main.join(name))),
+                (Ok(ours), Ok(theirs)) if ours == theirs
+            );
+        if !copy {
+            return Some(format!("{name} is only here, and git ignores it"));
+        }
+    }
+    None
+}
+
+/// The worktrees not used since `before`, and which of them can go.
+fn unused(
+    conn: &rusqlite::Connection,
+    root: &Path,
+    before: i64,
+    folder: Option<&str>,
+) -> Result<Vec<UnusedWorktree>, String> {
+    let trees = list(root)?;
+    let main = PathBuf::from(&trees.first().ok_or("No working copies found")?.path);
+    let homes = [
+        default_root(&main),
+        worktree_parent(&main, folder).unwrap_or_else(|_| default_root(&main)),
+    ];
+    let mut found = Vec::new();
+    for tree in trees.iter().filter(|tree| !tree.is_main) {
+        let path = Path::new(&tree.path);
+        if !path.is_dir() {
+            continue;
+        }
+        let ids = session_ids(conn, path)?;
+        let mut used_at = git_used_at(path);
+        for id in ids {
+            let at: Option<i64> = conn
+                .query_row("SELECT updated_at FROM sessions WHERE id = ?1", [&id], |row| {
+                    row.get(0)
+                })
+                .ok();
+            used_at = used_at.max(at);
+        }
+        // Without a time there is no saying that it was not used.
+        let Some(used_at) = used_at.filter(|at| *at < before) else {
+            continue;
+        };
+        let keep = if tree.locked {
+            Some("It is locked".into())
+        } else if tree.branch.is_none() {
+            Some("Its commits are on no branch".into())
+        } else {
+            only_here(&main, path)
+        };
+        found.push(UnusedWorktree {
+            path: tree.path.clone(),
+            branch: tree.branch.clone(),
+            used_at,
+            ours: homes.iter().any(|home| contains_working_dir(home, path)),
+            keep,
+        });
+    }
+    Ok(found)
+}
+
+#[tauri::command(async)]
+pub fn git_worktrees_unused(
+    cwd: String,
+    before: i64,
+    folder: Option<String>,
+    store: State<'_, SessionStore>,
+) -> Result<Vec<UnusedWorktree>, String> {
+    let conn = store.lock_conn()?;
+    unused(&conn, &expand_home(&cwd), before, folder.as_deref())
+}
+
 /// Where a new worktree goes: under the folder you set, in a subfolder named
 /// for the repository, or beside the repository by default. A folder must be
 /// absolute after `~` is expanded (#30).
@@ -1823,6 +1979,87 @@ mod tests {
         .unwrap();
         assert_eq!(worktree_include_candidates(&root).unwrap(), [".env"]);
         assert!(!marker.exists());
+    }
+
+    #[test]
+    fn only_an_unused_worktree_that_holds_nothing_of_its_own_can_go() {
+        let repo = repo();
+        let root = repo.0.join("repo");
+        std::fs::write(root.join(".gitignore"), "node_modules\n.env*\ndata\ncache\n").unwrap();
+        commit_all(&root, "ignore");
+        std::fs::write(root.join(".env"), "A=1").unwrap();
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE sessions (id TEXT, cwd TEXT, worktree_cwd TEXT, worktree_removed INTEGER, updated_at INTEGER)",
+        )
+        .unwrap();
+        let make = |name: &str| {
+            let tree = create(&root, name, "main", false, None).unwrap();
+            PathBuf::from(tree.path)
+        };
+        let far = i64::MAX;
+        let keep = |path: &Path| {
+            unused(&conn, &root, far, None)
+                .unwrap()
+                .into_iter()
+                .find(|tree| same_path(Path::new(&tree.path), path))
+                .unwrap()
+                .keep
+        };
+
+        // Made again by a tool, or the same as in the main folder.
+        let clean = make("clean");
+        std::fs::create_dir_all(clean.join("node_modules/a")).unwrap();
+        std::fs::write(clean.join("node_modules/a/i.js"), "1").unwrap();
+        std::fs::create_dir_all(clean.join("cache")).unwrap();
+        std::fs::write(clean.join("cache/CACHEDIR.TAG"), "x").unwrap();
+        std::fs::write(clean.join(".env"), "A=1").unwrap();
+        assert_eq!(keep(&clean), None);
+        // Its commits stay on their branch.
+        std::fs::write(clean.join("b.txt"), "b").unwrap();
+        commit_all(&clean, "work");
+        assert_eq!(keep(&clean), None);
+
+        for (name, file) in [("new", "new.txt"), ("env", ".env"), ("own", ".env.local"), ("data", "data/a")] {
+            let path = make(name);
+            let file = path.join(file);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, "only here").unwrap();
+            assert!(keep(&path).is_some(), "{name}");
+        }
+        let edited = make("edited");
+        std::fs::write(edited.join(".gitignore"), "x").unwrap();
+        assert!(keep(&edited).is_some());
+        let detached = make("detached");
+        git_checked(&detached, &["checkout", "--detach"]).unwrap();
+        assert!(keep(&detached).is_some());
+        let locked = make("locked");
+        git_checked(&root, &["worktree", "lock", &path_to_js(&locked)]).unwrap();
+        assert!(keep(&locked).is_some());
+
+        // Just made, so it was used; and a chat counts as use too.
+        assert_eq!(unused(&conn, &root, 1_000, None).unwrap(), []);
+        let now = git_used_at(&clean).unwrap() + 60_000;
+        let names = |before: i64| {
+            unused(&conn, &root, before, None)
+                .unwrap()
+                .into_iter()
+                .map(|tree| tree.branch.unwrap_or_default())
+                .collect::<Vec<_>>()
+        };
+        assert!(names(now).contains(&"clean".to_string()));
+        conn.execute(
+            "INSERT INTO sessions VALUES ('s', ?1, NULL, 0, ?2)",
+            rusqlite::params![path_to_js(&clean), now + 1],
+        )
+        .unwrap();
+        assert!(!names(now).contains(&"clean".to_string()));
+
+        let elsewhere = repo.0.join("mine");
+        git_checked(&root, &["worktree", "add", "-b", "mine", &path_to_js(&elsewhere)]).unwrap();
+        let all = unused(&conn, &root, far, None).unwrap();
+        let ours = |name: &str| all.iter().find(|tree| tree.branch.as_deref() == Some(name)).unwrap().ours;
+        assert!(ours("clean") && !ours("mine"));
     }
 
     // Security fix R6: `list` matches git's English message.

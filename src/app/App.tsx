@@ -121,6 +121,8 @@ import {
   useWorktreeFocus,
   worktreeFocus,
 } from "../features/source-control/model/worktreeFocus";
+import { useWorktreeSettings } from "../features/source-control/model/worktreeSettings";
+import { onceADay } from "../shared/lib/onceADay";
 import {
   assertWorktreeFilesClosed,
   createOrchestrationWorktree,
@@ -136,6 +138,7 @@ import {
   renameWorktreeBranch,
   sessionInWorktree,
   temporaryWorktreeBranchName,
+  tidyWorktrees,
   worktreeDeletedExternally,
   worktreeSessionIds,
   type Worktree,
@@ -5182,6 +5185,27 @@ function Workspace({
       stopSessionForRemoval,
     ],
   );
+  const removeWorktreeRef = useRef(onRemoveWorktree);
+  removeWorktreeRef.current = onRemoveWorktree;
+  const { tidyDays } = useWorktreeSettings();
+  useEffect(() => {
+    if (!tidyDays) return;
+    // Not while the app is still opening its chats.
+    const tidy = () =>
+      onceADay("worktrees", () =>
+        tidyWorktrees(loadRecents().map((project) => project.path), {
+          days: tidyDays,
+          inUse: (path) => sessionsRef.current.some((session) => !session.worktreeRemoved && isEqualOrInside(sessionWorkCwd(session), path)),
+          remove: (...args) => removeWorktreeRef.current(...args),
+        }),
+      );
+    const first = window.setTimeout(tidy, 60_000);
+    const again = window.setInterval(tidy, 60 * 60_000);
+    return () => {
+      window.clearTimeout(first);
+      window.clearInterval(again);
+    };
+  }, [tidyDays]);
 
   const onRemoveHistorySession = useCallback(
     async (

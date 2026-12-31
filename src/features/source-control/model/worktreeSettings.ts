@@ -11,6 +11,8 @@ import { useSyncExternalStore } from "react";
 export type WorktreeSettings = {
   folder: string;
   prefix: string;
+  /** Days without use after which a finished worktree goes by itself. 0: never. */
+  tidyDays: number;
 };
 
 export const WORKTREE_SETTINGS_KEY = "fibril.worktreeSettings";
@@ -18,6 +20,7 @@ export const DEFAULT_BRANCH_PREFIX = "fibril/";
 export const DEFAULTS: WorktreeSettings = {
   folder: "",
   prefix: DEFAULT_BRANCH_PREFIX,
+  tidyDays: 0,
 };
 const MAX_FOLDER = 1024;
 const MAX_PREFIX = 40;
@@ -71,6 +74,7 @@ export function sanitizeWorktreeSettings(value: unknown): WorktreeSettings {
       record.prefix === undefined
         ? DEFAULT_BRANCH_PREFIX
         : sanitizeBranchPrefix(record.prefix),
+    tidyDays: Number.isInteger(record.tidyDays) && (record.tidyDays as number) >= 1 && (record.tidyDays as number) <= 365 ? (record.tidyDays as number) : 0,
   };
 }
 
