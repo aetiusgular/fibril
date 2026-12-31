@@ -5,7 +5,7 @@ import { MOD } from "../../../platform/tauri/platform";
 import { noteCardMeta } from "../../notes/notes";
 import { NoteMiniCard } from "../../notes/ui/NoteMiniCard";
 import type { MessageQueueStatus, QueuedMessage } from "../model/session";
-import { CopyTurnButton } from "./AgentTranscript";
+import { AutomaticLabel, CopyTurnButton } from "./AgentTranscript";
 import { AttachmentChip } from "./AttachmentChip";
 
 type Props = {
@@ -56,7 +56,7 @@ function WaitingBubble({
   onOpenFile,
   onLeave,
 }: Omit<Props, "messages" | "status" | "onResume"> & { message: QueuedMessage; paused: boolean }) {
-  const { id, text, attachments, noteCard, handoffCard, error } = message;
+  const { id, text, attachments, noteCard, handoffCard, error, automatic } = message;
   const [draft, setDraft] = useState<string>();
   const editing = draft !== undefined;
   const held = useRef(false);
@@ -116,11 +116,12 @@ function WaitingBubble({
       role="group"
       aria-label="Waiting message"
       onKeyDown={onKeyDown}
-      className="group/waiting flex flex-col items-end pr-4 pb-3 pl-14 font-sans outline-none"
+      className={`group/waiting flex flex-col pb-3 font-sans outline-none ${automatic ? "items-start pr-14 pl-4" : "items-end pr-4 pl-14"}`}
     >
       <div
         className={`min-w-0 max-w-[min(100%,36rem)] rounded-xl border border-dashed border-content/20 bg-content/5 px-3 py-2 text-sm text-content/70 group-focus/waiting:border-content/50 ${editing ? "w-full" : "w-fit"}`}
       >
+        {automatic ? <AutomaticLabel /> : null}
         {attachments.length ? (
           <div className="mb-2 flex flex-wrap gap-1.5 last:mb-0">
             {attachments.map((file) => (

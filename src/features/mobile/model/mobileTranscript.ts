@@ -254,7 +254,7 @@ function blockItem(block: Block, cwd: string): MobileTurnItem | null {
     return {
       type: "user",
       id: block.id,
-      text,
+      text: block.automatic ? `Automatic message: ${text}` : text,
       at: block.sentAt ?? block.startedAt,
       ...(text && isEmojiOnlyMessage(text) ? { emojiOnly: true } : {}),
       ...(block.attachments?.length

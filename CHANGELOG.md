@@ -5,6 +5,16 @@ What changed in Fibril, newest first.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- `fibril-host chat send <chat>` on a machine, with the text on stdin, so that a script there can write to a chat. It shows as an automatic message, waits in line while the chat is busy, and answers no question and no approval.
+
+### Fixed
+
+- Changing a task that runs on a machine keeps its machine, folder, agent, model, access and chat. Before, a task whose folder was not the open project could move to the first project in the list. If its folder is not among your projects, Fibril says so and changes nothing.
+
 ## [0.1.3] - 2026-12-29
 
 ### Added

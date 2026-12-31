@@ -2385,6 +2385,15 @@ const TranscriptBlock = memo(function TranscriptBlock({
 });
 
 
+/** Over a message that a program on the machine sent. */
+export function AutomaticLabel() {
+  return (
+    <p className="mb-1 font-sans text-xs text-content/50" title="A program on the machine sent this. It answers no question and approves nothing.">
+      Automatic message
+    </p>
+  );
+}
+
 function UserMessageBlock({
   block,
   layout,
@@ -2436,6 +2445,7 @@ function UserMessageBlock({
   const textOnly =
     Boolean(text) &&
     !block.draft &&
+    !block.automatic &&
     !bubbleAttachments?.length &&
     !card &&
     !note &&
@@ -2512,21 +2522,24 @@ function UserMessageBlock({
       data-editing-last-turn={editing ? "true" : undefined}
       className={`user-message-row group/usermsg overflow-visible ${
         chat
-          ? `flex flex-col items-end pr-4 pl-14 ${chatSpacing}`
+          ? `flex flex-col ${block.automatic ? "items-start pr-14 pl-4" : "items-end pr-4 pl-14"} ${chatSpacing}`
           : "p-1.5 pb-4"
       }`}
     >
       <div
-        className={`user-message-hover-zone min-w-0 overflow-visible ${chat ? "flex w-fit max-w-full flex-col items-end" : "w-full"}`}
+        className={`user-message-hover-zone min-w-0 overflow-visible ${chat ? `flex w-fit max-w-full flex-col ${block.automatic ? "items-start" : "items-end"}` : "w-full"}`}
       >
             <div
               data-draft={block.draft ? "true" : undefined}
               data-fibril={fibril ? "true" : undefined}
+              data-automatic={block.automatic ? "true" : undefined}
               data-chat-message={block.id}
               data-chat-message-role="user"
               className={`user-message-bubble relative min-w-0 px-3 py-2 font-sans text-content transition-[background-color] duration-200 ${
                 block.draft
                   ? "border border-dashed border-content/30 bg-content/4"
+                  : block.automatic
+                    ? "border border-content/15 bg-transparent"
                   : "bg-content/10"
               } ${editing ? "edit-last-turn-bubble" : ""} ${
                 chat
@@ -2535,6 +2548,7 @@ function UserMessageBlock({
               }`}
               style={{ zIndex: stickyIndex }}
             >
+              {block.automatic ? <AutomaticLabel /> : null}
               {bubbleAttachments?.length ? (
                 <div
                   className={`flex flex-wrap gap-1.5 ${text || card || note ? "mb-2" : ""}`}

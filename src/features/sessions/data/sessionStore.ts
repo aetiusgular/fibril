@@ -289,6 +289,7 @@ function sanitizeQueuedMessages(value: unknown): QueuedMessage[] {
           ? { intent: message.intent }
           : {}),
         ...(research ? { research } : {}),
+        ...(message.automatic === true ? { automatic: true } : {}),
         ...(typeof message.error === "string" && message.error
           ? { error: message.error }
           : {}),
@@ -997,6 +998,7 @@ function sanitizeBlock(
   if (block.role === "user" && typeof block.sentAt === "number")
     next.sentAt = block.sentAt;
   if (block.role === "user" && block.aside === true) next.aside = true;
+  if (block.role === "user" && block.automatic === true) next.automatic = true;
   const turnModel = sanitizeTurnModel(block.turnModel);
   if (block.role === "user" && turnModel) next.turnModel = turnModel;
   if (block.role === "user" && block.draft) next.draft = true;

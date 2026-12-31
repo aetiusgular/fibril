@@ -47,8 +47,10 @@ export type WaitingEdit = { text?: string; hold?: boolean } | null;
 export function editWaiting(session: Session, messageId: string, edit: WaitingEdit): Session {
   if (!edit) return dequeueQueuedMessage(session, messageId);
   const { text, hold } = edit;
+  // Written anew by the person, it is the person's.
+  const anew = text !== undefined && text !== session.queuedMessages?.find(({ id }) => id === messageId)?.text;
   return {
-    ...change(messageId, { ...(text === undefined ? {} : { text }), handed: undefined, error: undefined })(session),
+    ...change(messageId, { ...(text === undefined ? {} : { text }), ...(anew ? { automatic: undefined } : {}), handed: undefined, error: undefined })(session),
     editingQueuedMessageId: hold
       ? messageId
       : session.editingQueuedMessageId === messageId

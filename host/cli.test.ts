@@ -15,6 +15,14 @@ import { join, resolve } from "node:path";
 
 const exec = promisify(execFile);
 
+/** Gives the text on stdin, as a script would. */
+const send = (cli: string, directory: string, port: number, words: string[], text: string) =>
+  new Promise<{ code: number | null; out: string; error: string }>((resolve) => {
+    const child = execFile(process.execPath, [cli, "chat", "send", ...words, "--data-dir", directory, "--port", String(port)], { timeout: 10_000 }, (_failed, out, error) => resolve({ code: child.exitCode, out, error }));
+    child.stdin!.on("error", () => {});
+    child.stdin!.end(text);
+  });
+
 it(
   "starts detached, authenticates a device, revokes it, and stops independently of the launcher",
   async () => {
@@ -67,6 +75,35 @@ it(
         ((await response.json()) as { result: { environmentId: string } })
           .result.environmentId,
       ).toBe(device.environmentId);
+      const rpc = async (method: string, params: unknown) => {
+        const answer = await fetch(`http://127.0.0.1:${port}/rpc`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${device.token}` },
+          body: JSON.stringify({ version: 1, environmentId: device.environmentId, method, params }),
+        });
+        return ((await answer.json()) as { result: never }).result;
+      };
+      const project = (await rpc("projects.open", { cwd: directory })) as { id: string };
+      const { sessionId } = (await rpc("commands.dispatch", { type: "create", commandId: "create", projectId: project.id, harness: "opencode", model: "opencode:none", runtimeMode: "supervised" })) as { sessionId: string };
+      const say = (words: string[], text: string) => send(cli, directory, port, words, text);
+      // Long, and not in one piece: a letter of several bytes may be cut between two.
+      const words = `Lane 2 is done. ${"é€😀".repeat(20_000)}`;
+      expect(await say([sessionId], `${words}\n`)).toMatchObject({ code: 0, out: expect.stringMatching(/^(Sent|Waits in line)\n$/) });
+      const { session } = (await rpc("sessions.get", { sessionId })) as { session: { blocks: { role: string; text: string; automatic?: boolean }[] } };
+      expect(session.blocks[0]).toMatchObject({ role: "user", automatic: true });
+      expect(session.blocks[0].text === words).toBe(true);
+      expect(await say(["Nobody"], "Hi")).toMatchObject({ code: 1, error: expect.stringContaining('no chat "Nobody"') });
+      expect(await say([sessionId], "\n")).toMatchObject({ code: 1, error: expect.stringContaining("empty") });
+      expect(await say([sessionId], "x".repeat(256_001))).toMatchObject({ code: 1, error: expect.stringContaining("too long") });
+      expect(await say([], "Hi")).toMatchObject({ code: 1, error: expect.stringContaining("Name a chat") });
+      expect(await say([sessionId, "yes"], "Hi")).toMatchObject({ code: 1, error: expect.stringContaining("Name a chat") });
+      // A paired device is not the machine's own user.
+      const asDevice = await fetch(`http://127.0.0.1:${port}/lifecycle`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${device.token}` },
+        body: JSON.stringify({ action: "send", chat: sessionId, text: "Hi" }),
+      });
+      expect(asDevice.status).toBe(403);
       if (process.platform !== "win32") {
         expect(statSync(directory).mode & 0o777).toBe(0o700);
         expect(statSync(join(directory, "running.json")).mode & 0o777).toBe(

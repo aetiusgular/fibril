@@ -73,7 +73,7 @@ export function conversationToMarkdown(
       case "user": {
         flushWork();
         const when = block.sentAt ? ` · ${new Date(block.sentAt).toISOString()}` : "";
-        out.push("---", "", `## You${when}`, "");
+        out.push("---", "", `## ${block.automatic ? "Automatic message" : "You"}${when}`, "");
         out.push(block.text.trim() || "_(no text)_");
         const files = attachmentNames(block);
         if (files) out.push("", `Attached: ${files}`);
@@ -126,11 +126,11 @@ export function conversationToMarkdown(
 
 /** Enough to go on from, and small enough for a model on your own machine. */
 const RECAP_LIMIT = 40_000;
-const YOUR_TURN = "---\n\n## You";
+const A_TURN = /---\n\n## (?:You|Automatic message)/;
 
 /**
  * What was said in a chat, for a program that no longer has the conversation.
- * When it is long, the newest part, from the start of one of your messages.
+ * When it is long, the newest part, from the start of a message.
  */
 export function conversationRecap(
   chat: Pick<ExportableSession, "harness" | "blocks">,
@@ -140,12 +140,12 @@ export function conversationRecap(
     { ...chat, title: "", model: "", cwd: "" },
     { maxToolDetail: 300 },
   );
-  const start = text.indexOf(YOUR_TURN);
+  const start = text.search(A_TURN);
   if (start < 0) return "";
   const said = text.slice(start).trimEnd();
   if (said.length <= limit) return said;
   const newest = said.slice(-limit);
-  const at = newest.indexOf(YOUR_TURN);
+  const at = newest.search(A_TURN);
   return `(Earlier messages are left out.)\n\n${at < 0 ? newest : newest.slice(at)}`;
 }
 
