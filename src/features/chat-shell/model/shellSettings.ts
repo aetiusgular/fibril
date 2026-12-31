@@ -26,6 +26,8 @@ export type ShellSettings = {
   search: SearchEngine;
   /** The side panel opens with the live picture when an agent uses an app. */
   live: boolean;
+  /** A likely next message stands grey in the empty message box. */
+  guess: boolean;
 };
 export const SHELL_DEFAULTS: ShellSettings = {
   access: "supervised",
@@ -39,6 +41,7 @@ export const SHELL_DEFAULTS: ShellSettings = {
   connectionsOff: [],
   search: "google",
   live: true,
+  guess: true,
 };
 const CAPABILITIES: Capability[] = ["artifacts", "visuals", "webSearch", "browser", "computerUse", "memory", "pastChats"];
 const LEVELS: AlertLevel[] = ["alert", "badge", "off"];
@@ -71,6 +74,7 @@ export function parseShellSettings(raw: string | null): ShellSettings {
     connectionsOff: Array.isArray(saved.connectionsOff) ? saved.connectionsOff.filter((name): name is string => typeof name === "string").slice(0, 200) : [],
     search: Object.keys(SEARCHES).includes(String(saved.search)) ? (saved.search as SearchEngine) : "google",
     live: saved.live !== false,
+    guess: saved.guess !== false,
   };
 }
 

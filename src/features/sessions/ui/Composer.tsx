@@ -283,6 +283,9 @@ import { OwnChromeMenuItem } from "../../own-chrome/ui/OwnChromeMenuItem";
 import { PickUpMenuItem } from "../../session-import/ui/PickUpMenuItem";
 import { PickUpSessionPopover } from "../../session-import/ui/PickUpSessionPopover";
 import { harnessOffersPickUp, type PickUpTarget } from "../../session-import/model/pickUp";
+import { MOD } from "../../../platform/tauri/platform";
+import { asideFiles, type Aside, dropAside, putAside } from "../model/putAside";
+import { AsideMessages } from "./AsideMessages";
 import { SuggestedPromptChips } from "../../suggested-prompts/ui/SuggestedPromptChips";
 import type { SuggestedPrompt } from "../../suggested-prompts/model/suggestions";
 import { helperRouteForSession } from "../../../integrations/harness/core/helperPrompt";
@@ -459,6 +462,8 @@ type Props = {
   pickUp?: PickUpTarget;
   /** #46: chips from the project's state; a click fills the input. */
   suggestedPrompts?: readonly SuggestedPrompt[];
+  /** What the person may write next, shown grey in the empty box until Tab takes it. */
+  nextMessage?: string | null;
   onDismissSuggestedPrompts?: () => void;
   /**
    * The chat was used: a prompt was sent or the harness holds a conversation.
@@ -621,6 +626,7 @@ export function Composer({
   children,
   pickUp,
   suggestedPrompts,
+  nextMessage = null,
   onDismissSuggestedPrompts,
   sessionUsed = false,
   privacySession,
@@ -1997,6 +2003,19 @@ export function Composer({
       }
     }
 
+    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "s") {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!navigationEmpty) setAside();
+      return;
+    }
+
+    if (e.key === "Tab" && !e.shiftKey && guess) {
+      e.preventDefault();
+      fillSuggestion({ prompt: guess });
+      return;
+    }
+
     if (waitingMessageId && navigationEmpty) {
       if (e.key === "ArrowUp" && focusWaitingMessage(waitingMessageId)) {
         e.preventDefault();
@@ -2137,7 +2156,7 @@ export function Composer({
   };
 
   /** #46: fill the input with a suggestion; it is never sent from here. */
-  const fillSuggestion = (prompt: SuggestedPrompt) => {
+  const fillSuggestion = (prompt: Pick<SuggestedPrompt, "prompt">) => {
     const el = ref.current;
     if (!el || el.value.trim()) return;
     el.value = prompt.prompt;
@@ -2147,6 +2166,34 @@ export function Composer({
     syncHasValue(prompt.prompt, attachmentsRef.current);
     el.focus();
     el.setSelectionRange(prompt.prompt.length, prompt.prompt.length);
+  };
+  const guess = !busy && !disabled && navigationEmpty ? nextMessage : null;
+  /** Puts what is written aside and empties the box, unless it could not be kept. */
+  const setAside = (): boolean => {
+    if (resendEdited) { setPasteError("You are changing a message you sent. Finish that first."); return false; }
+    if (pasteFlightRef.current) { setPasteError("A file is still being read. Try again in a moment."); return false; }
+    const problem = putAside(ref.current?.value ?? "", attachmentsRef.current);
+    setPasteError(problem);
+    if (problem) return false;
+    draftRevisionRef.current += 1;
+    pasteGenerationRef.current += 1;
+    restoreDraft("", []);
+    return true;
+  };
+  const takeAside = (one: Aside) => {
+    if ((ref.current?.value.trim() || attachmentsRef.current.length > 0) && !setAside()) return;
+    const kept = asideFiles(one);
+    pasteGenerationRef.current += 1;
+    const generation = pasteGenerationRef.current;
+    restoreDraft(one.text, "files" in kept ? kept.files : []);
+    dropAside(one.id);
+    if ("paths" in kept && kept.paths.length) {
+      rememberAttachmentRead(attachmentsFromPaths(kept.paths).then((files) => {
+        if (pasteGenerationRef.current !== generation) { files.forEach(revokeAttachment); return; }
+        addAttachments(files);
+        if (files.length < kept.paths.length) setPasteError(`${kept.paths.length - files.length} of its files could not be read again.`);
+      }, () => setPasteError("Its files could not be read again.")));
+    }
   };
   // F6: a commit before a branch switch is written by this session's model.
   // A blank chat passes a bare harness id, so Generate asks first.
@@ -2710,6 +2757,8 @@ export function Composer({
             />
           ) : null}
 
+          {!compact ? <AsideMessages onTake={takeAside} /> : null}
+
           {attachments.length > 0 ? (
             <div className="flex flex-wrap gap-1.5 px-3 pt-2">
               {attachments.map((file) => (
@@ -2777,13 +2826,14 @@ export function Composer({
                       ? "Add a message, or send…"
                       : handoffCard
                         ? "Add context, or send to continue…"
-                        : (placeholder ??
+                        : (guess ?? placeholder ??
                           (pageProject === null ? null : `Start a new chat in ${pageProject}`) ??
                           (shell
                             ? (chatBox ? "Ask, build, / for skills, @ for files" : "Ask, build, / for commands, @ for references... ")
                             : chatBox ? "Reply" : "Ask, build, / for commands, @ for references... "))
               }
               aria-label={inputAriaLabel}
+              aria-description={guess ? `Tab writes: ${guess}` : undefined}
               disabled={disabled}
               className={`composer-field scrollbar-none relative max-h-40 w-full resize-none overflow-x-hidden whitespace-pre-wrap wrap-break-word bg-transparent px-3 text-sm leading-5.5 outline-none placeholder:overflow-hidden placeholder:text-ellipsis placeholder:whitespace-nowrap font-sans ${
                 fieldPadding
@@ -2820,6 +2870,7 @@ export function Composer({
                 syncTokensFromTextarea(el);
               }}
             />
+            {guess ? <kbd aria-hidden className="pointer-events-none absolute right-3 bottom-1 rounded border border-content/12 bg-surface px-1 font-sans text-[10px] leading-4 text-content/45">Tab</kbd> : null}
           </div>
           <div
             className={`flex items-center gap-1 px-2 ${
@@ -3029,6 +3080,14 @@ export function Composer({
                   ) : null}
                   <PlusGroup {...plusGroupProps("more")} icon={<MoreHorizontal />} label="More" hint="Other ways to work in this chat">
                     {[
+                      <PlusRow
+                        key="aside"
+                        icon={<CircleDashed className="text-content/60" />}
+                        label="Put aside"
+                        hint={navigationEmpty ? "Write something first" : `Keeps this message for later and empties the box (${MOD}S)`}
+                        disabled={navigationEmpty}
+                        onClick={() => { closePlus(); setAside(); }}
+                      />,
                       !remote ? (
                         <PlusRow
                           key="operator"

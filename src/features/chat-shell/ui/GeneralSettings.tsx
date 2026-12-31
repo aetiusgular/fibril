@@ -25,7 +25,7 @@ export function GeneralSettings() {
   const autocorrect = useComposerAutocorrect();
   const look = useLookChoice();
   const systemChooser = useSystemChooser();
-  const { search } = useShellSettings();
+  const { search, guess } = useShellSettings();
   return (
     <>
       <SettingRow title="A message sent while the agent works" note="The agent reads it between two steps and goes on, or it waits until the turn is over. Send now, on the message, goes before either.">
@@ -33,6 +33,9 @@ export function GeneralSettings() {
       </SettingRow>
       <SettingRow title="Spelling and autocorrect" note="In the message box. Off keeps your text exactly as typed.">
         <Switch label="Spelling and autocorrect" on={autocorrect} onChange={saveComposerAutocorrect} />
+      </SettingRow>
+      <SettingRow title="Suggest the next message" note="Grey in the empty box when an answer is done. Tab takes it, nothing is sent. The chat's own agent writes it, which uses a little of your plan.">
+        <Switch label="Suggest the next message" on={guess} onChange={(on) => saveShellSettings({ guess: on })} />
       </SettingRow>
       <SettingRow title="Format files on save" note="Runs Prettier on files it knows, before writing them.">
         <Switch label="Format files on save" on={format} onChange={(on) => { saveFormatOnSave(on); setFormat(on); }} />

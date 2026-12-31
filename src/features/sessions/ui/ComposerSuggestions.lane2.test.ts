@@ -101,3 +101,53 @@ it("hides them for the chat on close", async () => {
     view.done();
   }
 });
+
+const type = (view: Awaited<ReturnType<typeof mount>>, key: string, more: KeyboardEventInit = {}) =>
+  act(async () => { view.container.querySelector("textarea")!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...more })); });
+
+it("shows a likely next message grey in the empty box, and Tab writes it without sending", async () => {
+  const view = await mount({ nextMessage: "Run the tests" });
+  try {
+    const box = view.container.querySelector("textarea")!;
+    expect(box.placeholder).toBe("Run the tests");
+    expect(box.value).toBe("");
+    await type(view, "Tab", { shiftKey: true });
+    expect(box.value).toBe("");
+    await type(view, "Tab");
+    expect(box.value).toBe("Run the tests");
+    expect(view.onSubmit).not.toHaveBeenCalled();
+  } finally {
+    view.done();
+  }
+});
+
+it("offers no next message while the agent works, and sends nothing on Return", async () => {
+  const busy = await mount({ nextMessage: "Run the tests", busy: true });
+  expect(busy.container.querySelector("textarea")!.placeholder).not.toBe("Run the tests");
+  busy.done();
+  const view = await mount({ nextMessage: "Run the tests" });
+  await type(view, "Enter");
+  expect(view.onSubmit).not.toHaveBeenCalled();
+  view.done();
+});
+
+it("puts a message aside with the save key, and gives it back", async () => {
+  localStorage.clear();
+  const view = await mount({ initialDraft: "half a thought", sessionId: "aside" });
+  try {
+    const box = view.container.querySelector("textarea")!;
+    await type(view, "s", { metaKey: true });
+    expect(box.value).toBe("");
+    const button = (words: string) => [...document.querySelectorAll("button")].find((one) => one.textContent?.includes(words))!;
+    // Another one is written meanwhile. It takes the place of the one that comes back.
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(box, "something else"); box.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => button("1 message put aside").click());
+    await act(async () => button("half a thought").click());
+    expect(box.value).toBe("half a thought");
+    expect(JSON.parse(localStorage.getItem("fibril.aside")!).map((one: { text: string }) => one.text)).toEqual(["something else"]);
+    expect(view.onSubmit).not.toHaveBeenCalled();
+  } finally {
+    view.done();
+    localStorage.clear();
+  }
+});

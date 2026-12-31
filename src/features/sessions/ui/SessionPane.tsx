@@ -82,6 +82,8 @@ import {
   loadNotesEnabled,
   subscribeNotesEnabled,
 } from "../../settings/model/settings";
+import { useNextMessage } from "../../suggested-prompts/hooks/useNextMessage";
+import { useShellSettings } from "../../chat-shell/model/shellSettings";
 import { getComposerDraft, setComposerDraft, setComposerFiles } from "../model/draftCache";
 import {
   defaultModelId, resolveModel } from "../model/models";
@@ -823,6 +825,11 @@ const LocalSessionPane = memo(function LocalSessionPane({
     busy: !!session.busy,
     remote,
   });
+  const nextMessage = useNextMessage({
+    session,
+    cwd: workCwd,
+    on: useShellSettings().guess && visible && !remote,
+  });
   // [w3-a] body
   // [w3-b] body
   // [w3-c] body
@@ -1034,6 +1041,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
       }}
       pickUp={pickUp}
       suggestedPrompts={suggestions.prompts}
+      nextMessage={nextMessage}
       onDismissSuggestedPrompts={suggestions.dismiss}
       // Finding 2.2: one line above the input when this chat's instructions
       // changed after it started. Changes apply to new chats only.
