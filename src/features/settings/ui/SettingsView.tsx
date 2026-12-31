@@ -300,6 +300,7 @@ import {
 } from "../../quick-composer/model/quickComposerShortcut";
 import {
   hasUpdateKey,
+  inMainWindow,
   LOOK_FAILED,
   LOOKING_OFF,
   lookForUpdate,
@@ -307,6 +308,7 @@ import {
   packageManagedInstall,
   packageManagerHint,
   readAppVersion,
+  UPDATES_ELSEWHERE,
   useUpdater,
   type UpdaterSnapshot,
 } from "../../../app/model/updater";
@@ -1262,6 +1264,7 @@ function UpdateRow({
     };
   }, []);
 
+  const elsewhere = !inMainWindow();
   const update = updateText(state);
   const busy = state.phase === "checking";
   const status =
@@ -1291,10 +1294,10 @@ function UpdateRow({
           </span>
         </span>
       }
-      description={status}
+      description={elsewhere ? UPDATES_ELSEWHERE : status}
     >
       <div className="flex flex-wrap items-center justify-end gap-2">
-        {update ? (
+        {elsewhere ? null : update && state.phase !== "current" ? (
           <>
             <UpdateWork work={state.work} />
             <UpdateButtons state={state} Button={SecondaryButton} />

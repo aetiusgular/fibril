@@ -73,6 +73,26 @@ it("stops looking when the switch goes off, and looks when it goes on", async ()
   expect(mocks.check).toHaveBeenCalledOnce();
 });
 
+it("takes the offer away when the switch goes off", async () => {
+  await show();
+  expect(place.textContent).toContain("0.1.4 is here");
+  const { setOutboundCallAllowed } = await import("../settings/model/outboundCalls");
+  await act(async () => { setOutboundCallAllowed("app-update", false); await vi.advanceTimersByTimeAsync(10); });
+  expect(place.textContent).toBe("");
+  expect(mocks.check).toHaveBeenCalledOnce();
+});
+
+it("says that a version was taken back until OK is pressed", async () => {
+  await show();
+  await press("Update");
+  mocks.check.mockResolvedValue(null);
+  await press("Restart");
+  expect(place.querySelector('[role="alert"]')?.textContent).toContain("0.1.4 was taken back");
+  expect([...place.querySelectorAll("button")].map((one) => one.textContent)).toEqual(["OK"]);
+  await press("OK");
+  expect(place.textContent).toBe("");
+});
+
 it("shows nothing and asks nothing in a build without a key", async () => {
   mocks.config.plugins.updater.pubkey = "";
   await show();

@@ -50,6 +50,7 @@ import { Popover } from "../../../shared/ui/Popover";
 import { AttachmentChip } from "../../sessions/ui/AttachmentChip";
 import { quickLaunchAttachments } from "../model/quickAttachments";
 import { useQuickAttachments } from "./useQuickAttachments";
+import { useQuickWork } from "../../app-update/quickWork";
 import { KeyGuard } from "../../private-keys/KeyGuard";
 import { isRemoteProjectPath } from "../../projects/model/recents";
 import { HarnessIcon } from "../../sessions/ui/HarnessIcon";
@@ -218,6 +219,7 @@ export function QuickComposer({ onShown }: { onShown: () => void }) {
     attachmentsSupported && !busy,
     setError,
   );
+  useQuickWork(!!prompt.trim() || attachments.files.length > 0);
   const frameRef = useRef<HTMLDivElement>(null);
   const pickerRef = useRef<HTMLDivElement>(null);
   const plusRef = useRef<HTMLButtonElement>(null);

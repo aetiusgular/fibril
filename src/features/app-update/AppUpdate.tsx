@@ -83,6 +83,8 @@ export function UpdateButtons({ state, Button, onLater }: { state: UpdaterSnapsh
           {put}
           <Button onClick={() => void downloadUpdate()}>Try again</Button>
         </>
+      ) : phase === "current" ? (
+        onLater ? <Button onClick={onLater}>OK</Button> : null
       ) : phase === "ready" ? (
         <Button onClick={() => void restartToUpdate()}>Restart</Button>
       ) : phase === "asking" ? (
@@ -121,8 +123,9 @@ export function AppUpdate({ slot, installed, onOpenWhatsNew }: {
   const [updated, setUpdated] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!allowed) return;
+    // With the switch off this only takes an offer back.
     void lookForUpdate();
+    if (!allowed) return;
     const timer = window.setInterval(() => void lookForUpdate(), LOOK_EVERY_MS);
     return () => window.clearInterval(timer);
   }, [allowed]);
@@ -133,7 +136,7 @@ export function AppUpdate({ slot, installed, onOpenWhatsNew }: {
   }, [installed]);
 
   if (!slot) return null;
-  const text = state.later && ["available", "error"].includes(state.phase) ? null : updateText(state);
+  const text = state.later && ["available", "error", "current"].includes(state.phase) ? null : updateText(state);
   const line = (says: string, buttons: ReactNode, work?: string[]) => (
     <section aria-label="Fibril update" data-app-update className="mb-1.5 flex flex-col gap-1.5 rounded-[7px] px-2.5 py-1.5 text-[13px] leading-[18px] text-cs-muted">
       <div className="flex items-start gap-2.5">

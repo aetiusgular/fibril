@@ -73,12 +73,12 @@ Fibril 0.1.3 and older have no key and must be replaced by hand once.
    ```
 
    Do not change a file after this: its signature would no longer fit.
-6. `npm run update-feed -- release 0.1.4` writes `release/latest.json`, or says what is wrong.
+6. `npm run update-feed -- release 0.1.4` checks both signatures against `src-tauri/update-key.pub`, as the app will, and writes `release/latest.json`. If it says what is wrong instead, do that and run it again; do not publish before.
 7. Make a draft release on GitHub with the tag `v0.1.4` on that commit. Add the four files, `latest.json`, the `.dmg`, the `.deb` and the `.rpm`.
 8. Publish it as the latest release. A pre-release is not found by installed apps. From then on they offer it.
 9. Open an installed older version, press "Update" and then "Restart", and see that it comes back as the new one.
 
-To take a release back, mark an older one as the latest. Apps that have the newer version keep it.
+To take a release back, mark an older one as the latest. Apps that have the newer version keep it. One that has only downloaded it looks again when "Restart" is pressed, and drops it.
 
 ## Computer use
 

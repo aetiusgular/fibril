@@ -2859,6 +2859,7 @@ function Workspace({
       tabs: tabsRef.current,
       docks: projectTerminalsRef.current,
       cwd: projectCwdRef.current,
+      dirty: dirtyFilesRef.current,
       // Tabs of a second window do not open again.
       reopens: (tab) => !windowTransfer && keepWorkspaceTab(tab),
     }),

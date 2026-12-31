@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   findWork: vi.fn(),
   save: vi.fn(),
   goOn: vi.fn(),
+  label: vi.fn(),
 }));
 
 vi.mock("../../../src-tauri/tauri.conf.json", () => ({ plugins: { updater: { pubkey: "key" } } }));
@@ -25,6 +26,7 @@ vi.mock("@tauri-apps/api/app", () => ({
   getBundleType: vi.fn().mockResolvedValue("appimage"),
   BundleType: { Nsis: "nsis", Msi: "msi", Deb: "deb", Rpm: "rpm", AppImage: "appimage", App: "app" },
 }));
+vi.mock("@tauri-apps/api/webviewWindow", () => ({ getCurrentWebviewWindow: () => ({ label: mocks.label() }) }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ ask: mocks.ask, message: mocks.message }));
 vi.mock("@tauri-apps/plugin-process", () => ({ relaunch: mocks.relaunch }));
 vi.mock("@tauri-apps/plugin-updater", () => ({ check: mocks.check }));
@@ -46,6 +48,7 @@ beforeEach(() => {
   vi.resetModules();
   mocks.getVersion.mockResolvedValue("0.1.22");
   mocks.allowed.mockReturnValue(true);
+  mocks.label.mockReturnValue("main");
   mocks.close.mockResolvedValue(undefined);
   mocks.findWork.mockResolvedValue([]);
   mocks.save.mockResolvedValue(true);
@@ -143,7 +146,66 @@ describe("looking", () => {
   });
 });
 
+describe("the switch goes off", () => {
+  it("takes an offer back that was not downloaded, also one whose download failed", async () => {
+    const updater = await updaterWithPendingUpdate();
+    mocks.allowed.mockReturnValue(false);
+    await updater.lookForUpdate();
+    expect(updater.updaterState()).toEqual({ phase: "idle", currentVersion: "0.1.22" });
+    expect(mocks.close).toHaveBeenCalledOnce();
+
+    mocks.allowed.mockReturnValue(true);
+    await updater.lookForUpdate();
+    mocks.download.mockRejectedValueOnce("operation timed out");
+    await updater.downloadUpdate();
+    mocks.allowed.mockReturnValue(false);
+    await updater.downloadUpdate();
+    expect(mocks.download).toHaveBeenCalledOnce();
+    expect(updater.updaterState().phase).toBe("idle");
+  });
+
+  it.each([release("0.1.24"), null])("offers nothing when it went off in the middle of a look", async (answer) => {
+    const updater = await updaterWithPendingUpdate();
+    mocks.check.mockImplementationOnce(async () => {
+      mocks.allowed.mockReturnValue(false);
+      if (!answer) throw new Error("gone");
+      return answer;
+    });
+    await updater.lookForUpdate();
+    expect(updater.updaterState()).toEqual({ phase: "idle", currentVersion: "0.1.22" });
+  });
+
+  it("keeps what is downloaded, and restarts to it without a request", async () => {
+    const updater = await updaterReady();
+    mocks.allowed.mockReturnValue(false);
+    await updater.lookForUpdate();
+    expect(updater.updaterState().phase).toBe("ready");
+    await updater.restartToUpdate();
+    expect(mocks.check).toHaveBeenCalledOnce();
+    expect(mocks.relaunch).toHaveBeenCalledOnce();
+  });
+});
+
+describe("in another window", () => {
+  it("sends no request, and the menu says where updates are", async () => {
+    mocks.label.mockReturnValue("moved-2");
+    const updater = await updaterWithPendingUpdate();
+    await updater.lookForUpdate(true);
+    await updater.runUpdateFlow(true);
+    expect(mocks.check).not.toHaveBeenCalled();
+    expect(updater.updaterState().phase).toBe("idle");
+    expect(mocks.message).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("main window"), { title: "Fibril" });
+  });
+});
+
 describe("from the menu", () => {
+  it("does not blame only the connection when the release is not there", async () => {
+    const updater = await import("./updater");
+    mocks.check.mockRejectedValue("Could not fetch a valid release JSON from the remote");
+    await updater.runUpdateFlow(true);
+    expect(mocks.message).toHaveBeenCalledWith(expect.stringMatching(/release is not there.*try again later/), { title: "Fibril" });
+  });
+
   it("asks before it downloads, and does not install", async () => {
     const updater = await import("./updater");
     mocks.ask.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
@@ -196,7 +258,7 @@ describe("downloading", () => {
 
   it.each([
     ["error decoding response body", /connection/],
-    ["Download request failed with status: 404 Not Found", /connection/],
+    ["Download request failed with status: 404 Not Found", /connection.*file is not there.*later/],
     ["operation timed out", /connection/],
     ["certificate verify failed", /connection/],
     ["The signature verification failed", /comes from Fibril/],
@@ -272,6 +334,139 @@ describe("restarting", () => {
     await updater.restartToUpdate();
     expect(mocks.install).toHaveBeenCalledOnce();
     expect(mocks.relaunch).toHaveBeenCalledTimes(2);
+  });
+
+  it("asks about work that began while it installed, and does not install again", async () => {
+    const updater = await updaterReady();
+    mocks.install.mockImplementation(async () => { mocks.findWork.mockResolvedValue(["The chat “Login”"]); });
+    await updater.restartToUpdate();
+    expect(updater.updaterState()).toMatchObject({ phase: "asking", work: ["The chat “Login”"] });
+    expect(mocks.goOn).toHaveBeenCalledOnce();
+    await updater.restartNow();
+    expect(mocks.install).toHaveBeenCalledOnce();
+    expect(mocks.save).toHaveBeenCalledTimes(2);
+    expect(mocks.relaunch).toHaveBeenCalledOnce();
+  });
+
+  it("asks again after the install only when there is more than was agreed to", async () => {
+    const updater = await updaterReady();
+    mocks.findWork.mockResolvedValue(["a"]);
+    await updater.restartToUpdate();
+    mocks.install.mockImplementation(async () => { mocks.findWork.mockResolvedValue(["a", "b"]); });
+    await updater.restartNow();
+    expect(updater.updaterState()).toMatchObject({ phase: "asking", work: ["a", "b"] });
+    expect(mocks.relaunch).not.toHaveBeenCalled();
+  });
+
+  it("stays when the save after the install fails, and tries again without installing", async () => {
+    const updater = await updaterReady();
+    mocks.save.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    await updater.restartToUpdate();
+    expect(updater.updaterState()).toMatchObject({ phase: "ready", error: expect.stringContaining("saved") });
+    expect(mocks.goOn).toHaveBeenCalledOnce();
+    expect(mocks.relaunch).not.toHaveBeenCalled();
+    await updater.restartToUpdate();
+    expect(mocks.install).toHaveBeenCalledOnce();
+    expect(mocks.relaunch).toHaveBeenCalledOnce();
+  });
+
+  it("names a window that did not say it saved, and goes on without it only after asking", async () => {
+    const updater = await updaterReady();
+    mocks.save.mockImplementation(async (tell: (windows: string[]) => void) => { tell(["The window with “kit”"]); return false; });
+    await updater.restartToUpdate();
+    expect(updater.updaterState()).toMatchObject({ phase: "ready", error: expect.stringContaining("The window with “kit”") });
+    expect(mocks.install).not.toHaveBeenCalled();
+    await updater.restartToUpdate();
+    expect(updater.updaterState()).toMatchObject({ phase: "asking", work: [expect.stringContaining("The window with “kit”")] });
+    expect(mocks.install).not.toHaveBeenCalled();
+    await updater.restartNow();
+    expect(mocks.install).toHaveBeenCalledOnce();
+    expect(mocks.relaunch).toHaveBeenCalledOnce();
+  });
+
+  it("does not go on after asking when a window says that it could not save", async () => {
+    const updater = await updaterReady();
+    mocks.save.mockImplementationOnce(async (tell: (windows: string[]) => void) => { tell(["The main window"]); return false; });
+    await updater.restartToUpdate();
+    await updater.restartToUpdate();
+    mocks.save.mockResolvedValue(false);
+    await updater.restartNow();
+    expect(updater.updaterState()).toMatchObject({ phase: "ready", error: expect.stringContaining("disk") });
+    expect(mocks.install).not.toHaveBeenCalled();
+  });
+
+  it("looks once more, and offers a newer version instead of the downloaded one", async () => {
+    const updater = await updaterReady();
+    const newer = { ...release("0.1.24"), download: vi.fn(), install: vi.fn() };
+    mocks.check.mockResolvedValue(newer);
+    await updater.restartToUpdate();
+    expect(updater.updaterState()).toMatchObject({ phase: "available", availableVersion: "0.1.24", later: false });
+    expect(mocks.install).not.toHaveBeenCalled();
+    expect(mocks.close).toHaveBeenCalledOnce();
+    await updater.downloadUpdate();
+    await updater.restartToUpdate();
+    expect(newer.install).toHaveBeenCalledOnce();
+  });
+
+  it.each([null, release("0.1.22")])("says that a version was taken back, and drops it", async (answer) => {
+    const updater = await updaterReady();
+    mocks.close.mockClear();
+    mocks.check.mockResolvedValue(answer);
+    await updater.restartToUpdate();
+    expect(updater.updaterState().error).toMatch(/0\.1\.23 was taken back/);
+    expect(mocks.close).toHaveBeenCalledTimes(answer ? 2 : 1);
+    await updater.restartToUpdate();
+    await updater.downloadUpdate();
+    expect(mocks.install).not.toHaveBeenCalled();
+    // It may come back, and is offered then.
+    updater.later();
+    mocks.check.mockResolvedValue(release("0.1.23"));
+    await updater.lookForUpdate();
+    expect(updater.updaterState()).toMatchObject({ phase: "available", later: false });
+    expect(updater.updaterState().error).toBeUndefined();
+  });
+
+  it("goes on when the look fails, or gives no answer in ten seconds", async () => {
+    const updater = await updaterReady();
+    vi.useFakeTimers();
+    mocks.check.mockReturnValue(new Promise(() => undefined));
+    mocks.relaunch.mockRejectedValueOnce(new Error("no"));
+    mocks.install.mockRejectedValueOnce("busy");
+    void updater.restartToUpdate();
+    expect(updater.updaterState().phase).toBe("restarting");
+    await vi.advanceTimersByTimeAsync(9_000);
+    expect(mocks.install).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(mocks.install).toHaveBeenCalledOnce();
+    await updater.downloadUpdate();
+    mocks.check.mockRejectedValue("error sending request");
+    await updater.restartToUpdate();
+    expect(mocks.install).toHaveBeenCalledTimes(2);
+  });
+
+  it("looks again when it waited for the work", async () => {
+    const updater = await updaterReady();
+    vi.useFakeTimers();
+    mocks.findWork.mockResolvedValue(["a"]);
+    await updater.restartToUpdate();
+    void updater.restartWhenDone();
+    mocks.check.mockResolvedValue(null);
+    mocks.findWork.mockResolvedValue([]);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(mocks.install).not.toHaveBeenCalled();
+    expect(updater.updaterState().error).toMatch(/taken back/);
+  });
+
+  it("says what to do when the relaunch never answers", async () => {
+    const updater = await updaterReady();
+    vi.useFakeTimers();
+    mocks.relaunch.mockReturnValue(new Promise(() => undefined));
+    void updater.restartToUpdate();
+    await vi.advanceTimersByTimeAsync(19_000);
+    expect(updater.updaterState().phase).toBe("restarting");
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(updater.updaterState()).toMatchObject({ phase: "ready", error: expect.stringMatching(/close Fibril and open it again/) });
+    expect(mocks.goOn).toHaveBeenCalledOnce();
   });
 
   it("says what a restart would cut off instead of restarting", async () => {

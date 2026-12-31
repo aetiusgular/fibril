@@ -18,7 +18,8 @@ beforeEach(() => {
   writeFileSync(join(root, "CHANGELOG.md"), "## [0.1.4] - 2027-01-31\n\nNew things\n");
   for (const name of ["owner", "other"]) tauri("signer", "generate", "-w", join(root, name), "-p", "pw");
   const pubkey = readFileSync(join(root, "owner.pub"), "utf8").trim();
-  writeFileSync(join(root, "src-tauri/tauri.conf.json"), JSON.stringify({ version: "0.1.4", plugins: { updater: { pubkey } } }));
+  writeFileSync(join(root, "src-tauri/tauri.conf.json"), JSON.stringify({ version: "0.1.4" }));
+  writeFileSync(join(root, "src-tauri/update-key.pub"), pubkey);
   for (const file of FILES) {
     writeFileSync(join(root, "release", file), "app");
     sign("owner", file);

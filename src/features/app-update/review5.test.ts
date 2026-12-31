@@ -88,7 +88,7 @@ it("brings back files attached to a new chat that does not open again", async ()
   setComposerFiles(chat.id, [{ id: "a", name: "a.txt", path: "/kit/a.txt", mimeType: "text/plain", kind: "file", size: 1 }]);
   shown = { ...shown, sessions: [chat], tabs: [newTab(chat.id)], reopens: () => false };
   await mount();
-  expect(await findWork()).toHaveLength(1);
+  expect(await findWork()).toEqual([]);
   expect(await saveWindows()).toBe(true);
   act(() => root.unmount());
   await mount();
