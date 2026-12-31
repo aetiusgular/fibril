@@ -43,13 +43,23 @@ afterEach(() => {
 });
 
 describe("outbound call switches", () => {
-  it("lists the four calls with hosts and a description", () => {
+  it("names the look for new versions of Fibril, and where it goes", () => {
+    const call = OUTBOUND_CALLS.find((entry) => entry.id === "app-update");
+    expect(call).toMatchObject({ label: "New versions of Fibril" });
+    expect(call!.hosts).toContain("github.com");
+    expect(outboundCallAllowed("app-update")).toBe(true);
+    setOutboundCallAllowed("app-update", false);
+    expect(outboundCallAllowed("app-update")).toBe(false);
+  });
+
+  it("lists the five calls with hosts and a description", () => {
     expect(OUTBOUND_CALLS.map((call) => call.id)).toEqual([
       "link-previews",
       "usage",
       "version-check",
       // Mac finding 5.9.
       "github-lookups",
+      "app-update",
     ]);
     for (const call of OUTBOUND_CALLS) {
       expect(call.label).toBeTruthy();

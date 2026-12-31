@@ -79,7 +79,9 @@
     },
     "updater": {
       "pubkey": "",
-      "endpoints": []
+      "endpoints": [
+        "https://github.com/aetiusgular/fibril/releases/latest/download/latest.json"
+      ]
     }
   }
 }

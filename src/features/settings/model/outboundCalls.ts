@@ -7,7 +7,7 @@ import { useSyncExternalStore } from "react";
  * sends anything.
  */
 export type OutboundCallId =
-  "link-previews" | "usage" | "version-check" | "github-lookups";
+  "link-previews" | "usage" | "version-check" | "github-lookups" | "app-update";
 
 export type OutboundCall = {
   id: OutboundCallId;
@@ -51,6 +51,13 @@ export const OUTBOUND_CALLS: readonly OutboundCall[] = [
     description:
       "Asks gh which GitHub repository and fork parent a project has, and whether its branch has a pull request, at launch, on the Inbox's background check, when a project opens, when a window gains focus, and when a first message names an issue or pull request by number. The pull request bar also reads its pull request's checks and auto-merge state when it shows and every minute while auto-fix or auto-merge is on, a pull request whose news go to a chat is read every two minutes with its comments, a failed pull request lookup is tried again after 5, 15 and 45 seconds, and the bar looks its pull request up again when GitHub reports it merged or closed. Off, none of these run on their own: the Inbox, the pull request bar and linked issues fill in when you open the Inbox, press Check now on the bar, or act on a pull request, and a lookup you ask for runs once, with no retry. Every gh Fibril starts runs with gh's telemetry off.",
   },
+  {
+    id: "app-update",
+    label: "New versions of Fibril",
+    hosts: ["github.com", "release-assets.githubusercontent.com"],
+    description:
+      "Asks GitHub at launch and every six hours whether there is a newer Fibril. It is downloaded only when you press Update. Off, Fibril does not ask.",
+  },
 ];
 
 export type OutboundCallSettings = Record<OutboundCallId, boolean>;
@@ -74,6 +81,7 @@ export function defaultOutboundCalls(): OutboundCallSettings {
     usage: true,
     "version-check": true,
     "github-lookups": true,
+    "app-update": true,
   };
 }
 

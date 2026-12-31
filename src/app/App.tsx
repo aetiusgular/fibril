@@ -95,6 +95,8 @@ import { ProjectTools } from "./shell/ProjectTools";
 import { ApprovalToasts } from "../features/sessions/ui/ApprovalToasts";
 import { ResourcePressureNotice } from "../features/notifications/ui/ResourcePressureNotice";
 import { HarnessUpdateNotice } from "../features/providers/ui/HarnessUpdateNotice";
+import { AppUpdate } from "../features/app-update/AppUpdate";
+import { useRestartHost } from "../features/app-update/openWork";
 import { WhatsNewDialog } from "./shell/WhatsNewDialog";
 import {
   type Tab as TitleTab,
@@ -1262,6 +1264,7 @@ export default function App(props: AppProps) {
 function Workspace({
   windowTransfer = null,
   resumed = null,
+  installedUpdate = null,
   history: bootHistory = [],
   historyCwd: bootHistoryCwd = null,
 }: AppProps) {
@@ -2844,6 +2847,27 @@ function Workspace({
   const usageLimitAccountChangeRef = useRef<
     ((sessionId: string, accountId: string) => Promise<void>) | null
   >(null);
+
+  useRestartHost(
+    () => ({
+      sessions: sessionsRef.current,
+      tabs: tabsRef.current,
+      docks: projectTerminalsRef.current,
+      cwd: projectCwdRef.current,
+      // Tabs of a second window do not open again.
+      reopens: (tab) => !windowTransfer && keepWorkspaceTab(tab),
+    }),
+    windowTransfer
+      ? undefined
+      : (id, cwd) => {
+          setSessions((prev) =>
+            prev.some((entry) => entry.id === id)
+              ? prev
+              : [...prev, { ...newDefaultSession(cwd), id }],
+          );
+          appendTab(newTab(id), cwd);
+        },
+  );
 
   const onOpenWhatsNew = useCallback((version: string) => {
     const document = releaseNotesForVersion(version);
@@ -14579,6 +14603,13 @@ sidebarOpener
             }
             onHeightChange={setHarnessUpdateHeight}
           />
+          {windowTransfer ? null : (
+            <AppUpdate
+              slot={sidebarNews}
+              installed={installedUpdate}
+              onOpenWhatsNew={onOpenWhatsNew}
+            />
+          )}
           <ResourcePressureNotice
             sessions={sessionsRef}
             onStopAgent={(id) => onStop(id, true)}

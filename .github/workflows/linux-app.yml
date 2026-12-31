@@ -26,9 +26,29 @@ jobs:
           cache: npm
       - uses: Swatinem/rust-cache@2201cc584a476d1b508be977bbe4b7d1c7a52e9c # v2.9.3
       - run: npm ci
-      - run: npm run tauri build -- --bundles deb,rpm,appimage
+      # Only the release build has the key, and makes what installed apps update from.
+      - name: build
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            npm run tauri build -- --bundles deb,rpm,appimage --config src-tauri/tauri.release.conf.json
+          else
+            npm run tauri build -- --bundles deb,rpm,appimage
+          fi
       - run: bash scripts/repack-appimage.sh
       - run: bash scripts/assert-appimage-host-libs.sh
+      # The build signed the AppImage as it was before it was repacked.
+      - name: sign the AppImage as it is now
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            rm -f target/release/bundle/appimage/*.AppImage.sig
+            npx tauri signer sign target/release/bundle/appimage/*.AppImage
+          fi
       - name: collect
         run: |
           set -euo pipefail
@@ -37,6 +57,9 @@ jobs:
           cp target/release/bundle/deb/*.deb "out/Fibril-$version-linux-x86_64.deb"
           cp target/release/bundle/rpm/*.rpm "out/Fibril-$version-linux-x86_64.rpm"
           cp target/release/bundle/appimage/*.AppImage "out/Fibril-$version-linux-x86_64.AppImage"
+          for sig in target/release/bundle/appimage/*.AppImage.sig; do
+            [ ! -f "$sig" ] || cp "$sig" "out/Fibril-$version-linux-x86_64.AppImage.sig"
+          done
           (cd out && sha256sum Fibril-* | tee SHA256SUMS)
           dpkg-deb -I out/*.deb
       - name: try them on clean systems

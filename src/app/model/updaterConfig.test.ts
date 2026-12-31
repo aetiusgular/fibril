@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { getVersion, getBundleType, check, message, ask, relaunch } = vi.hoisted(() => ({
+const { config, getVersion, getBundleType, check, message, ask, relaunch } = vi.hoisted(() => ({
+  config: { plugins: { updater: { pubkey: "key" } } },
   getVersion: vi.fn(),
   getBundleType: vi.fn(),
   check: vi.fn(),
@@ -9,6 +10,8 @@ const { getVersion, getBundleType, check, message, ask, relaunch } = vi.hoisted(
   relaunch: vi.fn(),
 }));
 
+// The owner's key is not in the repository yet.
+vi.mock("../../../src-tauri/tauri.conf.json", () => config);
 vi.mock("@tauri-apps/api/app", () => ({
   getVersion,
   getBundleType,
@@ -28,6 +31,24 @@ describe("updater", () => {
 
   afterEach(() => {
     vi.resetAllMocks();
+    config.plugins.updater.pubkey = "key";
+  });
+
+  it.each(["", "  "])("sends no request without a key (%j)", async (pubkey) => {
+    config.plugins.updater.pubkey = pubkey;
+    getVersion.mockResolvedValue("0.1.23");
+    check.mockResolvedValue(null);
+
+    await expect(runUpdateFlow(false)).resolves.toEqual({ phase: "idle", currentVersion: "0.1.23" });
+    expect(message).not.toHaveBeenCalled();
+    await expect(runUpdateFlow(true)).resolves.toEqual({ phase: "idle", currentVersion: "0.1.23" });
+    expect(message).toHaveBeenCalledWith(expect.stringContaining("doesn't look for updates"), { title: "Fibril" });
+    expect(check).not.toHaveBeenCalled();
+  });
+
+  it("asks this repository's latest release", async () => {
+    const real = await vi.importActual<typeof import("../../../src-tauri/tauri.conf.json")>("../../../src-tauri/tauri.conf.json");
+    expect(real.plugins.updater.endpoints).toEqual(["https://github.com/aetiusgular/fibril/releases/latest/download/latest.json"]);
   });
 
   it("keeps automatic checks quiet when updater endpoints are missing", async () => {

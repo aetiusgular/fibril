@@ -3,7 +3,6 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { MachinesSettings } from "../../connections/ui/MachinesSettings";
 import { ask } from "@tauri-apps/plugin-dialog";
 import {
-  ArrowDownCircle,
   Check,
   ChevronDown,
   ExternalLink,
@@ -300,14 +299,23 @@ import {
   shortcutFromKeyEvent,
 } from "../../quick-composer/model/quickComposerShortcut";
 import {
-  installPendingUpdate,
+  hasUpdateKey,
+  LOOK_FAILED,
+  LOOKING_OFF,
+  lookForUpdate,
   NO_UPDATE_FEED,
   packageManagedInstall,
   packageManagerHint,
   readAppVersion,
-  runUpdateFlow,
+  useUpdater,
   type UpdaterSnapshot,
 } from "../../../app/model/updater";
+import {
+  UpdateButtons,
+  updateText,
+  UpdateWork,
+} from "../../app-update/AppUpdate";
+import { useOutboundCallAllowed } from "../model/outboundCalls";
 
 import { SkillsPage } from "../../skills/ui/SkillsPage";
 import { ProjectNotificationSettings } from "../../notifications/ui/ProjectNotificationSettings";
@@ -1230,7 +1238,9 @@ function UpdateRow({
 }: {
   onOpenWhatsNew: (version: string) => void;
 }) {
-  const [snapshot, setSnapshot] = useState<UpdaterSnapshot>({
+  const state = useUpdater();
+  const allowed = useOutboundCallAllowed("app-update");
+  const [here, setHere] = useState<UpdaterSnapshot>({
     phase: "idle",
     currentVersion: "…",
   });
@@ -1240,11 +1250,11 @@ function UpdateRow({
     void Promise.all([readAppVersion(), packageManagedInstall()]).then(
       ([currentVersion, packageManaged]) => {
         if (cancelled) return;
-        setSnapshot((current) => ({
-          ...current,
+        setHere({
+          phase: "idle",
           currentVersion,
           packageManaged: packageManaged ?? undefined,
-        }));
+        });
       },
     );
     return () => {
@@ -1252,33 +1262,23 @@ function UpdateRow({
     };
   }, []);
 
-  const busy =
-    snapshot.phase === "checking" || snapshot.phase === "downloading";
-  const hasUpdate = snapshot.phase === "available";
-
-  const onClick = async () => {
-    if (busy) return;
-    if (hasUpdate) {
-      await installPendingUpdate(setSnapshot);
-      return;
-    }
-    await runUpdateFlow(true, setSnapshot);
-  };
-
+  const update = updateText(state);
+  const busy = state.phase === "checking";
   const status =
-    snapshot.phase === "available"
-      ? `Version ${snapshot.availableVersion} is available.`
-      : snapshot.phase === "downloading"
-        ? `Downloading${snapshot.progress != null ? ` ${snapshot.progress}%` : "…"}`
-        : snapshot.phase === "checking"
-          ? "Checking for updates…"
-          : snapshot.phase === "current"
-            ? "You're on the latest version."
-            : snapshot.phase === "error"
-              ? (snapshot.error ?? "Update check failed.")
-              : snapshot.packageManaged
-                ? packageManagerHint(snapshot.packageManaged)
-                : NO_UPDATE_FEED;
+    update ??
+    (here.packageManaged
+      ? packageManagerHint(here.packageManaged)
+      : !hasUpdateKey()
+        ? NO_UPDATE_FEED
+        : !allowed
+          ? LOOKING_OFF
+          : busy
+            ? "Checking for updates…"
+            : state.phase === "current"
+              ? "You're on the latest version."
+              : state.phase === "error"
+                ? LOOK_FAILED
+                : "Fibril looks for new versions by itself.");
 
   return (
     <Row
@@ -1287,29 +1287,41 @@ function UpdateRow({
         <span className="flex items-baseline gap-2">
           Version
           <span className="font-mono text-[12px] text-content/45">
-            {snapshot.currentVersion}
+            {here.currentVersion}
           </span>
         </span>
       }
       description={status}
     >
-      <div className="flex items-center gap-2">
-        <SecondaryButton
-          onClick={() => onOpenWhatsNew(snapshot.currentVersion)}
-          disabled={snapshot.currentVersion === "…"}
-        >
-          What's new
-        </SecondaryButton>
-        <SecondaryButton onClick={() => void onClick()} disabled={busy}>
-          {busy ? (
-            <Loader className="size-3.5 animate-spin" aria-hidden />
-          ) : hasUpdate ? (
-            <ArrowDownCircle className="size-3.5 text-accent" aria-hidden />
-          ) : (
-            <RefreshCw className="size-3.5" strokeWidth={1.75} aria-hidden />
-          )}
-          {hasUpdate ? "Download" : "Check for updates"}
-        </SecondaryButton>
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {update ? (
+          <>
+            <UpdateWork work={state.work} />
+            <UpdateButtons state={state} Button={SecondaryButton} />
+          </>
+        ) : (
+          <>
+            <SecondaryButton
+              onClick={() => onOpenWhatsNew(here.currentVersion)}
+              disabled={here.currentVersion === "…"}
+            >
+              What's new
+            </SecondaryButton>
+            <SecondaryButton
+              onClick={() => void lookForUpdate(true)}
+              disabled={
+                busy || !!here.packageManaged || !hasUpdateKey() || !allowed
+              }
+            >
+              {busy ? (
+                <Loader className="size-3.5 animate-spin" aria-hidden />
+              ) : (
+                <RefreshCw className="size-3.5" strokeWidth={1.75} aria-hidden />
+              )}
+              Check for updates
+            </SecondaryButton>
+          </>
+        )}
       </div>
     </Row>
   );

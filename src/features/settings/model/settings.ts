@@ -501,6 +501,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
     label: "GitHub lookups",
     keywords: "outbound privacy network gh github repo view fork pull request telemetry",
   },
+  { id: "outbound-app-update", section: "general", label: "New versions of Fibril", keywords: "outbound privacy network github update release" },
   // [w3-a] index
   {
     id: "harness-telemetry",
