@@ -1042,7 +1042,7 @@ export class HostEngine {
                   : value.session.title,
               blocks: [
                 ...earlier
-                  .filter((block) => !block.draft || automatic)
+                  .filter((block) => !block.draft || automatic || unasked)
                   .map((block) =>
                     block === plan
                       ? {
@@ -1063,7 +1063,7 @@ export class HostEngine {
                   ...(intent === "plan" ? { intent } : {}),
                   ...(waiting?.stopped ? { aside: true } : {}),
                   ...(automatic ? { automatic } : {}),
-                  ...(unasked ? { unasked: true } : {}),
+                  ...(unasked || again?.unasked ? { unasked: true } : {}),
                   startedAt: Date.now(),
                   turnModel: {
                     harness: value.session.harness,
