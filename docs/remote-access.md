@@ -91,11 +91,21 @@ Pick **Orchestrator** under the plus of a chat on a machine, or start the messag
 - The project has to be the top folder of a git repository with at least one commit. Each worker gets its own copy, a worktree beside the project, with your uncommitted changes in it. The worktree and its `fibril/orch-` branch go once the work is brought in.
 - The run goes on while Fibril is closed. After a restart of the machine or its host program it is paused: press **Resume** on the card, and the workers go on in their worktrees. **Stop** ends the run.
 - A worker that writes outside its files is stopped, and the others go on.
-- Work comes into your project only when the lead accepts it, and only where nobody changed the same files meanwhile. Otherwise nothing is written and the worktree stays. The same holds for a file that a command wrote, not the agent's own edit tool.
+- Work comes into your project only when the lead accepts it, and only where nobody changed the same files meanwhile. Otherwise nothing is written and the worktree stays. The same holds for a file that a command wrote, not the agent's own edit tool. A file that git ignores is not brought in, but it keeps the worktree.
 - Approvals and questions of a worker go to the lead, as on this computer. Those of the lead wait for you.
 - Workers are not in the list of chats. The card says how far each one is.
 
 When **Orchestrator** is not offered there, the program on the machine is too old. Update it under Settings, Machines.
+
+## Keys, pull requests, commands and worktrees
+
+These work in a chat on a machine as they do here, and what needs no click goes on there while Fibril is closed:
+
+- **Keys:** an agent that needs a key asks with a card. What you type or paste goes to a file on that machine that only your account there can read, for one day, and not into the chat. A worker's card stands in the chat of its lead.
+- **Pull requests:** the agent can follow its pull request and hears of failed checks, comments and conflicts. This uses `gh` on the machine, signed in there.
+- **A project's own commands**, and the setup that a new worktree runs. They ask before the first run and run on the machine. A web page that such a command opens there is not reachable from here; Fibril shows the `ssh -L` line for it.
+- **Old worktrees:** Settings lists those nobody uses, with the reason why some stay, and can delete the finished ones by itself, on the machine's clock.
+- **The next message** in the empty box, and the chats of the machine in Usage.
 
 ## Alerts on your phone
 
@@ -129,6 +139,8 @@ If SSH wants you to open a page first, as Tailscale does in check mode, Reconnec
 - Connectors added in Fibril, and agents added by their command.
 - Editing your last message.
 - Models named with @ in scheduled tasks.
+- Following a pull request with automatic fixes or a merge. The agent there is told the news.
+- Keeping the computer awake while an agent works. A machine that sleeps by itself has to be set up not to.
 - Standing rules for git commands and package scripts. Those always ask, unless the chat is set to Never ask.
 
 ## Take it off again
