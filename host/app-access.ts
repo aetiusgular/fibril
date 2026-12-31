@@ -25,7 +25,8 @@ export type HostControl = {
   handle(sessionId: string, requestId: string, action: string, input: Record<string, unknown>): Promise<unknown>;
 };
 
-type Grant = { kind: "app" | "control"; sessionId: string };
+/** `keys`: a chat that got none of the app's commands may still ask its person for a key. */
+type Grant = { kind: "app" | "control" | "keys"; sessionId: string };
 type Answer = { ok: true; result: unknown } | { ok: false; error: string; retryable?: false };
 
 const APP_OVER =
@@ -40,6 +41,8 @@ export class HostAppAccess implements TurnAccess {
   /** By token. */
   private readonly grants = new Map<string, Grant>();
   private readonly receipts = new Map<string, { signature: string; promise: Promise<unknown> }>();
+  /** Asks the person for a key, on a card in the app. */
+  keys?: (sessionId: string, input: Record<string, unknown>) => unknown;
   private readonly work: HandedWork;
   private readonly reports: HandoffReports;
 
@@ -105,12 +108,11 @@ export class HostAppAccess implements TurnAccess {
     const named = lead || session.orchestrationLeadId || !asked?.names
       ? []
       : modelsOf(asked.names, await this.models(value.projectId).catch((error) => { console.debug("[fibril] models for a message", error); return []; }));
-    if (!lead && !app && !named.length) return;
     const cli = `${hostCli()} app`;
     const planned = named.length && asked?.intent === "plan" ? planNote(named) : undefined;
-    if (!lead && !app) return { after: planned };
     this.end(id);
-    this.grants.set(randomBytes(32).toString("base64url"), { kind: lead ? "control" : "app", sessionId: id });
+    this.grants.set(randomBytes(32).toString("base64url"), { kind: lead ? "control" : app ? "app" : "keys", sessionId: id });
+    if (!lead && !app) return { after: planned };
     if (lead) return { kind: "control" as const };
     // Told once in each conversation of the agent, and again when it was shortened.
     const compactions = compactionCount(blocks);
@@ -132,7 +134,7 @@ export class HostAppAccess implements TurnAccess {
   environment(sessionId: string): Record<string, string> {
     for (const [token, grant] of this.grants) {
       if (grant.sessionId !== sessionId) continue;
-      const name = grant.kind === "app" ? "FIBRIL_APP" : "FIBRIL_CONTROL";
+      const name = grant.kind === "control" ? "FIBRIL_CONTROL" : "FIBRIL_APP";
       return { [`${name}_ENDPOINT`]: this.ports.endpoint(), [`${name}_TOKEN`]: token };
     }
     return {};
@@ -145,7 +147,7 @@ export class HostAppAccess implements TurnAccess {
     try {
       const { namespace, action, input, requestId } = await read();
       // The turn may have ended while the call came in. A lead's token is for its own actions only.
-      if (this.grants.get(token!) !== grant || namespace !== grant.kind) return { ok: false, error: namespace === "control" ? CONTROL_OVER : APP_OVER, retryable: false };
+      if (this.grants.get(token!) !== grant || namespace !== (grant.kind === "control" ? "control" : "app") || (grant.kind === "keys" && action !== "keys.ask")) return { ok: false, error: namespace === "control" ? CONTROL_OVER : APP_OVER, retryable: false };
       if (typeof action !== "string" || !input || typeof input !== "object" || Array.isArray(input)) throw new Error("Invalid request");
       if (typeof requestId !== "string" || !requestId || requestId.length > 128) throw new Error("Invalid request ID");
       const fields = input as Record<string, unknown>;
@@ -175,6 +177,7 @@ export class HostAppAccess implements TurnAccess {
   }
 
   private async act(sessionId: string, token: string, requestId: string, action: string, input: Record<string, unknown>): Promise<unknown> {
+    if (action === "keys.ask" && this.keys) return this.keys(sessionId, input);
     if (NOT_HERE.test(action)) throw new Error(`${action} is not there in a chat on a machine. ${HERE}`);
     const value = this.engine.store.session(sessionId);
     const catalog = action === "models.list" || action === "sessions.start" ? await this.ports.catalog(value.projectId) : undefined;

@@ -13,6 +13,7 @@ import {
 } from "./connections";
 import { forgetKeptChat, forgetKeptChats } from "./keptChats";
 import { tellMachineAboutPhone } from "./machinePhone";
+import { tellMachineAboutTidy } from "../../source-control/model/machineWorktrees";
 import type {
   HostOverview,
   HostProject,
@@ -257,6 +258,7 @@ function watch(machine: RemoteMachine): () => void {
         reportRemoteMachineStatus(id, true);
         if (!stopped) takeOverview(environmentId, overview);
         void tellMachineAboutPhone(machine);
+        void tellMachineAboutTidy(machine);
       } catch (reason) {
         const old = /Unsupported host method/.test(String(reason));
         if (old) outdated.add(environmentId);

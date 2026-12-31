@@ -10,6 +10,10 @@ import { ACTIONS, APP_ACTIONS, APP_USAGE, USAGE } from "./app-access-usage";
 const MOST_INPUT = 262_144;
 const HOW = "ACTION [--json JSON | --input FILE|-] [--request-id ID]";
 
+/** For the standing instructions of a chat: an agent elsewhere has a tool of the app for this. */
+export const keysNote = () =>
+  `If you need a secret, such as an API key, never ask for it in the chat. Run \`${hostCli()} app keys.ask --json '{"name":"STRIPE_SECRET_KEY","reason":"one sentence on what it is for"}'\`. The person gets a private card, and a message with the path of a file comes back once they fill it in.`;
+
 /** How an agent calls this program: by its launcher where one is installed. */
 export function hostCli(): string {
   const launcher = fileURLToPath(new URL("../../bin/fibril-host", import.meta.url));
@@ -45,7 +49,7 @@ function parse(args: string[], app: boolean): Call | string {
     if (action && rest.length > 1) throw new Error("Use app help ACTION, with one action or group.");
     return action && rest.length ? actionHelp(rest[0].trim()) : appHelp();
   }
-  const known = app ? APP_ACTIONS : ACTIONS;
+  const known = app ? [...APP_ACTIONS, "keys.ask"] : ACTIONS;
   if (!known.includes(action)) throw new Error(`Unknown action: ${action}. Use one of: ${known.join(", ")}. Run ${app ? "app" : "control"} --help.`);
   let input: Call["input"] | undefined;
   let requestId: string = randomUUID();

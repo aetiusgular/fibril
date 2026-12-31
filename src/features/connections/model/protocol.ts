@@ -23,6 +23,7 @@ export type RemoteFeatures = {
   draft: boolean;
   /** The chat keeps what it may do without asking. */
   rules?: boolean;
+  orchestrate?: boolean;
   /** What a chat there may do with nobody there. */
   byItself?: readonly (keyof ByItself)[];
   /** The models there that a message can name with `@`. Without it, that host takes no names. */
@@ -314,7 +315,8 @@ export type HostCommand =
       sessionId: string;
       text: string;
       attachments?: RemoteAttachment[];
-      intent?: "default" | "plan" | "build";
+      /** `orchestrate` only where the host has the capability `orchestration`. */
+      intent?: "default" | "plan" | "build" | "orchestrate";
       draftBlockId?: string;
       planBlockId?: string;
       /** Sends the message that waits under this ID, whatever `text` says. */

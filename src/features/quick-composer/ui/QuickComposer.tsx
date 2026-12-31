@@ -53,7 +53,6 @@ import { useQuickAttachments } from "./useQuickAttachments";
 import { useQuickWork } from "../../app-update/quickWork";
 import { typedNames } from "../../model-handoff/model/modelMentions";
 import { KeyGuard } from "../../private-keys/KeyGuard";
-import { isRemoteProjectPath } from "../../projects/model/recents";
 import { HarnessIcon } from "../../sessions/ui/HarnessIcon";
 import { QuickModelSelector } from "./QuickModelSelector";
 import { QuickPermissionIcon, QuickPermissions } from "./QuickPermissions";
@@ -651,7 +650,7 @@ export function QuickComposer({ onShown }: { onShown: () => void }) {
           ))}
         </div>
       ) : null}
-      <KeyGuard canSave={!cwd || !isRemoteProjectPath(cwd)}>
+      <KeyGuard cwd={cwd ?? ""}>
       <div className="relative shrink-0">
         <div
           ref={highlightRef}

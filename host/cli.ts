@@ -23,9 +23,11 @@ import { acquireHostOwner } from "./owner";
 import { HostEngine, LONGEST_MESSAGE } from "./engine";
 import { HostGoOn } from "./go-on";
 import { HostPhone } from "./phone";
+import { HostFeatures } from "./features";
+import { HostOrchestrator } from "./orchestrator";
 import { HostTasks } from "./tasks";
 import { hostProviders } from "./providers";
-import { runAppCli } from "./app-access-cli";
+import { hostCli, runAppCli } from "./app-access-cli";
 import { createHostServer } from "./server";
 import {
   REMOTE_PROVIDERS,
@@ -330,11 +332,15 @@ Connect another computer using an SSH forward to the loopback port.`);
       );
       return found.flat();
     };
-    const engine = new HostEngine(store, hostProviders);
-    backend.environment = (id) => engine.access?.environment(id) ?? {};
+    const orchestration = new HostOrchestrator(store, hostCli());
+    const engine = new HostEngine(store, orchestration.providers(hostProviders));
+    backend.environment = (id) => ({ ...engine.access?.environment(id), ...orchestration.env(id) });
     const tasks = new HostTasks(store, engine);
     const goOn = new HostGoOn(store, engine);
     const phone = new HostPhone(store, engine);
+    const features = new HostFeatures(store, engine);
+    // Last, because it passes on what the others get.
+    orchestration.attach(engine);
     tasks.onTrouble = (name) => phone.say("scheduled", `${name} could not run`);
     const secret = randomBytes(32).toString("base64url");
     let stopping = false;
@@ -380,15 +386,17 @@ Connect another computer using an SSH forward to the loopback port.`);
           response.writeHead(400).end();
         }
       }, () => request.destroy());
-    }, tasks, phone);
+    }, tasks, phone, orchestration, features);
     stop = async () => {
       if (stopping) return;
       stopping = true;
       tasks.close();
       goOn.close();
       phone.close();
+      features.close();
       server.close();
       server.closeAllConnections();
+      await orchestration.close();
       await engine.close();
       await backend.close();
       release();
@@ -406,8 +414,10 @@ Connect another computer using an SSH forward to the loopback port.`);
       { mode: 0o600 },
     );
     // Only now: this is the one program here, and it can be reached.
+    await orchestration.start();
     goOn.start();
     tasks.look();
+    features.start();
     process.once("SIGTERM", () => {
       void stop();
     });

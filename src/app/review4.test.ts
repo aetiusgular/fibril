@@ -10,7 +10,7 @@ vi.mock("@tauri-apps/api/webview", () => ({ getCurrentWebview: () => ({ onDragDr
 vi.mock("../features/sessions/hooks/useFileDrop", () => ({ useFileDrop: () => false }));
 vi.mock("../features/sessions/ui/AgentTranscript", () => ({ AgentTranscript: () => null }));
 import { composeInboxMessage, inboxComposerCard, type InboxItem } from "../features/inbox/model/githubTasks";
-import { compareProblem, consumeCompareCommand, modelsIn, type NamedModel, namedModels, withoutModels, planNames } from "../features/model-handoff/model/modelMentions";
+import { COMPARE_NEEDS_GIT, compareProblem, consumeCompareCommand, modelsIn, type NamedModel, namedModels, withoutModels, planNames } from "../features/model-handoff/model/modelMentions";
 import { composeNoteMessage } from "../features/notes/notes";
 import { getComposerDraft, setComposerDraft } from "../features/sessions/model/draftCache";
 import { pendingComposerSwitch } from "../features/sessions/model/handoff";
@@ -63,7 +63,7 @@ const naming = {
 function submitter(current: Session, more: Record<string, unknown> = {}) {
   const sessionsRef = { current: [current] };
   const submit = fromApp("submitSession", {
-    sessionsRef, lastUserTurnBlock, ...naming, consumeOperatorCommand, consumeCompareCommand, compareProblem, modelsIn, withoutModels, namedModels: () => models,
+    sessionsRef, lastUserTurnBlock, ...naming, consumeOperatorCommand, consumeCompareCommand, compareProblem, COMPARE_NEEDS_GIT, modelsIn, withoutModels, namedModels: () => models,
     pendingComposerSwitch, appsOwnRequest, openApproval, operatorEnabledInThread, isNativeCommandPrompt, composeNoteMessage, updateSessionState,
     remoteProjectFor: () => null, editedResends: { isActive: () => false }, flushHarnessEvents: () => {}, enqueueHarnessEvent: () => {},
     orchestrator: { submissionError: () => null, run: () => null }, removingSessionIds: { current: new Set() }, switchingWorktrees: { current: new Map() },

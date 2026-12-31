@@ -11,7 +11,7 @@ vi.mock("../features/sessions/hooks/useFileDrop", () => ({ useFileDrop: () => fa
 const transcript = vi.hoisted(() => ({ props: {} as { onEditLastTurn?: () => void; onRetryLastTurn?: () => void; onAddToChat?: (text: string) => void; onSendDraft?: (block: object) => boolean } }));
 vi.mock("../features/sessions/ui/AgentTranscript", () => ({ AgentTranscript: (props: object) => { transcript.props = props; return null; } }));
 import { composeInboxMessage, inboxComposerCard, type InboxItem } from "../features/inbox/model/githubTasks";
-import { compareProblem, consumeCompareCommand, editedNames, modelsIn, modelsOf, namedModels, planNames, typedNames, withoutModels } from "../features/model-handoff/model/modelMentions";
+import { COMPARE_NEEDS_GIT, compareProblem, consumeCompareCommand, editedNames, modelsIn, modelsOf, namedModels, planNames, typedNames, withoutModels } from "../features/model-handoff/model/modelMentions";
 import { parseQuickLaunch } from "../features/quick-composer/model/quickComposer";
 import { setHarnessAvailability } from "../integrations/harness/core/availabilityState";
 import { setHarnessModels } from "../features/sessions/model/models";
@@ -68,7 +68,7 @@ const naming = { typedNames, editedNames, modelsOf, planNames };
 function submitter(current: Session, more: Record<string, unknown> = {}) {
   const sessionsRef = { current: [current] };
   const submit = fromApp("submitSession", {
-    sessionsRef, lastUserTurnBlock, ...naming, consumeOperatorCommand, consumeCompareCommand, compareProblem, modelsIn, withoutModels, namedModels: () => models,
+    sessionsRef, lastUserTurnBlock, ...naming, consumeOperatorCommand, consumeCompareCommand, compareProblem, COMPARE_NEEDS_GIT, modelsIn, withoutModels, namedModels: () => models,
     pendingComposerSwitch, appsOwnRequest, openApproval, operatorEnabledInThread, isNativeCommandPrompt, composeNoteMessage, updateSessionState,
     remoteProjectFor: () => null, editedResends: { isActive: () => false }, flushHarnessEvents: () => {}, enqueueHarnessEvent: () => {},
     orchestrator: { submissionError: () => null, run: () => null }, removingSessionIds: { current: new Set() }, switchingWorktrees: { current: new Map() },

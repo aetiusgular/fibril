@@ -464,6 +464,7 @@ export class HostEngine {
       /** Stopped for a message that goes out next. */
       goesOn?: boolean;
       persistenceFailed: boolean;
+      stop: AbortController;
     }
   >();
   /** Running sessions, including streamed events not yet written to disk. */
@@ -521,6 +522,10 @@ export class HostEngine {
   /** Told what a person who is away would want to know. */
   onNews?: (value: HostSession, what: "finished" | "failed" | "needs" | "limit" | "gaveUp") => void;
   access?: TurnAccess;
+  /** What every chat here is told at its launch, beside the person's own instructions. */
+  standing?: string;
+  /** Done before each turn, such as getting its worktree ready. */
+  beforeTurn?: (session: Session, say: (text: string) => void, stopped: AbortSignal) => Promise<void>;
   /** What the latest turn of each chat changed. */
   readonly turns: Turns;
 
@@ -787,7 +792,7 @@ export class HostEngine {
         const now = Date.now();
         const { file, ...told } = command.preamble ?? {};
         const id = command.sessionId ?? randomUUID();
-        if (file) keepPreamble(this.store, id, file);
+        if (file) keepPreamble(this.store, id, this.standing ? `${file}\n\n${this.standing}` : file);
         value = {
           projectId: project.id,
           ...(told.developer || told.message ? { preamble: told } : {}),
@@ -1000,6 +1005,7 @@ export class HostEngine {
         } else if (command.type === "send" || command.type === "compact") {
           if (value.status === "running")
             throw new Error("This session is already running");
+          if (value.session.worktreeRemoved) throw new Error("The worktree of this chat was deleted. Start a new chat to go on.");
           const waiting =
             command.type === "send" && command.queuedMessageId
               ? queued(value.session, command.queuedMessageId)
@@ -1301,6 +1307,7 @@ export class HostEngine {
     if (active) {
       active.goesOn = goesOn && (active.goesOn || !active.cancelled);
       active.cancelled = true;
+      active.stop.abort();
     }
     this.access?.end(id);
     const provider = this.provider(this.store.session(id).session.harness);
@@ -1375,7 +1382,7 @@ export class HostEngine {
   private run(
     value: HostSession,
     prompt: string | null,
-    intent?: "default" | "plan" | "build",
+    intent?: HarnessSessionInput["intent"],
     attachments: Session["blocks"][number]["attachments"] = [],
   ): void {
     const { session, runId } = value;
@@ -1385,6 +1392,7 @@ export class HostEngine {
       done: Promise.resolve(),
       cancelled: false,
       persistenceFailed: false,
+      stop: new AbortController(),
     };
     this.running.set(session.id, active);
     this.live.set(session.id, { value, events: [] });
@@ -1393,6 +1401,7 @@ export class HostEngine {
         let error: string | undefined;
         let told: ((session: Session) => string | undefined) | undefined;
         try {
+          await this.beforeTurn?.(session, (text) => this.event(session.id, runId!, { type: "status", text }), active.stop.signal);
           await this.turns
             .begin(session.id, session.cwd)
             .catch((reason) => console.debug("[fibril] files before the turn", reason));
@@ -1408,7 +1417,7 @@ export class HostEngine {
               intent,
               // Adapters use these when a conversation with the agent begins.
               preambleFile: preambleFile(this.store, session.id),
-              developerInstructions: value.preamble?.developer,
+              developerInstructions: value.preamble?.developer && [value.preamble.developer, this.standing].filter(Boolean).join("\n\n"),
               onEvent: (event) => this.event(session.id, runId!, event),
             };
             if (prompt === null) await provider.compact!(input);

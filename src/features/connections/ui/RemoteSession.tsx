@@ -8,6 +8,7 @@ import type {
   HarnessId,
   RuntimeMode,
   Session,
+  TurnIntent,
   WorkspaceMode,
   PlanBuildTarget,
   QueuedMessage,
@@ -20,12 +21,14 @@ import { temporaryWorktreeBranchName } from "../../source-control/model/worktree
 import type { AgentModel } from "../../sessions/model/models";
 import { HARNESSES } from "../../sessions/model/session";
 import { consumeOperatorCommand } from "../../sessions/model/operatorCommand";
-import { compareProblem, consumeCompareCommand, editedNames, modelsIn, type NamedModel, namedModels, typedNames, withoutModels } from "../../model-handoff/model/modelMentions";
+import { compareProblem, consumeCompareCommand, editedNames, modelsIn, type NamedModel, namedModels, withoutModels } from "../../model-handoff/model/modelMentions";
 import { failedMessage } from "../../sessions/model/sessionDone";
 import {
   ModelSourceContext,
   type ModelSource,
 } from "../../sessions/ui/modelSource";
+import { OrchestrationActions } from "../../orchestration/ui/OrchestrationActions";
+import { useMachineOrchestration } from "../../orchestration/ui/useMachineOrchestration";
 import { notifyGitChanged } from "../../../platform/tauri/fs";
 import type { Worktree } from "../../source-control/model/worktrees";
 import { useProjectBranchesState } from "../../source-control/hooks/useProjectBranches";
@@ -103,7 +106,7 @@ type OptimisticTurn = {
   commandId: string;
   text: string;
   attachments: Attachment[];
-  intent: "default" | "plan" | "build";
+  intent: TurnIntent;
   draft?: boolean;
   draftBlockId?: string;
   planBlockId?: string;
@@ -622,7 +625,7 @@ function ConnectedRemoteSession({
   const optimisticTurn = (
     text: string,
     attachments: Attachment[] = [],
-    intent: "default" | "plan" | "build" = "default",
+    intent: TurnIntent = "default",
     draft = false,
     draftBlockId?: string,
     planBlockId?: string,
@@ -953,7 +956,7 @@ function ConnectedRemoteSession({
     text: string,
     commandId: string = crypto.randomUUID(),
     attachments: RemoteAttachment[] = [],
-    intent: "default" | "plan" | "build" = "default",
+    intent: TurnIntent = "default",
     draftBlockId?: string,
     planBlockId?: string,
     names?: string[],
@@ -1106,16 +1109,18 @@ function ConnectedRemoteSession({
       if (problem) return refuse(problem);
       return compare(comparing.text, attachments, models);
     }
-    // Only what the person typed names a model, not an issue or a page that goes with it.
-    const names = named && options?.names ? typedNames(options.typed ?? text, named) : undefined;
+    // The box says which of the models in it the person named. An older host does not know them.
+    const names = named ? options?.names : undefined;
     if (
       online &&
       hostSession?.busy &&
       !asDraft &&
       !planBlockId &&
       options?.intent !== "build"
-    )
+    ) {
+      if (options?.intent === "orchestrate") return refuse("A plan for several agents begins with a turn of its own. Wait until this one has ended.");
       return queue(text, attachments, options, hostSession.id, names);
+    }
     if (
       sending ||
       preparingRef.current ||
@@ -1123,10 +1128,7 @@ function ConnectedRemoteSession({
       busy
     )
       return false;
-    const intent =
-      options?.intent === "plan" || options?.intent === "build"
-        ? options.intent
-        : "default";
+    const intent = options?.intent ?? "default";
     const turn = optimisticTurn(
       text,
       attachments,
@@ -1170,6 +1172,11 @@ function ConnectedRemoteSession({
     return true;
   };
 
+  const orchestrates = !!descriptor?.capabilities.includes("orchestration");
+  const orchestration = useMachineOrchestration(
+    orchestrates ? (params) => remoteRequest(machine.id, "orchestration.run", params) : null,
+    sessionId ?? shell.id,
+  );
   const modelSource = useMemo<ModelSource>(() => {
     const models = (harness: HarnessId) =>
       catalog?.models[harness as RemoteProvider] ?? [];
@@ -1509,6 +1516,7 @@ function ConnectedRemoteSession({
     remoteFeatures: {
       attachments: !!descriptor?.capabilities.includes("attachments.upload"),
       plan: !!descriptor?.capabilities.includes("sessions.plan"),
+      orchestrate: orchestrates,
       draft: !!descriptor?.capabilities.includes("sessions.draft"),
       rules:
         !!sessionId && !!descriptor?.capabilities.includes("sessions.rules"),
@@ -1636,7 +1644,9 @@ function ConnectedRemoteSession({
 
   return (
     <ModelSourceContext.Provider value={modelSource}>
-      {render(overrides)}
+      <OrchestrationActions.Provider value={orchestration}>
+        {render(overrides)}
+      </OrchestrationActions.Provider>
     </ModelSourceContext.Provider>
   );
 }

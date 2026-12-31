@@ -20,6 +20,7 @@ import { hostWorktrees } from "./git-worktrees";
 import { createHostBranch, hostBranches, switchHostBranch } from "./git-branches";
 import { isRemoteProvider } from "../src/features/connections/model/protocol";
 import { loadSkills, type Skill } from "../src/features/skills/model/skills";
+import { worktreesWithState } from "./old-worktrees";
 import type { HostStore } from "./store";
 import type { Turns } from "./turns";
 import {
@@ -839,17 +840,6 @@ export class WorkspaceCommands {
   }
 
   private async gitWorktrees(cwd: unknown) {
-    const listed = await hostWorktrees(await this.gitRoot(cwd));
-    return {
-      defaultRoot: listed.defaultRoot,
-      worktrees: listed.worktrees.map((tree) => ({
-        ...tree,
-        locked: false,
-        prunable: tree.missing,
-        dirty: null,
-        unpushed: null,
-        sessionIds: [],
-      })),
-    };
+    return worktreesWithState(this.store, await this.gitRoot(cwd));
   }
 }

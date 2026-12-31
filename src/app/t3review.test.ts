@@ -4,7 +4,7 @@ import ts from "typescript";
 import { expect, it, vi } from "vitest";
 import { createAutomationTrigger, newAutomationDraft, type Automation } from "../features/automations/model/automations";
 import { matchInboxAutomations } from "../features/automations/model/automationEvents";
-import { compareProblem, consumeCompareCommand, modelsIn, type NamedModel, namedModels, withoutModels } from "../features/model-handoff/model/modelMentions";
+import { COMPARE_NEEDS_GIT, compareProblem, consumeCompareCommand, modelsIn, type NamedModel, namedModels, withoutModels } from "../features/model-handoff/model/modelMentions";
 import { lastUserTurnBlock } from "../features/sessions/model/editLastTurn";
 import { consumeOperatorCommand } from "../features/sessions/model/operatorCommand";
 import { type Block, newSession, type Session } from "../features/sessions/model/session";
@@ -133,7 +133,7 @@ it("does not let compared models write over each other in a folder without git",
   const current = { ...newSession("claude", "/notes", "opus"), id: "s" };
   const launch = vi.fn(async (_: { workspaceMode: string }) => undefined);
   const submit = fromApp("submitSession", {
-    sessionsRef: { current: [current] }, lastUserTurnBlock, ...naming, appsOwnRequest: () => false, consumeOperatorCommand, consumeCompareCommand, compareProblem, modelsIn, withoutModels,
+    sessionsRef: { current: [current] }, lastUserTurnBlock, ...naming, appsOwnRequest: () => false, consumeOperatorCommand, consumeCompareCommand, compareProblem, COMPARE_NEEDS_GIT, modelsIn, withoutModels,
     namedModels: () => models, remoteProjectFor: () => null, editedResends: { isActive: () => false }, flushHarnessEvents: () => {}, enqueueHarnessEvent: () => {},
     orchestrator: { submissionError: () => null, run: () => null }, removingSessionIds: { current: new Set() }, switchingWorktrees: { current: new Map() },
     workspaceNavigation: { isSwitching: () => false }, removingWorktreePaths: { current: new Set() }, isPreparingHandoff: () => false, worksElsewhere: () => false,

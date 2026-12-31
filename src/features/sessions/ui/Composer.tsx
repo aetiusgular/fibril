@@ -68,6 +68,7 @@ import {
 } from "../../inbox/model/githubTasks";
 import type { HandoffComposerCard } from "../model/handoff";
 import {
+  isRemoteProjectPath,
   looksLikeProject,
   type RecentProject,
 } from "../../projects/model/recents";
@@ -827,6 +828,7 @@ export function Composer({
       remote
         ? [
             ...(remoteFeatures?.plan ? [PLAN_COMMAND] : []),
+            ...(remoteFeatures?.orchestrate ? [ORCHESTRATOR_COMMAND] : []),
             COMPACT_COMMAND,
             ...(remoteFeatures?.names ? [OPERATOR_COMMAND] : []),
             ...(remoteFeatures?.compare && !hideTopBar ? [COMPARE_COMMAND] : []),
@@ -869,6 +871,7 @@ export function Composer({
       skillsOff,
       remote,
       remoteFeatures?.plan,
+      remoteFeatures?.orchestrate,
       remoteFeatures?.names,
       remoteFeatures?.compare,
       hideTopBar,
@@ -1837,7 +1840,7 @@ export function Composer({
         : value,
     );
     const orchestratorCommand =
-      !remote && !hideTopBar && !command.planning
+      (!remote || remoteFeatures?.orchestrate) && !hideTopBar && !command.planning
         ? consumeOrchestratorCommand(command.text)
         : { text: command.text, matched: false };
     const text = isNativeCommandPrompt(orchestratorCommand.text, harness)
@@ -2887,7 +2890,7 @@ export function Composer({
             />
           ) : null}
 
-          {heldKeys.length ? <PastedKeys keys={heldKeys} canSave={!remote} onInsert={(text, used) => { setHeldKeys((held) => held.filter((one) => !used.includes(one))); writeHere(text); }} onDrop={() => setHeldKeys([])} /> : null}
+          {heldKeys.length ? <PastedKeys keys={heldKeys} cwd={cwd} canSave={!remote || isRemoteProjectPath(cwd)} onInsert={(text, used) => { setHeldKeys((held) => held.filter((one) => !used.includes(one))); writeHere(text); }} onDrop={() => setHeldKeys([])} /> : null}
           {!compact ? <AsideMessages onTake={(one) => void takeAside(one)} /> : null}
 
           {attachments.length > 0 ? (
@@ -3239,7 +3242,7 @@ export function Composer({
                           }}
                         />
                       ) : null,
-                      !remote && !hideTopBar ? (
+                      (!remote || remoteFeatures?.orchestrate) && !hideTopBar ? (
                         <PlusRow
                           key="orchestrator"
                           icon={<Share className="text-fuchsia-300/65" />}

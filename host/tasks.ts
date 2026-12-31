@@ -275,6 +275,9 @@ export class HostTasks {
     this.timer.unref?.();
   }
 
+  /** A run got a worktree of its own. */
+  onWorktree?: (project: { id: string; cwd: string }, path: string) => void;
+
   private due(task: HostTask, now: number): HostTask {
     const scheduledFor = task.nextRunAt;
     // First on to the next time, so nothing that goes wrong below starts it twice.
@@ -357,6 +360,7 @@ export class HostTasks {
       if (own) await dropUnusedWorktree(project.cwd, own.path, branch);
       return;
     }
+    if (own) this.onWorktree?.(project, own.path);
     const { sessionId } = this.engine.command({
       type: "create",
       commandId: `task-${run.id}`,

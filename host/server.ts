@@ -20,8 +20,11 @@ import {
 import { HostEngine } from "./engine";
 import { HostPhone } from "./phone";
 import { HostTasks } from "./tasks";
+import { HostFeatures } from "./features";
+import type { HostOrchestrator } from "./orchestrator";
 import { type HostControl, HostAppAccess } from "./app-access";
 import { HostCompares } from "./app-access-compare";
+import { keysNote } from "./app-access-cli";
 import { program } from "./program";
 import { writeAttachmentChunk, readAttachmentChunk } from "./attachments";
 import type { LinkedWorkItem } from "../src/features/sessions/model/session";
@@ -151,9 +154,13 @@ export function createHostServer(
   lifecycle?: (request: IncomingMessage, response: ServerResponse) => void,
   tasks = new HostTasks(engine.store, engine),
   phone = new HostPhone(engine.store, engine),
+  orchestration?: HostOrchestrator,
+  features = new HostFeatures(engine.store, engine),
   /** Answers `fibril-host control` for the leads of orchestrations. */
-  control?: HostControl,
+  control: HostControl | undefined = orchestration,
 ) {
+  engine.beforeTurn = features.beforeTurn;
+  tasks.onWorktree = (project, path) => features.setup.start(project, path);
   const installed = async () =>
     typeof providers === "function" ? await providers() : providers;
   const catalogs = new Map<
@@ -227,6 +234,11 @@ export function createHostServer(
     control,
   });
   engine.access = access;
+  engine.standing = keysNote();
+  access.keys = (sessionId, input) => features.keys.ask(sessionId, input);
+  if (orchestration) orchestration.models = models;
+  /** Workers belong to their lead's card, not among the person's chats. */
+  const persons = (chat: { id: string }) => !orchestration?.isWorker(chat.id);
   const compares = new HostCompares(engine, (projectId) => access.models(projectId), treesChanged);
   const server = createServer(
     { requestTimeout: 20_000, headersTimeout: 10_000, maxHeaderSize: 8192 },
@@ -352,6 +364,8 @@ export function createHostServer(
                 "tasks.chat",
                 "tasks.times",
                 "tasks.check",
+                ...(orchestration ? ["orchestration"] : []),
+                ...features.capabilities,
               ],
             };
             break;
@@ -402,7 +416,7 @@ export function createHostServer(
                     : project,
               );
             const sessions = projects.flatMap((project) =>
-              engine.store.summaries(project.id).map((chat) => {
+              engine.store.summaries(project.id).filter(persons).map((chat) => {
                 const phonedAt = phone.toldAt(chat.id);
                 return phonedAt ? { ...chat, phonedAt } : chat;
               }),
@@ -418,9 +432,11 @@ export function createHostServer(
                 : { tag, projects, sessions };
             break;
           }
-          case "sessions.search":
-            result = await searchChats(engine.store, String(params.query ?? "").slice(0, 500));
+          case "sessions.search": {
+            const found = await searchChats(engine.store, String(params.query ?? "").slice(0, 500));
+            result = { ...found, hits: found.hits.filter((hit) => persons({ id: hit.sessionId })) };
             break;
+          }
           case "projects.browse":
             result = await browseHostDirectories(params.path);
             break;
@@ -433,7 +449,7 @@ export function createHostServer(
           case "sessions.list": {
             const projectId = String(params.projectId ?? "");
             const project = engine.store.project(projectId);
-            const summaries = engine.store.summaries(projectId);
+            const summaries = engine.store.summaries(projectId).filter(persons);
             const paths = [...new Set(summaries.map((session) => session.cwd ?? project.cwd))];
             const branches = new Map(await Promise.all(paths.map(async (cwd) => {
               const branch = await exec("git", ["symbolic-ref", "--quiet", "--short", "HEAD"], {
@@ -492,7 +508,8 @@ export function createHostServer(
             const current = engine.store.session(sessionId);
             if (current.projectId !== params.projectId)
               throw new Error("Session does not belong to this project");
-            await engine.deleteSession(sessionId);
+            if (orchestration) await orchestration.remove(sessionId, () => engine.deleteSession(sessionId));
+            else await engine.deleteSession(sessionId);
             result = { deleted: true };
             break;
           }
@@ -531,7 +548,7 @@ export function createHostServer(
             break;
           }
           case "commands.dispatch":
-            result = params.type === "compare" ? await compares.run(params) : engine.command(params);
+            result = params.type === "compare" ? await compares.run(params) : orchestration ? await orchestration.dispatch(params) : engine.command(params);
             break;
           case "attachments.upload":
             result = writeAttachmentChunk(engine.store, params);
@@ -644,6 +661,7 @@ export function createHostServer(
               cwd,
             );
             workspace.invalidateRoots();
+            features.setup.start(project, (result as { path: string }).path);
             break;
           }
           case "files.read": {
@@ -760,8 +778,13 @@ export function createHostServer(
               )) ?? null;
             break;
           }
+          case "orchestration.run":
+            if (!orchestration) throw new Error("Unsupported host method");
+            result = await orchestration.request(params);
+            break;
           default:
-            throw new Error("Unsupported host method");
+            result = await features.answer(input.method, params);
+            if (input.method === "worktrees.remove") workspace.invalidateRoots();
         }
         response.end(JSON.stringify({ result }));
       } catch (error) {
@@ -776,6 +799,6 @@ export function createHostServer(
     },
   );
   server.once("listening", () => access.start());
-  server.once("close", () => tasks.close());
+  server.once("close", () => { tasks.close(); features.close(); });
   return server;
 }

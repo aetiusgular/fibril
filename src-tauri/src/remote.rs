@@ -137,7 +137,15 @@ fn time_for(method: &str, params: &Value) -> u64 {
     // own limit for these is in host/git-limits.ts.
     let slow = matches!(
         method,
-        "projects.clone" | "git.worktreeCreate" | "git.switch" | "git.createBranch" | "git.action"
+        "projects.clone"
+            | "git.worktreeCreate"
+            | "git.switch"
+            | "git.createBranch"
+            | "git.action"
+            | "worktrees.unused"
+            | "worktrees.check"
+            | "worktrees.remove"
+            | "orchestration.run"
     ) || (method == "workspace.run"
         && matches!(
             params["command"].as_str(),
@@ -516,6 +524,20 @@ fn supported_remote_method(method: &str) -> bool {
             | "git.index"
             | "git.fileDiff"
             | "git.action"
+            | "phone.set"
+            | "orchestration.run"
+            | "keys.save"
+            | "keys.list"
+            | "keys.answered"
+            | "prs.list"
+            | "prs.watch"
+            | "commands.allow"
+            | "worktrees.unused"
+            | "worktrees.check"
+            | "worktrees.remove"
+            | "worktrees.tidy"
+            | "sessions.guess"
+            | "usage.turns"
     )
 }
 

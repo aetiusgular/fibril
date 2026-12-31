@@ -155,6 +155,10 @@ export class HostOrchestrator {
     return folder ? { TMPDIR: folder, TMP: folder, TEMP: folder } : {};
   }
 
+  leads(id: string): boolean {
+    return this.storage.granted(id);
+  }
+
   /** A command of the lead's agent, from `fibril-host control`. */
   async handle(leadId: string, requestId: string, action: string, input: Input): Promise<unknown> {
     if (!this.storage.granted(leadId)) throw new Error("Connection revoked or unauthorized");
@@ -243,11 +247,11 @@ export class HostOrchestrator {
   }
 
   /** Deletes a chat with `remove`, and lets go of what a run knows of it. */
-  async remove(id: string, remove: () => void): Promise<void> {
+  async remove(id: string, remove: () => void | Promise<void>): Promise<void> {
     await this.runs.hydrate(this.storage.leadOf(id) ?? id).catch(say("Reading an orchestration run failed"));
     const workers = this.storage.workersOf(id);
     await this.runs.deleteSession(id, async () => {
-      remove();
+      await remove();
       this.storage.forget(id);
       this.checkouts.forget(id);
       this.dropScratch(id);

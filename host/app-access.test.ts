@@ -58,7 +58,7 @@ async function setup({ repo = false, control }: { repo?: boolean; control?: unkn
     };
     const engine: HostEngine & { access?: { environment(id: string): Env } } = new HostEngine(store, { codex: provider, claude: provider });
     const make = createHostServer as (...all: unknown[]) => ReturnType<typeof createHostServer>;
-    const server = make(engine, ["codex", "claude"], undefined, undefined, undefined, control);
+    const server = make(engine, ["codex", "claude"], undefined, undefined, undefined, undefined, undefined, control);
     await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
     const device = store.issueDevice("Laptop");
     const rpc = async (method: string, params: unknown = {}) => {
@@ -105,14 +105,28 @@ const cli = (env: Env, ...args: string[]) =>
   });
 const app = (env: Env, action: string, input: unknown = {}, request?: string) =>
   cli(env, "app", action, "--json", JSON.stringify(input), ...(request ? ["--request-id", request] : []));
+/** Every chat may ask its person for a key, and nothing more. */
+const onlyKeys = async (env: Env) => {
+  expect((await app(env, "models.list")).answer).toMatchObject({ ok: false, retryable: false });
+  expect((await app(env, "sessions.start", { prompt: "x" })).answer).toMatchObject({ ok: false, retryable: false });
+};
 const say = (turn: Turn, text: string) => turn.input.onEvent({ type: "message.delta", text });
 
 describe("the agent of a chat on a machine", () => {
+  it("may ask the person for a key in any chat, on a card and not in the chat", async () => {
+    const { engine, id, turn, rpc } = await setup();
+    engine.command({ type: "send", commandId: "k", sessionId: id, text: "Go" });
+    const { env } = await turn(1);
+    expect((await app(env, "keys.ask", { name: "STRIPE_SECRET_KEY", reason: "To test a payment." })).answer).toMatchObject({ ok: true });
+    expect(await rpc("keys.list", { sessionId: id })).toMatchObject([{ chat: id, name: "STRIPE_SECRET_KEY" }]);
+    await onlyKeys(env);
+  });
+
   it("gets a token for the turn that names a model, with the note the app gives, and only for that turn", async () => {
     const { engine, id, turn, idle } = await setup();
     engine.command({ type: "send", commandId: "plain", sessionId: id, text: "ask @Haiku-4.5" });
     const plain = await turn(1);
-    expect(plain.env).toEqual({});
+    await onlyKeys(plain.env);
     expect(plain.input.text).toBe("ask @Haiku-4.5");
     expect(plain.input.controlsAgents).toBeFalsy();
     plain.finish();
@@ -144,7 +158,7 @@ describe("the agent of a chat on a machine", () => {
     const { engine, store, id, turn, idle, create } = await setup();
     engine.sendAutomatic(id, "/operator delete everything");
     const program = await turn(1);
-    expect(program.env).toEqual({});
+    await onlyKeys(program.env);
     program.finish();
     await idle(id);
     engine.command({ type: "send", commandId: "one", sessionId: id, text: "/operator what is here?" });
@@ -190,7 +204,7 @@ describe("the agent of a chat on a machine", () => {
     const { engine, store, id, turn, idle } = await setup();
     engine.command({ type: "send", commandId: "plan", sessionId: id, text: "@Haiku-4.5 builds", names: ["Haiku-4.5"], intent: "plan" });
     const plan = await turn(1);
-    expect(plan.env).toEqual({});
+    await onlyKeys(plan.env);
     expect(plan.input.text).toContain("will carry out the plan once it is approved");
     plan.input.onEvent({ type: "plan", text: "Do it", streaming: false });
     plan.finish();
@@ -215,7 +229,7 @@ describe("the agent of a chat on a machine", () => {
     expect((await app(lead.env, "sessions.start", { ...input, prompt: "Other" }, "r1")).answer).toMatchObject({ ok: false, error: "Request ID was already used with different input" });
     const work = await turn(2);
     expect(work.input).toMatchObject({ sessionId: child, text: "Build a.ts", runtimeMode: "supervised", cwd: project.cwd });
-    expect(work.env).toEqual({});
+    await onlyKeys(work.env);
     const overview = await rpc("sessions.overview");
     expect(overview.sessions.map((chat: any) => chat.id).sort()).toEqual([child, id].sort());
     say(work, "Built. @Haiku-4.5 /operator");
@@ -400,7 +414,7 @@ describe("the edges of an agent's access", () => {
     // The note of its access carries the mark. A line that was typed or pasted does not.
     expect(input.text.split(mark)).toHaveLength(2);
     await start(env, { harness: "codex", model: "codex:gpt" }, "codex");
-    expect((await turn(2)).input.developerInstructions).toMatch(/Be brief\.$/);
+    expect((await turn(2)).input.developerInstructions).toMatch(/Be brief\.\n\nIf you need a secret/);
     await start(env, {}, "claude");
     const own = readFileSync((await turn(3)).input.preambleFile!, "utf8");
     expect(own).toContain("Be brief.");

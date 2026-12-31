@@ -522,7 +522,7 @@ import {
 } from "../features/sessions/model/quoteDraft";
 import { createSessionRemover } from "../features/sessions/model/sessionRemoval";
 import { setUpWorktree } from "../features/project-commands/model/runCommands";
-import { compareProblem, consumeCompareCommand, editedNames, handoffNote, modelsIn, modelsOf, namedModels, planNames, planNote, typedNames, withoutModels } from "../features/model-handoff/model/modelMentions";
+import { COMPARE_NEEDS_GIT, compareProblem, consumeCompareCommand, editedNames, handoffNote, modelsIn, modelsOf, namedModels, planNames, planNote, typedNames, withoutModels } from "../features/model-handoff/model/modelMentions";
 import { useHandoffReports } from "../features/model-handoff/hooks/useHandoffReports";
 import { appsOwnRequest, forgetHanded } from "../features/model-handoff/model/reports";
 import { prWatches, unwatchPr } from "../features/pr-watch/prWatch";
@@ -6655,11 +6655,7 @@ function Workspace({
         (session) => session.id === sessionId,
       );
       if (remote && remoteProjectFor(remote.cwd))
-        return !!remoteSessionActions(sessionId)?.submit(
-          text,
-          attachments,
-          options,
-        );
+        return remoteSessionActions(sessionId)?.submit(text, attachments, options) ?? false;
       if (editedResends.isActive(sessionId)) return false;
       // Output already received belongs before the submitted user message.
       // Flush before reading the session too, since pending errors can settle it.
@@ -6856,7 +6852,7 @@ function Workspace({
           // Side by side in one folder they would undo each other's work.
           // A folder that is no repository gives an empty answer, and so does one without a commit.
           if (!(await gitBranches(current.cwd).then(({ branches, detached }) => branches.length > 0 || detached, () => false))) {
-            enqueueHarnessEvent(sessionId, { type: "status", text: "Comparing needs git: each model works in a copy of the folder, and this folder is no repository, or has no commit yet. Nothing was started." });
+            enqueueHarnessEvent(sessionId, { type: "status", text: COMPARE_NEEDS_GIT });
             flushHarnessEvents();
             editedResend?.reject();
             return false;

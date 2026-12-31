@@ -69,7 +69,7 @@ export const ProjectTools = memo(function ProjectTools({ host, tab, cwd, gitCwd,
       {shown === "changes" ? (
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
           <SourceControl
-            cwd={root} enabled textHarness={textHarness}
+            cwd={root} chat={chat} enabled textHarness={textHarness}
             selectedPath={selectedPath} selectedKind={selectedKind} selectedSha={selectedSha}
             onOpenFile={onOpenDiff} onOpenAllChanges={onOpenAllChanges} onOpenCommit={onOpenCommit}
           />

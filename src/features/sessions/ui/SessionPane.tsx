@@ -836,7 +836,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
   const nextMessage = useNextMessage({
     session,
     cwd: workCwd,
-    on: useShellSettings().guess && visible && !remote,
+    on: useShellSettings().guess && visible,
     written: () => !!getComposerDraft(session.id) || getComposerFiles(session.id).length > 0 || !!session.inboxCard || !!session.noteCard || !!session.handoffCard,
   });
   // [w3-a] body
@@ -1064,7 +1064,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
       children={
         <>
           {aboveComposer}
-          <KeyCards chat={session.id} onAnswer={(text) => onSubmit(session.id, text, [], { keyAnswer: true })} />
+          <KeyCards chat={session.id} cwd={session.cwd} onAnswer={(text) => onSubmit(session.id, text, [], { keyAnswer: true })} />
           <ElsewhereLine sessionId={session.id} />
           <StaleInstructionsLine
             session={session}
@@ -1363,7 +1363,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
                     agentCount={agentCount}
                     waitingMessages={
                       session.queuedMessages?.length ? (
-                        <KeyGuard canSave={!remote}>
+                        <KeyGuard cwd={session.cwd}>
                         <WaitingBubbles
                           messages={session.queuedMessages}
                           status={session.queueStatus}
