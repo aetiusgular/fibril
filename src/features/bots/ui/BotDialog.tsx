@@ -113,7 +113,8 @@ export function BotDialog({ bot, onDone, onClose, onAddMachine }: { bot?: Bot; o
                 <Label>On a schedule, if you like</Label>
                 <input value={line} disabled={busy} aria-label="On a schedule" placeholder="Every weekday at 8:40, tell me what changed since yesterday" onChange={(event) => setLine(event.target.value)} className={`${FIELD} h-10`} />
                 {line.trim() ? <p className={`pt-1.5 text-[13px] leading-[19px] ${read ? "text-cs-muted" : "text-cs-wait"}`}>{read ? `${triggersLabel(read.triggers)}, in its chat. It stays quiet when there is nothing to tell.` : scheduleRefusal(line)}</p> : null}
-                <Label>Runs on</Label>
+                {/* One computer: nothing to choose. Another is added under Settings, Machines. */}
+                {machines.length ? <><Label>Runs on</Label>
                 <div role="radiogroup" aria-label="Runs on" className="flex flex-wrap items-center gap-1.5">
                   {[{ environmentId: "", name: "This computer" }, ...machines].map(({ environmentId, name: label }) => (
                     <button key={environmentId} type="button" role="radio" aria-checked={on === environmentId} disabled={busy || !!made.current} onClick={() => { setOn(environmentId); setError(""); }} className={`flex h-9 max-w-60 cursor-default items-center gap-2 rounded-lg border px-3 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-cs-local ${on === environmentId ? "border-cs-muted bg-cs-selected font-medium" : "border-cs-line text-cs-muted hover:text-cs-text"}`}>
@@ -121,8 +122,8 @@ export function BotDialog({ bot, onDone, onClose, onAddMachine }: { bot?: Bot; o
                       <span className="truncate">{label}</span>
                     </button>
                   ))}
-                  <button type="button" disabled={busy} onClick={onAddMachine} className="flex h-9 cursor-default items-center gap-1.5 rounded-lg px-2.5 text-[13px] text-cs-muted outline-none hover:text-cs-text focus-visible:ring-2 focus-visible:ring-cs-local"><ShellIcon name="plus" size={14} />{machines.length ? "Add a machine" : "Add a machine that stays on"}</button>
-                </div>
+                  <button type="button" disabled={busy} onClick={onAddMachine} className="flex h-9 cursor-default items-center gap-1.5 rounded-lg px-2.5 text-[13px] text-cs-muted outline-none hover:text-cs-text focus-visible:ring-2 focus-visible:ring-cs-local"><ShellIcon name="plus" size={14} />Add a machine</button>
+                </div></> : null}
                 <p className="pt-1.5 text-[13px] leading-[19px] text-cs-muted">{on ? `It goes on when Fibril is closed and this computer is off, as long as ${machineName(on)} is on.` : "It works while Fibril is open."}</p>
                 <Label>Agent</Label>
                 <ModelSourceContext.Provider value={source}>

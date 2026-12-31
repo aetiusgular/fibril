@@ -145,7 +145,8 @@ export function NewProjectDialog({ given, onCreate, onClose, onAddMachine }: {
           <h1 className="flex-1 text-xl font-semibold tracking-[-0.01em]">New project</h1>
           <button type="button" aria-label="Close" disabled={busy} onClick={onClose} className="-mr-1.5 grid size-8 cursor-default place-items-center rounded-md text-cs-muted outline-none hover:text-cs-text focus-visible:ring-2 focus-visible:ring-cs-local"><ShellIcon name="x" size={16} /></button>
         </header>
-        <Label>Runs on</Label>
+        {/* One computer: nothing to choose. Another is added under Settings, Machines. */}
+        {machines.length ? <><Label>Runs on</Label>
         <div role="radiogroup" aria-label="Runs on" className="flex flex-wrap items-center gap-1.5">
           {[{ environmentId: "", name: "This computer" }, ...machines].map(({ environmentId, name: label }) => (
             <button key={environmentId} type="button" role="radio" aria-checked={on === environmentId} disabled={busy} onClick={() => { setOn(environmentId); setKeep(false); }} className={`flex h-9 max-w-60 cursor-default items-center gap-2 rounded-lg border px-3 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-cs-local ${on === environmentId ? "border-cs-muted bg-cs-selected font-medium" : "border-cs-line text-cs-muted hover:text-cs-text"}`}>
@@ -153,9 +154,9 @@ export function NewProjectDialog({ given, onCreate, onClose, onAddMachine }: {
               <span className="truncate">{label}</span>
             </button>
           ))}
-          <button type="button" disabled={busy} onClick={onAddMachine} className="flex h-9 cursor-default items-center gap-1.5 rounded-lg px-2.5 text-[13px] text-cs-muted outline-none hover:text-cs-text focus-visible:ring-2 focus-visible:ring-cs-local"><ShellIcon name="plus" size={14} />{machines.length ? "Add a machine" : "Add a machine that stays on"}</button>
-        </div>
-        {on !== standard || on ? (
+          <button type="button" disabled={busy} onClick={onAddMachine} className="flex h-9 cursor-default items-center gap-1.5 rounded-lg px-2.5 text-[13px] text-cs-muted outline-none hover:text-cs-text focus-visible:ring-2 focus-visible:ring-cs-local"><ShellIcon name="plus" size={14} />Add a machine</button>
+        </div></> : null}
+        {machines.length && (on !== standard || on) ? (
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-2 text-[13px] leading-[19px] text-cs-muted">
             {on ? <span>Its chats go on when this computer is off, with the models of {machineName(on)}.</span> : null}
             {on !== standard ? (

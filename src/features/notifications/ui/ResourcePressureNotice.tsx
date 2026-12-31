@@ -208,7 +208,7 @@ export function ResourcePressureNotice({
               aria-expanded={open}
               onClick={() => setOpen(true)}
               title={`${reasons.join(" · ")} · Review running work`}
-              className={`inline-flex h-5 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2 text-content/55 transition-colors hover:bg-content/8 hover:text-content focus-visible:outline-2 focus-visible:outline-accent ${open ? "bg-content/8 text-content" : ""}`}
+              className="mb-1.5 flex h-[30px] w-full cursor-default items-center gap-2.5 rounded-[7px] px-2.5 text-left text-[13px] text-cs-muted outline-none hover:bg-cs-selected/55 hover:text-cs-text focus-visible:ring-1 focus-visible:ring-cs-local"
             >
               <CircleAlert
                 className="size-3.5 shrink-0 text-amber-500 dark:text-amber-400"

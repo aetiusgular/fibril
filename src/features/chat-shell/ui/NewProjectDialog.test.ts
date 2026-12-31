@@ -81,11 +81,17 @@ it("offers to use another place for everything new, and only does it when asked 
   expect(loadRunsOn()).toBe("rig");
 });
 
-it("falls back to this computer when the machine was removed", async () => {
+it("asks nothing about machines on one computer, also when the usual one was removed", async () => {
   saveRunsOn("rig");
   state.machines = [];
   await show();
-  expect(chosen("Runs on")).toBe("This computer");
+  expect(document.body.textContent).not.toMatch(/Runs on|machine|This computer/i);
+  open.mockResolvedValueOnce("/code/kit");
+  await press("Choose");
+  expect(open.mock.calls[0][0]).not.toHaveProperty("machine.id");
+  await press("Create project");
+  expect(created).toHaveBeenCalledWith("/code/kit");
+  expect(projectOn).not.toHaveBeenCalled();
 });
 
 it("brings a project to a machine from where its repo came from", async () => {
