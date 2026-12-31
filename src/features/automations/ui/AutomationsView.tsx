@@ -230,6 +230,8 @@ function AutomationsContent({
   const [draft, setDraft] = useState<FormDraft | null>(null);
   /** The task as it was when its draft began. */
   const [before, setBefore] = useState<FormDraft | null>(null);
+  /** The task that is open now, for what ends after another was opened. */
+  const openId = useRef<string>(undefined);
   const theirs = useMachineTasks();
   const [pickerOpen, setPickerOpen] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -379,17 +381,22 @@ function AutomationsContent({
   };
 
   /** One that a machine keeps, told to that machine. */
-  const tell = async (environmentId: string, work: () => Promise<unknown>) => {
+  const tell = async (
+    { id, name }: { id?: string; name: string },
+    environmentId: string,
+    work: () => Promise<unknown>,
+  ) => {
     try {
       setError(null);
       await work();
       return true;
     } catch (reason: unknown) {
-      const text = reason instanceof Error ? reason.message : String(reason);
+      const said = reason instanceof Error ? reason.message : String(reason);
+      const text = /Unsupported host method/.test(said)
+        ? tooOld(environmentId)
+        : said;
       setError({
-        text: /Unsupported host method/.test(text)
-          ? tooOld(environmentId)
-          : text,
+        text: openId.current === id ? text : `${name}: ${text}`,
         on: environmentId,
       });
       return false;
@@ -403,14 +410,17 @@ function AutomationsContent({
       return setError("A task needs a name, instructions and a time.");
     if (next.prompt.length > 100_000)
       return setError("These instructions are too long for a task there.");
-    const change = machineChange((draft && before) ?? next, next);
+    const was = (draft && before) ?? next;
+    const change = machineChange(was, next);
     setSaving(true);
     if (
       !change ||
-      (await tell(at.environmentId, () => changeMachineTask(id, change)))
-    )
-      // Something else can be open by now.
+      (await tell(was, at.environmentId, () => changeMachineTask(id, change)))
+    ) {
+      // Something else can be open by now, or more was typed.
       setDraft((current) => (current === next ? null : current));
+      setBefore((current) => (current === was ? next : current));
+    }
     setSaving(false);
   };
 
@@ -420,12 +430,15 @@ function AutomationsContent({
     if (nextDraft.id && machineTask(nextDraft.id))
       return saveThere(nextDraft.id, nextDraft);
     setSaving(true);
+    const from = openId.current;
     try {
       const saved = await saveAutomation(nextDraft);
-      setError(null);
-      setPickerOpen(false);
-      setDraft(null);
-      setSelectedId(saved.id);
+      if (openId.current === from) {
+        setError(null);
+        setPickerOpen(false);
+        setDraft(null);
+        setSelectedId(saved.id);
+      }
       await refresh();
     } catch (reason: unknown) {
       setError(reason instanceof Error ? reason.message : String(reason));
@@ -439,7 +452,7 @@ function AutomationsContent({
     setRunning(automation.id);
     const at = machineTask(automation.id);
     if (at) {
-      await tell(at.environmentId, () => runMachineTask(automation.id));
+      await tell(automation, at.environmentId, () => runMachineTask(automation.id));
       return setRunning(null);
     }
     try {
@@ -457,11 +470,13 @@ function AutomationsContent({
       return;
     const at = machineTask(automation.id);
     if (at) {
-      if (!(await tell(at.environmentId, () => deleteMachineTask(automation.id))))
+      if (!(await tell(automation, at.environmentId, () => deleteMachineTask(automation.id))))
         return;
-      setDraft(null);
-      setSelectedId(null);
-      rememberedAutomationId = null;
+      if (openId.current === automation.id) {
+        setDraft(null);
+        setSelectedId(null);
+        rememberedAutomationId = null;
+      }
       return refresh();
     }
     try {
@@ -476,7 +491,7 @@ function AutomationsContent({
   const onToggle = async (automation: Automation, enabled: boolean) => {
     const at = machineTask(automation.id);
     if (at)
-      return void tell(at.environmentId, () =>
+      return void tell(automation, at.environmentId, () =>
         enableMachineTask(automation.id, enabled),
       );
     try {
@@ -498,11 +513,14 @@ function AutomationsContent({
               : {}),
           }
         : null));
+  openId.current = pickerOpen ? "examples" : editorDraft?.id;
   const theirTask =
     machine && editorDraft?.id === selected.id ? selected : undefined;
   /** Why the machine's task in the form can't be saved now. */
   const blocked = (() => {
     if (!theirTask || !machine) return "";
+    if (!knownRemoteMachine(machine))
+      return "The machine of this task is no longer connected to Fibril, so nothing can be saved to it.";
     if (gone)
       return `This task was deleted on ${machineName(machine)}. Nothing can be saved to it any more.`;
     if (theirs.old.has(machine)) return tooOld(machine);

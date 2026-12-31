@@ -22,7 +22,7 @@ const flat = (text: string) => text.replace(/\s+/g, " ").trim();
 const keyOf = (one: AutomationTrigger) =>
   one.scheduleKind === "interval"
     ? `interval ${one.intervalMinutes ?? 60}`
-    : `${one.scheduleKind} ${one.scheduleKind === "weekly" ? one.dayOfWeek : ""} ${one.time.padStart(5, "0")}`;
+    : `${one.scheduleKind} ${one.scheduleKind === "weekly" ? one.dayOfWeek : one.scheduleKind === "hourly" ? one.minute : ""} ${one.time.padStart(5, "0")}`;
 const keysOf = (triggers: readonly AutomationTrigger[]) =>
   [...new Set(triggers.map(keyOf))].sort().join();
 
@@ -89,7 +89,21 @@ export function machineChange(
   const byItself = goesOn(was) !== goesOn(now);
   if (!(name || prompt || times || agent || ifBusy || byItself)) return null;
   return (kept) => {
-    const triggers = times ? now.triggers : (kept.triggers ?? [kept.trigger]);
+    const there = kept.triggers ?? [kept.trigger];
+    // What is changed here was changed there too: neither may wipe out the other.
+    if (
+      (name && kept.name !== was.name) ||
+      (prompt && kept.prompt !== was.prompt) ||
+      (times && keysOf(there) !== keysOf(was.triggers)) ||
+      (agent &&
+        (kept.harness !== was.harness ||
+          kept.model !== was.model ||
+          JSON.stringify(kept.modelSettings) !== JSON.stringify(was.modelSettings)))
+    )
+      throw new Error(
+        `${was.name} was changed on another computer meanwhile. Nothing was saved. Open it again.`,
+      );
+    const triggers = times ? now.triggers : there;
     const { limit: _limit, restart: _restart, ...others } = kept.byItself ?? {};
     return {
       triggers,

@@ -38,8 +38,11 @@ it("changes only what differs, on the task as it is there", () => {
   const was = { ...newAutomationDraft("/x", "pi", "pi:a"), name: "A", prompt: "Look", triggers: [at("daily")] };
   expect(machineChange(was, { ...was, enabled: false, runtimeMode: "full-access", triggers: [...was.triggers] })).toBeNull();
   const kept = { name: "B", prompt: "Look twice", line: "old", trigger: at("weekdays", "08:00"), byItself: { later: true } } as unknown as HostTask;
-  expect(machineChange(was, { ...was, name: " C " })!(kept)).toEqual({ name: "C", triggers: [kept.trigger] });
-  expect(machineChange(was, { ...was, triggers: [at("daily", "10:00")] })!(kept)).toEqual({ line: "every day at 10:00, Look twice", triggers: [expect.objectContaining({ time: "10:00" })] });
+  // The same thing was changed there: neither wipes out the other.
+  expect(() => machineChange(was, { ...was, name: "C" })!(kept)).toThrow("A was changed on another computer");
+  expect(() => machineChange(was, { ...was, triggers: [at("daily", "10:00")] })!(kept)).toThrow("changed on another computer");
+  expect(machineChange(was, { ...was, name: " C " })!({ ...kept, name: "A" })).toEqual({ name: "C", triggers: [kept.trigger] });
+  expect(machineChange(was, { ...was, triggers: [at("daily", "10:00")] })!({ ...kept, trigger: at("daily") })).toEqual({ line: "every day at 10:00, Look twice", triggers: [expect.objectContaining({ time: "10:00" })] });
   expect(machineChange(was, { ...was, byItself: { limit: true, restart: true } })!(kept).byItself).toEqual({ limit: true, restart: true, later: true });
   expect(machineChange({ ...was, byItself: { limit: true } }, was)!({ ...kept, byItself: { limit: true } })).toHaveProperty("byItself", undefined);
 });
