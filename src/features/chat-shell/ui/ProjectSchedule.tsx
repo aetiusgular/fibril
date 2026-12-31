@@ -93,17 +93,20 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
   }, [refresh]);
   const key = only ? projectKey(only) : null;
   const mine = useMemo(() => [...(tasks ?? []), ...theirs.tasks].filter((task) => !key || projectKey(task.cwd) === key).sort((a, b) => Number(b.enabled) - Number(a.enabled) || a.nextRunAt - b.nextRunAt), [tasks, theirs.tasks, key]);
-  const ids = mine.map((task) => `${task.id}:${task.updatedAt}:${task.lastRunAt ?? 0}:${task.lastRunStatus ?? ""}`).join();
   useEffect(() => {
     let on = true;
     void Promise.all(mine.filter((task) => !machineTask(task.id)).map((task) => listAutomationRuns(task.id).catch(() => []))).then((lists) => on && setRuns(lists.flat()));
     return () => { on = false; };
+    // Read again at every change: a run can get its chat while its task stays the same.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ids]);
+  }, [tasks, key]);
   const act = (work: () => Promise<unknown>, on?: string) => { setError(""); void work().then(refresh, (reason) => setError(reason instanceof Error ? reason.message : String(reason), on)); };
-  const lastRuns = useMemo(() => {
+  const { lastRuns, runsOf } = useMemo(() => {
     const ofMachines = theirs.runs.filter((run) => mine.some((task) => task.id === run.automationId));
-    return [...runs, ...ofMachines].sort((a, b) => (b.startedAt ?? b.createdAt) - (a.startedAt ?? a.createdAt)).slice(0, 12);
+    const all = [...runs, ...ofMachines].sort((a, b) => (b.startedAt ?? b.createdAt) - (a.startedAt ?? a.createdAt));
+    const runsOf = new Map<string, AutomationRun[]>(mine.map(({ id }) => [id, []]));
+    for (const run of all) runsOf.get(run.automationId)?.push(run);
+    return { lastRuns: all.slice(0, 12), runsOf };
   }, [runs, theirs.runs, mine]);
   const read = line.trim() ? readSchedule(line) : null;
   const there = useMachineModels(machine ? knownRemoteMachine(machine) : undefined, machine && path ? remoteProjectFor(path)?.projectId : undefined);
@@ -194,10 +197,21 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
   const waits = (run: AutomationRun) => run.status === "running" && !!run.sessionId && needsYou(run.sessionId);
   const wordsFor = (run: AutomationRun) => {
     if (waits(run)) return "Needs you";
-    if (run.status === "failed") return `Failed: ${run.error ?? "no reason given"}`;
+    if (run.status === "failed") return `Failed: ${run.error || "no reason given"}`;
     if (run.status === "skipped" || run.status === "cancelled") return run.error ?? RUN_TEXT[run.status];
     return (run.sessionId && run.status === "succeeded" && sayOf(run.sessionId)) || RUN_TEXT[run.status];
   };
+  /** The run for which a task needs the person: one that waits, or the newest if it failed. */
+  const needOf = (task: Automation) => {
+    const its = runsOf.get(task.id) ?? [];
+    return its.find(waits) ?? (task.enabled && its[0]?.status === "failed" ? its[0] : undefined);
+  };
+  const rows = mine.map((task) => {
+    const need = needOf(task);
+    return { task, need, group: need ? "Needs you" : task.enabled ? "Active" : "Paused" };
+  });
+  const groups = ["Needs you", "Active", "Paused"].map((name) => ({ name, rows: rows.filter(({ group }) => group === name) })).filter(({ rows }) => rows.length);
+  const headed = groups.length > 1 || groups[0]?.name === "Needs you";
   /** On the page of all projects, whose task it is. */
   const owner = (cwd?: string) => {
     if (only || !cwd) return null;
@@ -208,6 +222,14 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
         {project?.name ?? cwd.split("/").pop()}{project?.machine ? ` on ${machineName(project.machine)}` : ""},{" "}
       </>
     );
+  };
+  const needLine = (task: Automation, run: AutomationRun) => {
+    const { sessionId } = run;
+    const words = waits(run) ? "Waits for your answer" : wordsFor(run);
+    const look = `min-w-0 truncate ${waits(run) ? "text-cs-wait" : "text-cs-bad"}`;
+    return sessionId
+      ? <button type="button" title={words} aria-label={`Open the chat of ${task.name}: ${words}`} onClick={() => onOpenChat(sessionId)} className={`${look} cursor-default text-left outline-none focus-visible:underline`}>{words}</button>
+      : <span title={words} className={look}>{words}</span>;
   };
   if (!path && !outdated && tasks && !mine.length)
     return (
@@ -243,19 +265,26 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
         {machine && line.trim() && !bot ? <Filter label="After a usage limit or a restart" value={goesOn ? "on" : "stop"} options={[["stop", "Cut off: stop"], ["on", "Cut off: go on by itself"]]} onChange={(value) => setGoesOn(value === "on")} /> : null}
         {path && line.trim() && bot ? <Filter label={`If ${bot.name}’s chat is busy`} value={ifBusy} options={[["another", "Busy: another chat"], ["skip", "Busy: skip the run"]]} onChange={(value) => setIfBusy(value as IfBusy)} /> : null}
       </div> : null}
-      <ul aria-label="Scheduled tasks" className={mine.length ? "border-t border-cs-line" : ""}>
-        {mine.map((task) => (
-          <li key={task.id} data-scheduled-task={task.id} className="group grid min-h-16 grid-cols-[minmax(0,1.9fr)_minmax(0,0.85fr)_minmax(0,0.6fr)_28px_32px] items-center gap-3 border-b border-cs-line py-2.5 text-[13px] leading-[19px]">
-            <button type="button" onClick={() => edit(task)} className="min-w-0 cursor-default text-left outline-none focus-visible:underline">
-              <span className={`block truncate text-sm font-medium ${task.enabled ? "" : "text-cs-muted"}`}>{task.name}</span>
-              <span className="block truncate text-cs-muted">{owner(task.cwd)}{only ? labelOf(task) : labelOf(task).replace(/^./, (first) => first.toLowerCase())}</span>
-            </button>
-            <span className="truncate text-cs-muted">{HARNESS_TITLE[task.harness]}, {sessionModelLabel(task.harness, task.model)}</span>
-            <span className="min-w-0 text-cs-muted">{task.enabled && Number.isFinite(task.nextRunAt) && task.nextRunAt > 0 ? <><span className="block text-xs text-cs-faint">Next run</span><span className="block truncate">{whenLabel(task.nextRunAt)}</span></> : task.enabled ? "On an event" : (task.triggers?.[0] ?? task).scheduleKind === "once" && task.lastRunAt ? "Done" : "Paused"}</span>
-            <span className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"><HeadButton icon="more" label={`${task.name} actions`} onClick={(event) => { const at = event.currentTarget.getBoundingClientRect(); setMenu({ x: at.right - 180, y: at.bottom + 4, task }); }} /></span>
-            <Switch label={`Run ${task.name}`} on={task.enabled} onChange={(on) => act(() => (machineTask(task.id) ? enableMachineTask(task.id, on) : setAutomationEnabled(on ? { ...task, nextRunAt: nextTriggersRunAt(task.triggers ?? []) } : task, on)), machineTask(task.id)?.environmentId)} />
-          </li>
-        ))}
+      <ul aria-label="Scheduled tasks" className={mine.length && !headed ? "border-t border-cs-line" : ""}>
+        {/* One list, so that a row which goes to another group keeps the focus. */}
+        {groups.flatMap(({ name, rows }) => [
+          headed ? <li key={name} className="pt-8 first:pt-0"><h2 className="border-b border-cs-line pb-2 text-[13px] text-cs-faint">{name}</h2></li> : null,
+          ...rows.map(({ task, need }) => (
+            <li key={task.id} data-scheduled-task={task.id} className="group grid min-h-16 grid-cols-[minmax(0,1.9fr)_minmax(0,0.85fr)_minmax(0,0.6fr)_28px_32px] items-center gap-3 border-b border-cs-line py-2.5 text-[13px] leading-[19px]">
+              <div className="min-w-0">
+                <button type="button" onClick={() => edit(task)} className="block w-full cursor-default text-left outline-none focus-visible:underline">
+                  <span className={`block truncate text-sm font-medium ${task.enabled ? "" : "text-cs-muted"}`}>{task.name}</span>
+                  {need ? null : <span className="block truncate text-cs-muted">{owner(task.cwd)}{only ? labelOf(task) : labelOf(task).replace(/^./, (first) => first.toLowerCase())}</span>}
+                </button>
+                {need ? <div className="flex gap-1 text-cs-muted">{only ? null : <span className="max-w-[50%] shrink-0 truncate">{owner(task.cwd)}</span>}{needLine(task, need)}</div> : null}
+              </div>
+              <span className="truncate text-cs-muted">{HARNESS_TITLE[task.harness]}, {sessionModelLabel(task.harness, task.model)}</span>
+              <span className="min-w-0 text-cs-muted">{task.enabled && Number.isFinite(task.nextRunAt) && task.nextRunAt > 0 ? <><span className="block text-xs text-cs-faint">Next run</span><span className="block truncate">{whenLabel(task.nextRunAt)}</span></> : task.enabled ? "On an event" : (task.triggers?.[0] ?? task).scheduleKind === "once" && task.lastRunAt ? "Done" : "Paused"}</span>
+              <span className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"><HeadButton icon="more" label={`${task.name} actions`} onClick={(event) => { const at = event.currentTarget.getBoundingClientRect(); setMenu({ x: at.right - 180, y: at.bottom + 4, task }); }} /></span>
+              <Switch label={`Run ${task.name}`} on={task.enabled} onChange={(on) => act(() => (machineTask(task.id) ? enableMachineTask(task.id, on) : setAutomationEnabled(on ? { ...task, nextRunAt: nextTriggersRunAt(task.triggers ?? []) } : task, on)), machineTask(task.id)?.environmentId)} />
+            </li>
+          )),
+        ])}
       </ul>
       {tasks && !mine.length && !outdated ? <p className="py-3 text-[13px] leading-[19px] text-cs-muted">{bot ? `Nothing is scheduled. ${bot.name} does a task in its chat${machine ? `. ${machineName(machine)} starts it, also while this computer is off.` : ", while the app is open."}` : only ? `Nothing is scheduled here. A task runs as a new chat in this project${machine ? `. ${machineName(machine)} starts it, also while this computer is off.` : ", while the app is open."}` : `Nothing is scheduled. A task runs as a new chat in its project, while the app is open.${projects.some((project) => project.machine) ? " In a project on another machine, that machine starts it, also while this computer is off." : ""}`}</p> : null}
       {lastRuns.length ? (

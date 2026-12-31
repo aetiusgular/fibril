@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `fibril-host chat send <chat>` on a machine, with the text on stdin, so that a script there can write to a chat. It shows as an automatic message, waits in line while the chat is busy, and answers no question and no approval.
+- The Scheduled page shows first which tasks need you: one whose chat waits for your answer, or whose last run failed. A click on that line opens the chat. Then come the active and the paused ones.
+- Tasks that a machine runs are in "Examples and events" too, with the same form as the others.
 
 ### Fixed
 
