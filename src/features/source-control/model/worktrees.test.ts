@@ -172,6 +172,11 @@ describe("working-copy context", () => {
       "saved",
     ]);
   });
+
+  it("believes a machine about the chats there, also when one is open here", () => {
+    const open = { ...newSession("pi", "remote://env/repo"), id: "there" };
+    expect(worktreeSessionIds({ ...tree, path: "remote://env/repo-worktrees/feature", sessionIds: ["there"] }, [open])).toEqual(["there"]);
+  });
 });
 
 describe("sessions kept after worktree deletion", () => {

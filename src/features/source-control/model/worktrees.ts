@@ -266,6 +266,8 @@ export function worktreeSessionIds(
 ) {
   const ids = new Set(tree.sessionIds);
   for (const session of sessions) {
+    // The tab of a chat on a machine does not say where it works. The machine did.
+    if (isRemoteProjectPath(session.cwd)) continue;
     // Live sessions override their last saved context.
     ids.delete(session.id);
     if (
