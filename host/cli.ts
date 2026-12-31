@@ -301,7 +301,7 @@ Connect another computer using an SSH forward to the loopback port.`);
     store.close();
     throw new Error("Unknown command; run with --help");
   }
-  const releaseOwner = await acquireHostOwner(directory);
+  const releaseOwner = await acquireHostOwner(directory, 4_000);
   const backend = new HostChildBackend();
   let cleanup = () => {
     rmSync(statePath, { force: true });

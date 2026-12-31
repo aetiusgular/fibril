@@ -8,15 +8,22 @@ import { runPowerShell } from "./windows";
 const exec = promisify(execFile);
 
 /** Kernel-backed SQLite locking survives neither crashes nor PID reuse. The
- * PID file remains for compatibility with hosts installed before this lock. */
-export async function acquireHostOwner(directory: string): Promise<() => void> {
+ * PID file remains for compatibility with hosts installed before this lock.
+ * One that stops takes `running.json` away first and still has to close its
+ * database. The program that follows it waits up to `patience` for that. */
+export async function acquireHostOwner(directory: string, patience = 0): Promise<() => void> {
   const db = new DatabaseSync(join(directory, "owner.db"));
   const path = join(directory, "owner.lock");
   try {
-    try {
-      db.exec("BEGIN EXCLUSIVE");
-    } catch {
-      throw new Error("A host already owns this data directory");
+    for (const until = Date.now() + patience; ; ) {
+      try {
+        db.exec("BEGIN EXCLUSIVE");
+        break;
+      } catch {
+        if (Date.now() >= until || existsSync(join(directory, "running.json")))
+          throw new Error("A host already owns this data directory");
+      }
+      await new Promise((resolve) => setTimeout(resolve, 50));
     }
     if (existsSync(path)) {
       const contents = readFileSync(path, "utf8");

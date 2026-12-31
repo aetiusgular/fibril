@@ -22,3 +22,22 @@ it("rejects simultaneous owners and recovers a stale modern PID lock", async () 
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+it("waits for one that is on its way out, and for no other", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "fibril-owner-"));
+  const running = join(directory, "running.json");
+  let release = await acquireHostOwner(directory);
+  try {
+    // An update starts the new program as soon as the old one has taken this away.
+    const next = acquireHostOwner(directory, 5_000);
+    setTimeout(release, 400);
+    release = await next;
+    writeFileSync(running, "{}");
+    const at = Date.now();
+    await expect(acquireHostOwner(directory, 5_000)).rejects.toThrow("already owns");
+    expect(Date.now() - at).toBeLessThan(1_000);
+  } finally {
+    release();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
