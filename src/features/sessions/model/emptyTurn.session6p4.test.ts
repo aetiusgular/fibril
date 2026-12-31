@@ -167,3 +167,8 @@ describe("turns that get nothing", () => {
     expect(lastText(next)).toBe(EMPTY_TURN_NOTICE);
   });
 });
+
+it("says nothing about a turn whose reply became the assignment card", () => {
+  const session = { blocks: [{ id: "u", role: "user", text: "Plan" }, { id: "c", role: "plan", text: "", orchestration: { status: "ready" } }, { id: "t", role: "tool", text: "ls" }] } as unknown as Session;
+  expect(withEmptyTurnNotice(session)).toBe(session);
+});

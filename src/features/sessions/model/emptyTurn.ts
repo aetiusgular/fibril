@@ -98,6 +98,8 @@ export function withEmptyTurnNotice(session: Session): Session {
   const after = blocks.slice(lastUser + 1);
   // An error or an interruption already says what happened.
   if (after.some((block) => block.notice)) return session;
+  // What was planned stands on the card, and the card says when it went wrong.
+  if (after.some((block) => block.orchestration)) return session;
   if (!after.some(isOutput)) {
     return { ...session, blocks: [...blocks, noticeBlock(EMPTY_TURN_NOTICE)] };
   }
