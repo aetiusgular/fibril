@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { AgentModel } from "../../sessions/model/models";
 import type { ModelSource } from "../../sessions/ui/modelSource";
-import type { HarnessId } from "../../sessions/model/session";
+import { HARNESSES, type HarnessId } from "../../sessions/model/session";
+import { type NamedModel, namedModels } from "../../model-handoff/model/modelMentions";
 import { remoteRequest } from "./connections";
 import { isRemoteProvider, type HostModelCatalog, type RemoteMachine, type RemoteProvider } from "./protocol";
 import { remoteModelControls } from "./remoteModels";
+import { remoteProjectFor } from "./remoteProjects";
 
 /** What a machine offered last, so its models have their names before it answers. */
 const modelsKey = (environmentId: string) => `fibril.machineModels.v1:${environmentId}`;
@@ -23,6 +25,14 @@ export function storeCatalog(environmentId: string, value: HostModelCatalog) {
   } catch {
     /* asked again next time */
   }
+}
+
+/** The models of a project's machine by name, as it offered them last. Undefined for a project on this computer. */
+export function machineNames(cwd: string): NamedModel[] | undefined {
+  const project = remoteProjectFor(cwd);
+  if (!project) return undefined;
+  const { models } = storedCatalog(project.environmentId) ?? { models: {} as HostModelCatalog["models"] };
+  return namedModels(HARNESSES.filter((harness) => models[harness as RemoteProvider]), (harness) => models[harness as RemoteProvider] ?? []);
 }
 
 /** The models of a machine for something that is not a chat yet. */

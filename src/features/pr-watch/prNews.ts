@@ -20,6 +20,17 @@ export type PrSeen = {
 export type PrWatch = PrRef & { chat: string; cwd: string; told: number; since?: number; seen?: PrSeen };
 export type PrNews = { lines: string[]; seen: PrSeen; over: boolean };
 
+/** So many comments, and so many reviews, are asked of GitHub at once: the newest. As in `fs.rs`. */
+export const MOST_LISTED = 100;
+/** With a full list, one that is deleted lets an older one slide in at its start. That one is not news. */
+function slidIn(comments: readonly GithubWorkItemComment[], known: readonly string[]): Set<GithubWorkItemComment> {
+  return new Set(["comment", "review"].flatMap((kind) => {
+    const list = comments.filter((one) => one.kind === kind);
+    const first = list.findIndex((one) => known.includes(one.id));
+    return list.length >= MOST_LISTED && first > 0 ? list.slice(0, first) : [];
+  }));
+}
+
 /** Then the chat has to be asked to go on, so that two programs do not talk to each other for days. */
 export const MOST_TOLD = 25;
 
@@ -63,7 +74,8 @@ export function newsOf(checks: GithubPrChecks, thread: Pick<GithubWorkItemThread
   }
   if (conflict && !seen?.conflict) lines.push("It has conflicts with its base branch.");
   if (seen) {
-    const fresh = comments.filter((one) => !seen.comments.includes(one.id) && (!me || one.author.toLowerCase() !== me.toLowerCase()));
+    const old = slidIn(thread.comments, seen.comments);
+    const fresh = comments.filter((one) => !seen.comments.includes(one.id) && !old.has(one) && (!me || one.author.toLowerCase() !== me.toLowerCase()));
     for (const one of fresh.slice(0, 10)) lines.push(`${plain(one.author, 40) || "Someone"} ${one.state === "APPROVED" ? "approved it" : one.state === "CHANGES_REQUESTED" ? "asked for changes" : "wrote a comment"}${one.path ? ` on ${quoted(one.path, 200)}` : ""}${/^https:\/\/github\.com\/\S+$/.test(one.url) ? `: ${one.url}` : "."}`);
     if (fresh.length > 10) lines.push(`There are ${fresh.length - 10} more comments.`);
   }

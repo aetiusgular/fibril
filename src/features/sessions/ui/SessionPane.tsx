@@ -1276,7 +1276,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
                                 // An agent's draft names nobody for the person.
                                 ...(appsOwnRequest(block.appRequestId)
                                   ? { appRequestId: block.appRequestId }
-                                  : { names: typedNames(block.text) }),
+                                  : { names: typedNames(block.text, remoteFeatures?.names) }),
                               },
                             ) !== false
                         : undefined

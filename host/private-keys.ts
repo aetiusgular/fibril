@@ -60,8 +60,12 @@ export class HostKeys {
 
   /** For an agent here: `fibril-host app keys.ask`. The person fills in the card in the app. */
   ask(chat: string, input: Record<string, unknown>): Answer {
-    this.store.session(chat);
-    return askIn(this.open(), (next) => this.keep(next), chat, input);
+    const { orchestrationLeadId: lead, title } = this.store.session(chat).session;
+    const ask = (id: string, what: Record<string, unknown>) => askIn(this.open(), (next) => this.keep(next), id, what);
+    if (!lead) return ask(chat, input);
+    // Nobody sees a worker's chat. Its lead gets the card, and passes on where the key is.
+    const answer = ask(lead, { ...input, reason: typeof input.reason === "string" && input.reason.trim() ? `${input.reason.trim()} (${title})` : "" });
+    return answer.isError ? answer : { content: [{ type: "text", text: "The person sees a private card for it in the chat of your lead. The lead gets the path of its file and can pass it on to you. Go on with what you can do without it, or end your turn and say that you wait for this key." }] };
   }
 
   list(chat: unknown): KeyRequest[] {

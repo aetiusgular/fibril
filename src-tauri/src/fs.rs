@@ -3640,7 +3640,7 @@ query InboxPullRequestThread($owner: String!, $name: String!, $number: Int!) {
           }
         }
       }
-      comments(last: 40) {
+      comments(last: 100) {
         totalCount
         nodes {
           id
@@ -3651,7 +3651,7 @@ query InboxPullRequestThread($owner: String!, $name: String!, $number: Int!) {
           isMinimized
         }
       }
-      reviews(last: 40) {
+      reviews(last: 100) {
         totalCount
         nodes {
           id
@@ -3662,13 +3662,13 @@ query InboxPullRequestThread($owner: String!, $name: String!, $number: Int!) {
           url
         }
       }
-      reviewThreads(last: 20) {
+      reviewThreads(last: 50) {
         totalCount
         nodes {
           id
           isResolved
           path
-          comments(first: 8) {
+          comments(first: 100) {
             totalCount
             nodes {
               id

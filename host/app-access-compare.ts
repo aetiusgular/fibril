@@ -83,7 +83,7 @@ export class HostCompares {
               runtimeMode: command.runtimeMode,
               preamble: command.preambles?.[model.harness as RemoteProvider],
               attachments: command.attachments,
-              tree: { branch: `fibril/${id.slice(0, 8)}`, base: "HEAD", from: project.cwd },
+              tree: { branch: `fibril/${id.slice(0, 8)}`, base: "HEAD", from: project.cwd, own: true },
             }, () => undefined);
         first ??= { ...receipt, commandId: command.commandId };
       } catch (error) {

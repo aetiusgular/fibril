@@ -28,26 +28,24 @@ export function namedModels(harnesses: readonly HarnessId[] = HARNESSES.filter(i
 }
 
 const NAMED = /(^|[\s([{"'“‘])@([\p{L}\p{N}][\p{L}\p{N}.-]*)/gu;
-/** The models a message names, in its order, each once. Not those inside code. */
-export function modelsIn(text: string, models: readonly NamedModel[]): NamedModel[] {
+/** Every place where a text names a model, in its order. Not those inside code. */
+function mentions(text: string, models: readonly NamedModel[]): NamedModel[] {
   if (!text.includes("@")) return [];
   const byHandle = new Map(models.map((model) => [model.handle.toLowerCase(), model]));
-  const found = new Set<NamedModel>();
-  for (const [, , word] of withoutCode(text).matchAll(NAMED)) {
-    const model = byHandle.get(word.toLowerCase()) ?? byHandle.get(word.replace(/[.-]+$/, "").toLowerCase());
-    if (model) found.add(model);
-  }
-  return [...found];
+  return [...withoutCode(text).matchAll(NAMED)].flatMap(([, , word]) => byHandle.get(word.toLowerCase()) ?? byHandle.get(word.replace(/[.-]+$/, "").toLowerCase()) ?? []);
 }
+/** The models a message names, each once. */
+export const modelsIn = (text: string, models: readonly NamedModel[]): NamedModel[] => [...new Set(mentions(text, models))];
 
 /** The names of models in what the person typed. They go along with the message: later its text may hold somebody else's words too. */
 export const typedNames = (text: string, models: readonly NamedModel[] = namedModels()): string[] => modelsIn(text, models).map(({ handle }) => handle);
 /** The same for a message the person changed. A name that stood there before counts only if it was theirs then. */
 export const editedNames = (text: string, was: NamedText, models: readonly NamedModel[] = namedModels()): string[] => {
-  const count = (where: string, name: string) => withoutCode(where).toLowerCase().split(`@${name.toLowerCase()}`).length - 1;
+  const [now, before] = [text, was.text].map((where) => mentions(where, models).map(({ handle }) => handle));
+  const count = (where: string[], name: string) => where.filter((one) => one === name).length;
   // Where both name the same model, fewer than before means the person took theirs out.
   return typedNames(text, models).filter((name) => {
-    const more = count(text, name) - count(was.text, name);
+    const more = count(now, name) - count(before, name);
     return was.names?.includes(name) ? more >= 0 : more > 0;
   });
 };

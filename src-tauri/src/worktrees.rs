@@ -279,24 +279,12 @@ fn git_used_at(path: &Path) -> Option<i64> {
         .max()
 }
 
-/// What would be lost with this worktree, or nothing. Its branch and commits
-/// stay in the repository; files git does not know would be gone.
-fn only_here(main: &Path, path: &Path) -> Option<String> {
-    let Ok(status) = git_read(
-        path,
-        &[
-            "status",
-            "--porcelain=v1",
-            "-z",
-            "--untracked-files=normal",
-            "--ignored=traditional",
-        ],
-    ) else {
-        return Some("Its state could not be read".into());
-    };
+/// A file that git ignores and that would be lost with this worktree, or
+/// nothing. `status` is what git says with `--ignored=traditional -z`.
+fn ignored_only_here(main: &Path, path: &Path, status: &str) -> Option<String> {
     for entry in status.split('\0').filter(|entry| !entry.is_empty()) {
         let Some(name) = entry.strip_prefix("!! ") else {
-            return Some("It has changes that are not committed".into());
+            continue;
         };
         let name = name.trim_end_matches('/');
         let last = name.rsplit('/').next().unwrap_or(name);
@@ -317,6 +305,33 @@ fn only_here(main: &Path, path: &Path) -> Option<String> {
         if !copy {
             return Some(format!("{name} is only here, and git ignores it"));
         }
+    }
+    None
+}
+
+/// What would be lost with this worktree, or nothing. Its branch and commits
+/// stay in the repository; files git does not know would be gone.
+fn only_here(main: &Path, path: &Path) -> Option<String> {
+    let Ok(status) = git_read(
+        path,
+        &[
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "--untracked-files=normal",
+            "--ignored=traditional",
+        ],
+    ) else {
+        return Some("Its state could not be read".into());
+    };
+    if status
+        .split('\0')
+        .any(|entry| !entry.is_empty() && !entry.starts_with("!! "))
+    {
+        return Some("It has changes that are not committed".into());
+    }
+    if let Some(keep) = ignored_only_here(main, path, &status) {
+        return Some(keep);
     }
     // `status` says nothing of an edit in a file with one of these two marks.
     let Ok(files) = git_read(path, &["ls-files", "-v", "-z"]) else {
@@ -1214,6 +1229,23 @@ pub fn git_worktree_remove(
     )
 }
 
+/// An ignored file of a worker, such as a result that a command wrote.
+fn worker_file_only_here(root: &Path, path: &Path) -> Result<Option<String>, String> {
+    let trees = list(root)?;
+    let main = trees.first().ok_or("No working copies found")?;
+    let status = git_read(
+        path,
+        &[
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "--untracked-files=normal",
+            "--ignored=traditional",
+        ],
+    )?;
+    Ok(ignored_only_here(Path::new(&main.path), path, &status))
+}
+
 #[tauri::command(async)]
 pub fn git_orchestration_worktree_remove(
     cwd: String,
@@ -1229,6 +1261,10 @@ pub fn git_orchestration_worktree_remove(
         return Err("Close the terminals and agent processes using this worktree first.".into());
     }
     let tree = removal_target(&root, &path)?;
+    // Git deletes it with the worktree, and nobody has looked at it.
+    if let Some(keep) = worker_file_only_here(&root, Path::new(&tree.path))? {
+        return Err(format!("{keep}. The worker worktree was kept."));
+    }
     let branch = tree.branch.clone();
     let conn = store.lock_conn()?;
     let removed = remove_with_sessions(&conn, &root, &path, true, true)?;
@@ -1540,6 +1576,25 @@ mod tests {
         assert_eq!(
             git(&root, &["rev-parse", "--verify", "refs/heads/feature/test"]).unwrap(),
             commit
+        );
+    }
+
+    #[test]
+    fn a_workers_ignored_file_keeps_its_worktree() {
+        let repo = repo();
+        let root = repo.0.join("repo");
+        std::fs::write(root.join(".gitignore"), "results\nnode_modules\n").unwrap();
+        let tree = create_seeded(&root, "fibril/orch-measures").unwrap();
+        let worker = Path::new(&tree.path);
+        assert_eq!(worker_file_only_here(&root, worker).unwrap(), None);
+        std::fs::create_dir(worker.join("node_modules")).unwrap();
+        std::fs::write(worker.join("node_modules/a.js"), "made again").unwrap();
+        assert_eq!(worker_file_only_here(&root, worker).unwrap(), None);
+        std::fs::create_dir(worker.join("results")).unwrap();
+        std::fs::write(worker.join("results/measured.csv"), "an hour").unwrap();
+        assert_eq!(
+            worker_file_only_here(&root, worker).unwrap().unwrap(),
+            "results is only here, and git ignores it"
         );
     }
 

@@ -49,13 +49,10 @@ const folder = (path: string) => { try { return statSync(path).isDirectory(); } 
 const there = (path: string) => { try { lstatSync(path); return true; } catch { return false; } };
 const real = (path: string) => (existsSync(path) ? realpathSync.native(path) : path);
 
-/** What would be lost with this worktree, or nothing. Its branch and commits stay in the repository. */
-async function onlyHere(main: string, path: string): Promise<string | null> {
-  const unread = "Its state could not be read";
-  const found = await status(path, "--ignored=traditional").catch(() => null);
-  if (found === null) return unread;
-  for (const entry of found.split("\0").filter(Boolean)) {
-    if (!entry.startsWith("!! ")) return "It has changes that are not committed";
+/** A file that git ignores and that would be lost with this worktree, or nothing. */
+function ignoredOnlyHere(main: string, path: string, entries: readonly string[]): string | null {
+  for (const entry of entries) {
+    if (!entry.startsWith("!! ")) continue;
     const name = entry.slice(3).replace(/\/+$/, "");
     const last = name.slice(name.lastIndexOf("/") + 1);
     const here = join(path, name);
@@ -64,6 +61,20 @@ async function onlyHere(main: string, path: string): Promise<string | null> {
     const copy = () => { try { return statSync(here).isFile() && readFileSync(here).equals(readFileSync(join(main, name))); } catch { return false; } };
     if (!copy()) return `${name} is only here, and git ignores it`;
   }
+  return null;
+}
+export const ignoredFileOnlyIn = async (main: string, path: string): Promise<string | null> =>
+  ignoredOnlyHere(main, path, (await status(path, "--ignored=traditional")).split("\0"));
+
+/** What would be lost with this worktree, or nothing. Its branch and commits stay in the repository. */
+async function onlyHere(main: string, path: string): Promise<string | null> {
+  const unread = "Its state could not be read";
+  const found = await status(path, "--ignored=traditional").catch(() => null);
+  if (found === null) return unread;
+  const entries = found.split("\0").filter(Boolean);
+  if (entries.some((entry) => !entry.startsWith("!! "))) return "It has changes that are not committed";
+  const ignored = ignoredOnlyHere(main, path, entries);
+  if (ignored) return ignored;
   // `status` says nothing of an edit in a file with one of these two marks.
   const files = await guarded(path, ["ls-files", "-v", "-z"]).catch(() => null);
   if (files === null) return unread;
@@ -113,8 +124,8 @@ export async function worktreesWithState(store: HostStore, cwd: string): Promise
 }
 
 export class HostOldWorktrees {
-  /** `follows` says whether a chat waits for news, `gone` ends what still runs in a worktree. */
-  constructor(private readonly store: HostStore, private readonly follows: (chat: string) => boolean = () => false, private readonly gone: (path: string) => void = () => undefined) {
+  /** `follows` says whether a chat waits for news, `gone` ends what still runs in a worktree, `leads` says whether a chat has workers. */
+  constructor(private readonly store: HostStore, private readonly follows: (chat: string) => boolean = () => false, private readonly gone: (path: string) => void = () => undefined, private readonly leads: (chat: string) => boolean = () => false) {
     // A surviving link to git means that the removal did not finish.
     for (const { path, chats } of this.removals()) if (existsSync(join(path, ".git"))) this.giveBack(chats);
     store.setSetting(REMOVALS, "[]");
@@ -199,6 +210,7 @@ export class HostOldWorktrees {
 
   private refuseAtWork(path: string): void {
     if (chatsIn(this.store, path).some(({ id }) => this.store.session(id).status === "running")) throw new Error(AT_WORK);
+    if (chatsIn(this.store, path).some(({ id }) => this.leads(id))) throw new Error("The workers of a chat here are not done. Stop its run on its card first.");
   }
 
   async check(cwd: unknown, path: unknown, force: unknown): Promise<void> {

@@ -25,7 +25,7 @@ export class HostFeatures {
     this.keys = new HostKeys(store);
     this.prs = new HostPrWatches(store, engine);
     this.setup = new HostSetup(store);
-    this.worktrees = new HostOldWorktrees(store, (chat) => this.prs.list().some((one) => one.chat === chat), (path) => this.setup.stop(path));
+    this.worktrees = new HostOldWorktrees(store, (chat) => this.prs.list().some((one) => one.chat === chat), (path) => this.setup.stop(path), (chat) => !!engine.leads?.(chat));
     this.next = new HostNextMessage(store);
   }
 

@@ -23,6 +23,12 @@ export type HostControl = {
   /** Whether the agent of this chat leads a run now. It then gets this token and not the app's. */
   leads(sessionId: string): boolean;
   handle(sessionId: string, requestId: string, action: string, input: Record<string, unknown>): Promise<unknown>;
+  /** Whether this turn only makes the assignments of a run. */
+  plans?(sessionId: string): boolean;
+  /** Ends the run of a chat, before the chat is stopped or put away. */
+  end?(sessionId: string): Promise<void>;
+  /** Deletes a chat with `remove`, and its run with it. */
+  remove?(sessionId: string, remove: () => Promise<void>): Promise<void>;
 };
 
 /** `keys`: a chat that got none of the app's commands may still ask its person for a key. */
@@ -82,13 +88,15 @@ export class HostAppAccess implements TurnAccess {
   private tell(chat: string, text: string, requestId: string): boolean {
     const { store } = this.engine;
     if (!store.has(chat)) return false;
-    const { session, archived } = store.session(chat);
+    const { session, archived, cutOff } = store.session(chat);
     if (session.blocks.some((block) => block.appRequestId === requestId) || session.queuedMessages?.some((one) => one.appRequestId === requestId)) return true;
     // Put away: nobody pays for a turn there, and nothing follows its work any more.
     if (archived) {
       this.work.forget((one) => one.from === chat);
       return false;
     }
+    // It first hears that its own turn was cut off. The next look comes when that turn has ended.
+    if (cutOff && session.byItself?.restart) return false;
     this.engine.command({ type: "queue", commandId: crypto.randomUUID(), sessionId: chat, text }, "automatic", requestId);
     return true;
   }
@@ -105,7 +113,7 @@ export class HostAppAccess implements TurnAccess {
     const lead = !!this.ports.control?.leads(id);
     const app = !lead && !session.orchestrationLeadId && blocks.some((block) => block.role === "user" && !block.draft && block.fibril);
     const asked = blocks.findLast((block) => block.role === "user" && !block.draft);
-    const named = lead || session.orchestrationLeadId || !asked?.names
+    const named = lead || session.orchestrationLeadId || this.ports.control?.plans?.(id) || !asked?.names
       ? []
       : modelsOf(asked.names, await this.models(value.projectId).catch((error) => { console.debug("[fibril] models for a message", error); return []; }));
     const cli = `${hostCli()} app`;
@@ -135,7 +143,8 @@ export class HostAppAccess implements TurnAccess {
     for (const [token, grant] of this.grants) {
       if (grant.sessionId !== sessionId) continue;
       const name = grant.kind === "control" ? "FIBRIL_CONTROL" : "FIBRIL_APP";
-      return { [`${name}_ENDPOINT`]: this.ports.endpoint(), [`${name}_TOKEN`]: token };
+      // A lead asks for a key with the app's command, as every agent is told.
+      return Object.fromEntries([name, "FIBRIL_APP"].flatMap((one) => [[`${one}_ENDPOINT`, this.ports.endpoint()], [`${one}_TOKEN`, token]]));
     }
     return {};
   }
@@ -146,12 +155,13 @@ export class HostAppAccess implements TurnAccess {
     if (!grant) return { ok: false, error: APP_OVER, retryable: false };
     try {
       const { namespace, action, input, requestId } = await read();
-      // The turn may have ended while the call came in. A lead's token is for its own actions only.
-      if (this.grants.get(token!) !== grant || namespace !== (grant.kind === "control" ? "control" : "app") || (grant.kind === "keys" && action !== "keys.ask")) return { ok: false, error: namespace === "control" ? CONTROL_OVER : APP_OVER, retryable: false };
+      // The turn may have ended while the call came in. A lead's token is for its own actions, and for a key.
+      const forKey = namespace === "app" && action === "keys.ask";
+      if (this.grants.get(token!) !== grant || (!forKey && (grant.kind === "keys" || namespace !== grant.kind))) return { ok: false, error: namespace === "control" ? CONTROL_OVER : APP_OVER, retryable: false };
       if (typeof action !== "string" || !input || typeof input !== "object" || Array.isArray(input)) throw new Error("Invalid request");
       if (typeof requestId !== "string" || !requestId || requestId.length > 128) throw new Error("Invalid request ID");
       const fields = input as Record<string, unknown>;
-      const result = grant.kind === "control"
+      const result = grant.kind === "control" && !forKey
         ? await this.ports.control!.handle(grant.sessionId, requestId, action, fields)
         : await this.once(grant, token!, requestId, action, fields);
       return { ok: true, result };
@@ -208,6 +218,8 @@ export class HostAppAccess implements TurnAccess {
       return value;
     };
     const stop = async (id: string) => {
+      near(id);
+      await this.ports.control?.end?.(id);
       const { status, runId } = near(id);
       if (status !== "running") return;
       engine.command({ type: "cancel", commandId: crypto.randomUUID(), sessionId: id, runId });
@@ -264,7 +276,10 @@ export class HostAppAccess implements TurnAccess {
         await stop(id);
         await engine.ended(id);
         if (mode === "archive") engine.updateSession(near(id).session.id, { archived: true });
-        else await engine.deleteSession(near(id).session.id);
+        else {
+          const drop = async () => { await engine.deleteSession(near(id).session.id); };
+          await (this.ports.control?.remove ? this.ports.control.remove(id, drop) : drop());
+        }
       },
       worktrees: () => hostWorktrees(project.cwd),
       createWorktree: async (_cwd, branch, base, existing) => {

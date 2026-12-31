@@ -121,6 +121,7 @@ export class HostOrchestrator {
     engine.onNews = (value, what) => {
       if (!this.isWorker(value.session.id)) onNews?.(value, what);
     };
+    engine.leads = (id) => this.goesOn(id);
     this.runs.bind(this.host());
   }
 
@@ -157,6 +158,21 @@ export class HostOrchestrator {
 
   leads(id: string): boolean {
     return this.storage.granted(id);
+  }
+
+  /** Whether this turn of a chat only makes the assignments of a run. */
+  plans(id: string): boolean {
+    return this.planning.has(id);
+  }
+
+  /** Whether workers of this chat are at work, or have results that nobody took yet. */
+  goesOn(id: string): boolean {
+    return ["active", "paused"].includes(this.runs.run(id)?.status ?? "");
+  }
+
+  async end(id: string): Promise<void> {
+    await this.runs.hydrate(id);
+    if (this.goesOn(id)) await this.runs.stopRun(id);
   }
 
   /** A command of the lead's agent, from `fibril-host control`. */

@@ -3,7 +3,7 @@ import { promisify } from "node:util";
 import type { GithubPrCheckState, GithubPrChecks } from "../src/features/inbox/model/githubPrChecks";
 import type { GithubWorkItemComment } from "../src/features/inbox/model/githubTasks";
 import type { PrRef } from "../src/features/pr-bar/model/prBar";
-import { lookAtPr, type PrWatch } from "../src/features/pr-watch/prNews";
+import { lookAtPr, MOST_LISTED, type PrWatch } from "../src/features/pr-watch/prNews";
 import type { HostEngine } from "./engine";
 import type { HostStore } from "./store";
 
@@ -50,9 +50,9 @@ function readChecks(text: string): GithubPrChecks {
 const THREAD = `query($owner: String!, $name: String!, $number: Int!) {
   viewer { login }
   repository(owner: $owner, name: $name) { pullRequest(number: $number) {
-    comments(last: 40) { nodes { id author { login } url isMinimized } }
-    reviews(last: 40) { nodes { id author { login } url state body submittedAt } }
-    reviewThreads(last: 20) { nodes { path comments(first: 8) { nodes { id author { login } url path isMinimized } } } }
+    comments(last: ${MOST_LISTED}) { nodes { id author { login } url isMinimized } }
+    reviews(last: ${MOST_LISTED}) { nodes { id author { login } url state body submittedAt } }
+    reviewThreads(last: 50) { nodes { path comments(last: 50) { nodes { id author { login } url path isMinimized } } } }
   } }
 }`;
 type Said = { id: string; author?: { login?: string } | null; url?: string; path?: string; isMinimized?: boolean; state?: string; body?: string; submittedAt?: string | null };
@@ -64,13 +64,14 @@ function readThread(text: string): { comments: GithubWorkItemComment[]; viewer?:
   if (!pr) throw new Error(errors?.[0]?.message || "GitHub does not know this pull request.");
   const one = ({ id, author, url = "", path = "", state = "" }: Said) =>
     ({ id, kind: "comment", author: author?.login ?? "", body: "", createdAt: "", url, state, path, line: null, resolved: false, threadId: "", replies: [] }) satisfies GithubWorkItemComment;
+  const review = (said: Said) => ({ ...one(said), kind: "review" as const });
   const seen = (comment: Said) => !comment.isMinimized;
   return {
     viewer: data?.viewer?.login,
     comments: [
       ...pr.comments.nodes.filter(seen).map(one),
-      ...pr.reviews.nodes.filter(({ state, body, submittedAt }) => submittedAt && state && state !== "PENDING" && (state !== "COMMENTED" || body?.trim())).map(one),
-      ...pr.reviewThreads.nodes.flatMap(({ path, comments }) => comments.nodes.filter(seen).map((comment) => one({ ...comment, path: comment.path || path, state: "" }))),
+      ...pr.reviews.nodes.filter(({ state, body, submittedAt }) => submittedAt && state && state !== "PENDING" && (state !== "COMMENTED" || body?.trim())).map(review),
+      ...pr.reviewThreads.nodes.flatMap(({ path, comments }) => comments.nodes.filter(seen).map((comment) => ({ ...one({ ...comment, path: comment.path || path, state: "" }), kind: "review-comment" as const }))),
     ],
   };
 }

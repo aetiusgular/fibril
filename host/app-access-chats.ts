@@ -6,7 +6,7 @@ import { appNoteNotice, nativePreambleText, preambleBlock } from "../src/feature
 import { harnessCapabilities } from "../src/integrations/harness/core/capabilities";
 import { newNoteMark } from "../src/integrations/harness/core/noteFence";
 import type { HostEngine } from "./engine";
-import { createHostWorktree, dropUnusedWorktree } from "./git-worktrees";
+import { createHostWorktree, dropUnusedWorktree, hostWorktrees } from "./git-worktrees";
 import { preambleFile } from "./preamble";
 
 type NewChat = {
@@ -21,13 +21,20 @@ type NewChat = {
   attachments?: RemoteAttachment[];
   worktreeCwd?: string;
   /** A new worktree for it, with this branch, from the checkout `from`. */
-  tree?: { branch: string; base: string; from: string };
+  tree?: { branch: string; base: string; from: string; /** The branch is this chat's alone: one that is there is from a try that was cut off. */ own?: boolean };
 };
+
+/** Git takes away only what nobody changed. Else the next step says that the branch has a working copy. */
+async function dropCutOff(cwd: string, branch: string): Promise<void> {
+  const left = (await hostWorktrees(cwd)).worktrees.find((one) => one.branch === branch);
+  if (left) await dropUnusedWorktree(cwd, left.path, branch).catch((reason) => console.debug("[fibril] a cut off worktree", reason));
+}
 
 /** Starts a chat that no box of the app was open for. `wanted` is asked again once its worktree is there. */
 export async function startChat(engine: HostEngine, project: HostProject, chat: NewChat, wanted: () => string | undefined, appRequestId?: string) {
   const { tree, id } = chat;
   if (!engine.store.has(id)) {
+    if (tree?.own) await dropCutOff(project.cwd, tree.branch);
     const cwd = tree ? (await createHostWorktree(project.cwd, tree.branch, tree.base, false, tree.from)).path : chat.worktreeCwd;
     try {
       const why = wanted();

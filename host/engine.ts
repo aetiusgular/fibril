@@ -55,6 +55,7 @@ import { parseRemoteAttachments, resolveAttachments } from "./attachments";
 import { forgetPreamble, keepPreamble, preambleFile } from "./preamble";
 import { Turns } from "./turns";
 import { indexHostFiles } from "./workspace";
+import { planNames } from "../src/features/model-handoff/model/modelMentions";
 import { applyFileMentionsToTurn } from "../src/features/files/model/fileMentions";
 import {
   applySkillsToTurn,
@@ -525,6 +526,8 @@ export class HostEngine {
   /** What every chat here is told at its launch, beside the person's own instructions. */
   standing?: string;
   /** A worktree was made for a chat here. */
+  /** Whether a chat leads a run of several agents that is not over. */
+  leads?: (sessionId: string) => boolean;
   onWorktree?: (project: { id: string; cwd: string }, path: string) => void;
   /** Done before each turn, such as getting its worktree ready. */
   beforeTurn?: (session: Session, say: (text: string) => void, stopped: AbortSignal) => Promise<void>;
@@ -1049,7 +1052,7 @@ export class HostEngine {
           const names = command.type !== "send"
             ? undefined
             : intent === "build"
-              ? blocks.findLast((block) => block.role === "user" && block.intent === "plan")?.names
+              ? planNames(blocks, command.planBlockId)
               : planned
                 ? planned.names
                 : command.names;

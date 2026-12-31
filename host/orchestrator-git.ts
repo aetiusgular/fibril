@@ -9,6 +9,7 @@ import { isEqualOrInside } from "../src/shared/lib/paths";
 import { gitLimit } from "./git-limits";
 import { createHostWorktree, hostWorktrees } from "./git-worktrees";
 import { writePath } from "./orchestrator-storage";
+import { ignoredFileOnlyIn } from "./old-worktrees";
 import type { HostStore } from "./store";
 
 const MOST_INCLUDED = 500;
@@ -353,6 +354,9 @@ export class WorkerCheckouts {
         if (onlyIfUnchanged) {
           if (!kept || (await this.changes(kept).then((files) => files.length, () => 1))) return false;
         } else await this.bringIn(id, leadCwd, scopes);
+        // Git deletes it with the worktree, and nobody has looked at it.
+        const ignored = await ignoredFileOnlyIn(worktrees[0].path, path);
+        if (ignored) throw new Error(`${ignored}. The worker worktree was kept.`);
       }
       if (branch && !branch.startsWith("fibril/orch-")) throw new Error("Only orchestration temporary branches can be removed here");
       // Git itself refuses a locked one.

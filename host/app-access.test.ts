@@ -346,7 +346,8 @@ describe("the agent of a chat on a machine", () => {
     const { engine, id, turn, idle } = await setup({ control: { leads: () => true, handle } });
     engine.command({ type: "send", commandId: "one", sessionId: id, text: "go" });
     const { env, finish } = await turn(1);
-    expect(Object.keys(env).sort()).toEqual(["FIBRIL_CONTROL_ENDPOINT", "FIBRIL_CONTROL_TOKEN"]);
+    // The app's command too: a lead may ask for a key, and nothing else.
+    expect(Object.keys(env).sort()).toEqual(["FIBRIL_APP_ENDPOINT", "FIBRIL_APP_TOKEN", "FIBRIL_CONTROL_ENDPOINT", "FIBRIL_CONTROL_TOKEN"]);
     expect((await cli(env, "control", "list", "--request-id", "q1")).answer).toEqual({ ok: true, result: { tasks: [] } });
     expect(handle).toHaveBeenCalledWith(id, "q1", "list", {});
     expect((await app({ FIBRIL_APP_ENDPOINT: env.FIBRIL_CONTROL_ENDPOINT, FIBRIL_APP_TOKEN: env.FIBRIL_CONTROL_TOKEN }, "sessions.list")).answer.ok).toBe(false);

@@ -6833,7 +6833,7 @@ function Workspace({
         !current.inboxAsk &&
         !remoteProjectFor(current.cwd) &&
         !orchestrator.run(sessionId);
-      const compare = forApp && intent === "default" && ((before ? names?.length : options?.names) || options?.onSettled) ? consumeCompareCommand(submittedText) : null;
+      const compare = forApp && intent === "default" && (names || options?.onSettled) ? consumeCompareCommand(submittedText) : null;
       // A task has nobody who would look at the answers.
       if (compare?.matched && options?.onSettled) {
         enqueueHarnessEvent(sessionId, { type: "status", text: "/compare works in a chat, not in a scheduled task." });
@@ -6841,7 +6841,8 @@ function Workspace({
         return false;
       }
       if (compare?.matched) {
-        const models = modelsIn(compare.text, namedModels());
+        // One that only stands in words put into the box is not the person's.
+        const models = modelsIn(compare.text, namedModels()).filter(({ handle }) => names?.includes(handle));
         const prompt = withoutModels(compare.text, models);
         const problem = compareProblem(models, prompt);
         if (problem) {
@@ -6967,7 +6968,7 @@ function Workspace({
                       handoffCard,
                       intent,
                       research: options?.research,
-                      ...(names?.length ? { names } : {}),
+                      ...(names ? { names } : {}),
                       ...(soon ? { soon } : {}),
                       ...(options?.appRequestId
                         ? { appRequestId: options.appRequestId }

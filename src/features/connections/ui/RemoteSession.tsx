@@ -1104,7 +1104,8 @@ function ConnectedRemoteSession({
       if (operator && options?.intent && options.intent !== "default") return refuse("Use /operator in a normal message, not for a plan.");
     }
     if (comparing?.matched) {
-      const models = modelsIn(comparing.text, named ?? []);
+      // One that only stands in words put into the box is not the person's.
+      const models = modelsIn(comparing.text, named ?? []).filter(({ handle }) => options?.names?.includes(handle));
       const problem = compareProblem(models, withoutModels(comparing.text, models));
       if (problem) return refuse(problem);
       return compare(comparing.text, attachments, models);

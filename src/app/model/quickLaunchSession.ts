@@ -120,7 +120,7 @@ export async function acceptQuickLaunch(
       session.id,
       launch.prompt,
       attachments,
-      ...(launch.intent || launch.names?.length ? [{ ...(launch.intent ? { intent: launch.intent } : {}), ...(launch.names?.length ? { names: launch.names } : {}) }] : []),
+      ...(launch.intent || launch.names ? [{ ...(launch.intent ? { intent: launch.intent } : {}), ...(launch.names ? { names: launch.names } : {}) }] : []),
     ))
   ) {
     throw new Error("The workspace could not accept the queued session yet.");
