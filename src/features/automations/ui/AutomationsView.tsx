@@ -436,7 +436,12 @@ function AutomationsContent({
       if (openId.current === from) {
         setError(null);
         setPickerOpen(false);
-        setDraft(null);
+        // What was typed on meanwhile stays, now for the task that was saved.
+        setDraft((current) =>
+          !current || current === nextDraft
+            ? null
+            : { ...current, id: saved.id },
+        );
         setSelectedId(saved.id);
       }
       await refresh();

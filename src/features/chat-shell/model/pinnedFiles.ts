@@ -27,14 +27,16 @@ export function savePinnedFiles(project: string, files: PinnedFile[]) {
 /**
  * The pinned files as one part of what a new chat is told. Each file is a
  * unit that can be left out, last one first, when the model is too small.
+ * With `strict`, one that is there and can't be read is an error.
  */
-export async function pinnedPart(project: string): Promise<PreamblePart | undefined> {
+export async function pinnedPart(project: string, strict = false): Promise<PreamblePart | undefined> {
   const texts = await Promise.all(
     pinnedFiles(project).filter((file) => file.on).map(async (file) => {
       try {
         const text = (await readTextFile(file.path)).trim();
         return text ? `File ${file.path}:\n${text}` : "";
-      } catch {
+      } catch (reason) {
+        if (strict && !/no such file|not found|os error [23]\b/i.test(String(reason))) throw reason;
         return "";
       }
     }),

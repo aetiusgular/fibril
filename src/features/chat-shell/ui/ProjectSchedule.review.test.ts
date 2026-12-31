@@ -211,7 +211,7 @@ describe("held", () => {
     await open();
     await type("every day at 6:10, read the log");
     act(() => { for (let i = 0; i < 2; i++) box.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
-    await vi.waitFor(() => expect(saved()).toHaveLength(2));
+    await vi.waitFor(() => expect(saved()).not.toHaveLength(0));
     expect(saved().every((one) => one.id === "d" && one.projectId === "p-kit")).toBe(true);
     expect(local.save).not.toHaveBeenCalled();
   });

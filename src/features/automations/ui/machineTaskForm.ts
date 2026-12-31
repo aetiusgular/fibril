@@ -93,7 +93,7 @@ export function machineChange(
     const there = kept.triggers ?? [kept.trigger];
     // What is changed here was changed there too: neither may wipe out the other.
     if (
-      (name && kept.name !== was.name) ||
+      (name && kept.name !== was.name.trim()) ||
       (prompt && kept.prompt !== was.prompt) ||
       (times && keysOf(there) !== keysOf(was.triggers)) ||
       (agent &&

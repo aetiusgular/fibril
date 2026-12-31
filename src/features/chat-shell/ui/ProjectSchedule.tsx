@@ -66,8 +66,8 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
   /** The one that is open now, for a save that ends after another was opened. */
   const open = useRef(changing);
   open.current = changing;
-  const lineOpened = useRef<string>(undefined);
-  const saved = useRef(changing);
+  /** Each task as it was when it was opened here, or last saved here, and the save on its way. */
+  const bases = useRef(new Map<string, { task: Automation; line: string; save?: Promise<unknown> }>());
   // A task that is changed stays where it is, whatever is picked for a new one.
   const path = changing ? changing.cwd : outdated ? undefined : (only ?? (projects.find((project) => project.path === picked) ?? projects[0])?.path);
   const machine = path ? parseRemotePath(path)?.environmentId : undefined;
@@ -76,6 +76,8 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
   const [tasks, setTasks] = useState<Automation[] | null>(peekAutomations);
   const [runs, setRuns] = useState<AutomationRun[]>([]);
   const [line, setLine] = useState("");
+  const typed = useRef(line);
+  typed.current = line;
   const [ifBusy, setIfBusy] = useState<IfBusy>("another");
   /** The command that decides whether a run starts. */
   const [onlyIf, setOnlyIf] = useState<string>();
@@ -136,9 +138,13 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
     const at = parseRemotePath(task.cwd);
     return `${task.name} works in ${at?.hostPath ?? task.cwd}${at ? ` on ${machineName(at.environmentId)}` : ""}, which is not among your projects here. Open that folder as a project first. Nothing was changed.`;
   };
-  const saveChange = async (task: Automation, read: NonNullable<ReturnType<typeof readSchedule>>) => {
+  const saveChange = async (id: string, line: string, read: NonNullable<ReturnType<typeof readSchedule>>) => {
+    const base = bases.current.get(id)!;
+    // What is typed on while a save is on its way goes after it.
+    await base.save?.catch(() => undefined);
+    const { task, line: opened } = base;
+    let now: Partial<Automation> = {};
     const same = choice.harness === task.harness && choice.model === task.model && (choice.settings ?? task.modelSettings) === task.modelSettings;
-    const opened = lineOpened.current ?? "";
     await changeMachineTask(task.id, (kept) => {
       const times = JSON.stringify(kept.triggers ?? [kept.trigger]);
       if (kept.line !== opened || kept.name !== task.name || kept.prompt !== task.prompt || times !== JSON.stringify(task.triggers))
@@ -148,7 +154,7 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
       // Read again, "tomorrow" would be another day.
       const sameTimes = !!was && triggersLabel(was.triggers) === triggersLabel(read.triggers);
       const words = flat(was?.prompt ?? kept.prompt) !== flat(read.prompt);
-      return {
+      const next = {
         line: line.trim(),
         ...(sameTimes ? {} : { triggers: read.triggers }),
         name: words && was?.name === kept.name ? read.name : kept.name,
@@ -158,7 +164,11 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
         ...((onlyIf?.trim() ?? "") === (task.onlyIf ?? "") ? {} : { onlyIf: onlyIf?.trim() || undefined }),
         ...(goesOn === goesOnBy(task) ? {} : { byItself: goesOn ? { ...kept.byItself, limit: true, restart: true } : kept.byItself?.later ? { later: true } : undefined }),
       };
+      now = { name: next.name, prompt: next.prompt, ...(next.triggers ? { triggers: next.triggers } : {}), ...(same ? {} : { harness: choice.harness, model: choice.model, modelSettings: choice.settings ?? {} }), ...("ifBusy" in next ? { ifBusy } : {}), ...("byItself" in next ? { byItself: next.byItself } : {}) };
+      return next;
     });
+    base.task = { ...task, ...now };
+    base.line = line.trim();
   };
   const add = () => {
     if (!path) return;
@@ -168,12 +178,22 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
     if (!choice.model) return setError(`${machine ? machineName(machine) : HARNESS_TITLE[choice.harness]} has not said yet which models it has. Try again in a moment.`);
     const access = bot?.access ?? loadShellSettings().access;
     act(async () => {
+<<<<<<< HEAD
       if (changing)
         await saveChange(changing, read).then(() => { saved.current = changing; }, (reason) => {
           // Save was pressed twice, and the first one got through.
           if (saved.current !== changing) throw reason;
         });
       else if (machine && bot) await saveMachineBotTask(bot, line, read, undefined, ifBusy, onlyIf?.trim());
+=======
+      if (changing) {
+        const base = bases.current.get(changing.id)!;
+        const save = saveChange(changing.id, line, read);
+        base.save = save;
+        await save.finally(() => { if (base.save === save) base.save = undefined; });
+      }
+      else if (machine && bot) await saveMachineBotTask(bot, line, read, undefined, ifBusy);
+>>>>>>> scheduled
       else if (machine)
         await saveMachineTask({
           cwd: path, name: read.name, prompt: read.prompt, line: line.trim(), triggers: read.triggers,
@@ -186,7 +206,10 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
           ...(choice.settings ? { modelSettings: choice.settings } : {}),
           name: read.name, prompt: read.prompt, triggers: read.triggers, runtimeMode: access, workspaceMode: repo ? "worktree" : "current", ...(bot ? { ifBusy } : {}), ...(onlyIf?.trim() ? { onlyIf: onlyIf.trim() } : {}),
         });
-      if (open.current === changing) stop();
+      // Something else can be open by now, or more was typed.
+      if (open.current?.id !== changing?.id) return;
+      if (typed.current === line) stop();
+      else if (changing) setChanging(bases.current.get(changing.id)!.task);
     }, machine);
   };
   /** "Tomorrow" was a day when it was typed. As long as the times stay, so does that day. */
@@ -205,7 +228,8 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
     setIfBusy(task.ifBusy ?? "another");
     setOnlyIf(task.onlyIf);
     setGoesOn(goesOnBy(task));
-    lineOpened.current = machineTaskLine(task.id);
+    // With a save on its way, what it saves is what counts.
+    if (!bases.current.get(task.id)?.save) bases.current.set(task.id, { task, line: machineTaskLine(task.id) ?? "" });
     setLine(flat(machineTaskLine(task.id) || lineOf(task)));
     setError("");
   };
