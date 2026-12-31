@@ -164,7 +164,7 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
         ...((onlyIf?.trim() ?? "") === (task.onlyIf ?? "") ? {} : { onlyIf: onlyIf?.trim() || undefined }),
         ...(goesOn === goesOnBy(task) ? {} : { byItself: goesOn ? { ...kept.byItself, limit: true, restart: true } : kept.byItself?.later ? { later: true } : undefined }),
       };
-      now = { name: next.name, prompt: next.prompt, ...(next.triggers ? { triggers: next.triggers } : {}), ...(same ? {} : { harness: choice.harness, model: choice.model, modelSettings: choice.settings ?? {} }), ...("ifBusy" in next ? { ifBusy } : {}), ...("byItself" in next ? { byItself: next.byItself } : {}) };
+      now = { name: next.name, prompt: next.prompt, ...(next.triggers ? { triggers: next.triggers } : {}), ...(same ? {} : { harness: choice.harness, model: choice.model, modelSettings: choice.settings ?? {} }), ...("ifBusy" in next ? { ifBusy } : {}), ...("byItself" in next ? { byItself: next.byItself } : {}), ...("onlyIf" in next ? { onlyIf: next.onlyIf } : {}) };
       return next;
     });
     base.task = { ...task, ...now };
@@ -178,22 +178,13 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
     if (!choice.model) return setError(`${machine ? machineName(machine) : HARNESS_TITLE[choice.harness]} has not said yet which models it has. Try again in a moment.`);
     const access = bot?.access ?? loadShellSettings().access;
     act(async () => {
-<<<<<<< HEAD
-      if (changing)
-        await saveChange(changing, read).then(() => { saved.current = changing; }, (reason) => {
-          // Save was pressed twice, and the first one got through.
-          if (saved.current !== changing) throw reason;
-        });
-      else if (machine && bot) await saveMachineBotTask(bot, line, read, undefined, ifBusy, onlyIf?.trim());
-=======
       if (changing) {
         const base = bases.current.get(changing.id)!;
         const save = saveChange(changing.id, line, read);
         base.save = save;
         await save.finally(() => { if (base.save === save) base.save = undefined; });
       }
-      else if (machine && bot) await saveMachineBotTask(bot, line, read, undefined, ifBusy);
->>>>>>> scheduled
+      else if (machine && bot) await saveMachineBotTask(bot, line, read, undefined, ifBusy, onlyIf?.trim());
       else if (machine)
         await saveMachineTask({
           cwd: path, name: read.name, prompt: read.prompt, line: line.trim(), triggers: read.triggers,
