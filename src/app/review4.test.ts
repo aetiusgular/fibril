@@ -61,7 +61,7 @@ function submitter(current: Session, more: Record<string, unknown> = {}) {
     workspaceNavigation: { isSwitching: () => false }, removingWorktreePaths: { current: new Set() }, isPreparingHandoff: () => false, worksElsewhere: () => false,
     saveRecentModelChoice: () => {}, sessionWorkCwd: () => current.cwd, supportsProviderAccounts: () => false, message: () => {}, setSessions: () => {},
     canSteerHarness: () => true, loadFollowUpBehavior: () => "queue", waitingRef: { current: null }, dismissNoticesForContinuedSession: () => {},
-    gitBranches: async () => ({}), ...more,
+    gitBranches: async () => ({ current: "main", detached: false, branches: [{ name: "main", current: true, remote: null }] }), ...more,
   });
   return { submit, sessionsRef };
 }
@@ -75,7 +75,7 @@ it.each([
   vi.stubGlobal("__TAURI_INTERNALS__", { invoke: async (command: string) => (command === "list_project_files" ? [] : undefined) });
   const words = "/compare @Haiku-4.5 @Opus-5.6 rewrite notes.md so that it reads well";
   const session = { ...newSession("claude", "/notes", "opus"), id: "s" };
-  const { submit: submitSession } = submitter(session, { gitBranches: async () => { throw new Error("not a git repository"); } });
+  const { submit: submitSession } = submitter(session, { gitBranches: async () => ({ current: null, detached: false, branches: [] }) });
   // The box hears of it only from what App's own onSubmit gives back.
   const onSubmit = direct ? submitSession : fromApp("onSubmit", { submitSession, workspaceNavigation: { isSwitching: () => false }, bringBackRef: { current: () => {} } });
   setComposerDraft("s", words);

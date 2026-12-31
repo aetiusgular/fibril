@@ -130,7 +130,7 @@ it("does not let compared models write over each other in a folder without git",
     orchestrator: { submissionError: () => null, run: () => null }, removingSessionIds: { current: new Set() }, switchingWorktrees: { current: new Map() },
     workspaceNavigation: { isSwitching: () => false }, removingWorktreePaths: { current: new Set() }, isPreparingHandoff: () => false, worksElsewhere: () => false,
     saveRecentModelChoice: () => {}, sessionWorkCwd: () => "/notes", supportsProviderAccounts: () => false,
-    gitBranches: async () => { throw new Error("not a git repository"); }, launchQuickSessionRef: { current: launch }, message: () => {},
+    gitBranches: async () => ({ current: null, detached: false, branches: [] }), launchQuickSessionRef: { current: launch }, message: () => {},
   });
   // Refused, so the words go back into the box.
   expect(await submit("s", "/compare @Haiku-4.5 @Opus-5.6 rewrite notes.md")).toBe(false);

@@ -6849,8 +6849,9 @@ function Workspace({
         }
         return (async () => {
           // Side by side in one folder they would undo each other's work.
-          if (!(await gitBranches(current.cwd).then(() => true, () => false))) {
-            enqueueHarnessEvent(sessionId, { type: "status", text: "Comparing needs git: each model works in a copy of the folder, and this folder is not a repository. Nothing was started." });
+          // A folder that is no repository gives an empty answer, and so does one without a commit.
+          if (!(await gitBranches(current.cwd).then(({ branches, detached }) => branches.length > 0 || detached, () => false))) {
+            enqueueHarnessEvent(sessionId, { type: "status", text: "Comparing needs git: each model works in a copy of the folder, and this folder is no repository, or has no commit yet. Nothing was started." });
             flushHarnessEvents();
             return false;
           }
