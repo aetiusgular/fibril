@@ -239,14 +239,14 @@ fn lost_port(said: &str, port: u16) -> bool {
 
 /// How long SSH may take to reach a machine. On the way through another one,
 /// that is also the time a person has to look at the key of the one in between
-/// or to type its password.
+/// and to type its password, up to two minutes for each.
 fn connect_seconds(interactive: bool, config: &str) -> u32 {
     let through = config
         .lines()
         .filter_map(|line| line.split_once(' '))
         .any(|(word, value)| matches!(word, "proxyjump" | "proxycommand") && value != "none");
     if interactive && through {
-        150
+        300
     } else {
         15
     }
@@ -1066,8 +1066,8 @@ mod tests {
         assert_eq!(connect_seconds(false, "proxyjump jump\n"), 15);
         assert_eq!(connect_seconds(true, "hostname vm\nport 22\n"), 15);
         assert_eq!(connect_seconds(true, ""), 15);
-        assert_eq!(connect_seconds(true, "hostname vm\nproxyjump jump\n"), 150);
-        assert_eq!(connect_seconds(true, "proxycommand nc -X 5 box 22\n"), 150);
+        assert_eq!(connect_seconds(true, "hostname vm\nproxyjump jump\n"), 300);
+        assert_eq!(connect_seconds(true, "proxycommand nc -X 5 box 22\n"), 300);
         let direct = "nohostauthenticationforproxycommand no\nproxyusefdpass no\nproxycommand none\nproxyjump none\n";
         assert_eq!(connect_seconds(true, direct), 15);
     }

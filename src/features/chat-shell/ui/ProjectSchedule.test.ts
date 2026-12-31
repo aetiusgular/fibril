@@ -156,7 +156,7 @@ it("lists a machine's tasks and runs beside this computer's, and changes them wh
   await submit();
   expect(far.save).not.toHaveBeenCalled();
   expect(far.change).toHaveBeenLastCalledWith("rig:m", expect.any(Function));
-  expect(far.change.mock.calls[0][1]({ line: "every day at 3:40, look around", name: "Look around", prompt: "Look around" })).toMatchObject({ line: "every day at 4:40, look around", triggers: [expect.objectContaining({ time: "04:40" })] });
+  expect(far.change.mock.calls[0][1]({ line: "every day at 3:40, look around", name: "Task m", prompt: "p", triggers: task("m", there.path).triggers! })).toMatchObject({ line: "every day at 4:40, look around", triggers: [expect.objectContaining({ time: "04:40" })] });
   expect(button("Schedule")).toBeDefined();
 });
 

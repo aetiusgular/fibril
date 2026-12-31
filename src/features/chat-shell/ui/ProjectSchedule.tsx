@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { projectKey } from "../../../shared/lib/paths";
 import {
   createManualAutomationRun, deleteAutomation, listAutomationRuns, listAutomations, newAutomationDraft, nextTriggersRunAt, peekAutomations, saveAutomation, setAutomationEnabled, subscribeAutomations,
@@ -35,6 +35,7 @@ const labelOf = (task: Automation) => {
 const flat = (text = "") => text.replace(/\s+/g, " ").trim();
 /** For a task that was not made from a line. */
 const lineOf = (task: Automation) => `${labelOf(task)}, ${task.prompt}`;
+const goesOnBy = ({ byItself }: Automation) => !!(byItself?.limit || byItself?.restart);
 const RUN_TEXT: Record<AutomationRun["status"], string> = { pending: "Waiting to start", running: "Running now", succeeded: "Finished", failed: "Failed", skipped: "Skipped", cancelled: "Stopped" };
 
 /** What runs on a schedule and what the last runs came to, for one project or for all of them. */
@@ -62,6 +63,10 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
   const projects = useMemo(() => all.filter(({ path }) => !theirs.old.has(parseRemotePath(path)?.environmentId ?? "")), [all, theirs.old]);
   /** A task on a machine that is being changed in the line it was made with. */
   const [changing, setChanging] = useState<Automation | null>(null);
+  /** The one that is open now, for a save that ends after another was opened. */
+  const open = useRef(changing);
+  open.current = changing;
+  const lineOpened = useRef<string>(undefined);
   // A task that is changed stays where it is, whatever is picked for a new one.
   const path = changing ? changing.cwd : outdated ? undefined : (only ?? (projects.find((project) => project.path === picked) ?? projects[0])?.path);
   const machine = path ? parseRemotePath(path)?.environmentId : undefined;
@@ -128,17 +133,22 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
   const saveChange = async (task: Automation, read: NonNullable<ReturnType<typeof readSchedule>>) => {
     const same = choice.harness === task.harness && choice.model === task.model && (choice.settings ?? task.modelSettings) === task.modelSettings;
     await changeMachineTask(task.id, (kept) => {
+      const times = JSON.stringify(kept.triggers ?? [kept.trigger]);
+      if (kept.line !== (lineOpened.current ?? "") || kept.name !== task.name || kept.prompt !== task.prompt || times !== JSON.stringify(task.triggers))
+        throw new Error(`${task.name} was changed on another computer meanwhile. Nothing was saved. Open it again.`);
       // A name or a prompt that was not made from the line stays, unless other words are typed.
       const was = readSchedule(flat(kept.line || lineOf(task)));
+      // Read again, "tomorrow" would be another day.
+      const sameTimes = !!was && triggersLabel(was.triggers) === triggersLabel(read.triggers);
       const words = flat(was?.prompt) !== flat(read.prompt);
       return {
         line: line.trim(),
-        triggers: read.triggers,
+        ...(sameTimes ? {} : { triggers: read.triggers }),
         name: words && was?.name === kept.name ? read.name : kept.name,
         prompt: words ? (bot ? botTaskPrompt(read, read.prompt) : read.prompt) : kept.prompt,
         ...(same ? {} : { harness: choice.harness, model: choice.model, modelSettings: choice.settings ?? {} }),
         ...(bot && ifBusy !== (task.ifBusy ?? "another") ? { ifBusy } : {}),
-        ...(goesOn === !!task.byItself ? {} : { byItself: goesOn ? { limit: true, restart: true } : undefined }),
+        ...(goesOn === goesOnBy(task) ? {} : { byItself: goesOn ? { ...kept.byItself, limit: true, restart: true } : kept.byItself?.later ? { later: true } : undefined }),
       };
     });
   };
@@ -164,7 +174,7 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
           ...(choice.settings ? { modelSettings: choice.settings } : {}),
           name: read.name, prompt: read.prompt, triggers: read.triggers, runtimeMode: access, workspaceMode: repo ? "worktree" : "current", ...(bot ? { ifBusy } : {}),
         });
-      stop();
+      if (open.current === changing) stop();
     }, machine);
   };
   /** One on a machine is changed here, in the words it was made with. One on this computer has a page. */
@@ -175,7 +185,8 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
     setChanging(task);
     setChosen({ of: task.cwd, harness: task.harness, model: task.model, settings: task.modelSettings });
     setIfBusy(task.ifBusy ?? "another");
-    setGoesOn(!!task.byItself);
+    setGoesOn(goesOnBy(task));
+    lineOpened.current = machineTaskLine(task.id);
     setLine(flat(machineTaskLine(task.id) || lineOf(task)));
     setError("");
   };

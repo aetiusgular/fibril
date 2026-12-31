@@ -52,7 +52,7 @@ export function promptLabel(block: Block): string {
   const card = block.secondOpinion;
   const textShown = !card || card.kind === "handoff";
   const text = textShown ? firstLine(block.text) : "";
-  if (text) return text;
+  if (text) return block.automatic ? `Automatic message: ${text}` : text;
   if (card) {
     if (card.kind === "handoff") return "Handoff";
     const request = firstLine(card.request ?? "");

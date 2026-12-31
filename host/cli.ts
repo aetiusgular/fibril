@@ -68,6 +68,7 @@ const readRunning = (): Running | undefined => {
   if (!existsSync(statePath)) return;
   return JSON.parse(readFileSync(statePath, "utf8")) as Running;
 };
+const OLDER = "The running host program did not take this. It may be from before this command. Start it again";
 const lifecycle = async (state: Running, action: "status" | "stop" | "idle" | "tasks" | "run" | "send", more: { task?: string; chat?: string; text?: string } = {}) => {
   const response = await fetch(`http://127.0.0.1:${state.port}/lifecycle`, {
     method: "POST",
@@ -77,8 +78,11 @@ const lifecycle = async (state: Running, action: "status" | "stop" | "idle" | "t
     },
     body: JSON.stringify({ action, ...more }),
     signal: AbortSignal.timeout(5_000),
+  }).catch((reason: Error) => {
+    // An older program hangs up on a body that is longer than it expects.
+    throw action === "send" && reason instanceof TypeError ? new Error(OLDER) : reason;
   });
-  if (response.status === 400 && action === "send") throw new Error("The running host program does not know this command. Start it again");
+  if (response.status === 400 && action === "send") throw new Error(OLDER);
   if (!response.ok) throw new Error("Could not verify the running host");
   return (await response.json()) as { running?: number; waits?: boolean; tasks?: { id: string; name: string; when: string }[]; error?: string };
 };

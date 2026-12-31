@@ -62,6 +62,8 @@ export function sessionConversationPage(
     ),
     turns: selected.map(({ user, assistants }) => ({
       turnId: user.id,
+      // A program sent it, not the person.
+      ...(user.automatic ? { automatic: true } : {}),
       user: capped(
         operatorUserPrompt(user),
         maxChars,

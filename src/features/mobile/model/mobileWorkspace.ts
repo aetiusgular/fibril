@@ -209,7 +209,7 @@ export function mobileMessages(session: Session) {
         !block.draft,
     )
     .slice(-200)
-    .map((block) => ({ id: block.id, role: block.role, text: block.text }));
+    .map((block) => ({ id: block.id, role: block.role, text: block.automatic ? `Automatic message: ${block.text}` : block.text }));
 }
 /**
  * A conversation as the phone shows it. A session the desktop does not have

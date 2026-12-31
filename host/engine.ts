@@ -18,6 +18,7 @@ import {
   RUNTIME_MODES,
   canReplaceSessionTitle,
   formatSessionTitle,
+  sessionDisplayTitle,
   titleFromPrompt,
   type Attachment,
   type QueuedMessage,
@@ -672,7 +673,7 @@ export class HostEngine {
     if (text.length > LONGEST_MESSAGE) throw new Error("The message is too long");
     const chats = this.store.newestFirst();
     const named = chats.filter(({ sessionId }) => sessionId === chat);
-    if (!named.length) named.push(...chats.filter(({ title }) => title === chat));
+    if (!named.length) named.push(...chats.filter(({ title, harness }) => title === chat || sessionDisplayTitle(title, harness) === chat));
     if (!named.length) throw new Error(`There is no chat "${chat}" on this machine. Give its whole name or its ID`);
     if (named.length > 1) throw new Error(`More than one chat has that name. Use an ID: ${named.map(({ sessionId }) => sessionId).join(", ")}`);
     const { sessionId } = named[0];
@@ -850,6 +851,7 @@ export class HostEngine {
             command.attachments ?? [],
           );
           const { session } = value;
+          const failed = failedMessage(session.blocks);
           value = {
             ...value,
             session: {
@@ -865,8 +867,9 @@ export class HostEngine {
                   ...(unasked === "automatic" ? { automatic: true } : {}),
                 },
               ],
+              // The person's message that did not get through can still be sent again.
               queueStatus:
-                session.queueStatus === "paused" ? "paused" : "active",
+                session.queueStatus === "paused" || (unasked === "automatic" && failed && !failed.automatic) ? "paused" : "active",
             },
           };
           effect = () =>

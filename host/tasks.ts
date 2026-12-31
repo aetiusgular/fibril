@@ -173,6 +173,8 @@ export class HostTasks {
     const before = input.id === undefined ? undefined : this.find(id);
     if (!before && this.list().length >= MOST_TASKS)
       throw new Error("This machine has as many scheduled tasks as it can keep");
+    if (before && input.madeFrom !== undefined && input.madeFrom !== before.updatedAt)
+      throw new Error("This task was changed meanwhile. Nothing was saved. Open it again.");
     const now = Date.now();
     const timeZone = text(input.timeZone, "time zone", 100);
     if (!zoneExists(timeZone)) throw new Error("This machine does not know your time zone");
