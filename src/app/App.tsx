@@ -521,6 +521,7 @@ import { createSessionRemover } from "../features/sessions/model/sessionRemoval"
 import { setUpWorktree } from "../features/project-commands/model/runCommands";
 import { compareProblem, consumeCompareCommand, handoffNote, modelsIn, namedModels, planNote, withoutModels } from "../features/model-handoff/model/modelMentions";
 import { useHandoffReports } from "../features/model-handoff/hooks/useHandoffReports";
+import { usePrWatches } from "../features/pr-watch/usePrWatches";
 import { shouldGenerateSessionTitle } from "../features/sessions/model/sessionTitle";
 import {
   providerAccountExists,
@@ -8276,16 +8277,15 @@ function Workspace({
   const launchAutomationRef = useRef(launchAutomation);
   launchAutomationRef.current = launchAutomation;
 
-  useHandoffReports({
-    sessions,
-    load: getSession,
-    tell: async (chat, text, requestId) => {
-      const lead = await ensureOpenSessionRef.current(chat);
-      if (!lead) return false;
-      if (lead.blocks.some((block) => block.appRequestId === requestId) || lead.queuedMessages?.some((one) => one.id === requestId)) return true;
-      return !!(await submitSessionRef.current(chat, text, [], { appRequestId: requestId, followsUp: true }));
-    },
-  });
+  /** A message of the app's own to a chat, open or not. A busy chat gets it as it gets one of yours. */
+  const tellChat = async (chat: string, text: string, requestId: string) => {
+    const target = await ensureOpenSessionRef.current(chat);
+    if (!target) return false;
+    if (target.blocks.some((block) => block.appRequestId === requestId) || target.queuedMessages?.some((one) => one.id === requestId)) return true;
+    return !!(await submitSessionRef.current(chat, text, [], { appRequestId: requestId, followsUp: true }));
+  };
+  useHandoffReports({ sessions, load: getSession, tell: tellChat });
+  usePrWatches(tellChat);
 
   useMobileWorkspace({
     sessions,

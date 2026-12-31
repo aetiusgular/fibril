@@ -1,3 +1,4 @@
+import { unwatchPr, usePrWatch, watchPr } from "../../pr-watch/prWatch";
 import { useEffect, useRef, useState } from "react";
 import { GitPullRequest, Loader } from "../../../shared/ui/icons";
 import {
@@ -131,6 +132,7 @@ export function PrBar({
   const servedReads = useRef(0);
   const [polls, setPolls] = useState(0);
   const locked = stale || !confirmed;
+  const watch = usePrWatch(ref);
   const sending = useRef(false);
   // The newer of the lookup and the checks read (Mac 4.10, 16 Oct).
   const state = ref
@@ -374,6 +376,18 @@ export function PrBar({
               {settings.autoFix ? (
                 <span className="text-content/45"> · {settings.fixAttempts} of {MAX_FIX_ATTEMPTS} tries</span>
               ) : null}
+            </span>
+          </label>
+          <label className="flex items-center gap-2">
+            <Switch
+              label="Tell the agent what happens here"
+              on={!!watch}
+              disabled={!watch && (!sessionId || locked || !lookupsOn)}
+              onChange={(on) => (on && sessionId ? watchPr(ref, sessionId, cwd) : unwatchPr(ref))}
+            />
+            <span className="flex-1" title="Failed and passed checks, comments, reviews, conflicts, and the merge come to the chat as a message, and the agent goes on.">
+              Tell the agent what happens here
+              {watch && watch.chat !== sessionId ? <span className="text-content/45"> · another chat follows it</span> : null}
             </span>
           </label>
           <label className="flex items-center gap-2">
