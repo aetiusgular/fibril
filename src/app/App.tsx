@@ -521,6 +521,8 @@ import { createSessionRemover } from "../features/sessions/model/sessionRemoval"
 import { setUpWorktree } from "../features/project-commands/model/runCommands";
 import { compareProblem, consumeCompareCommand, handoffNote, modelsIn, namedModels, planNote, withoutModels } from "../features/model-handoff/model/modelMentions";
 import { useHandoffReports } from "../features/model-handoff/hooks/useHandoffReports";
+import { forgetHanded } from "../features/model-handoff/model/reports";
+import { prWatches, unwatchPr } from "../features/pr-watch/prWatch";
 import { usePrWatches } from "../features/pr-watch/usePrWatches";
 import { askForKey } from "../features/private-keys/keyRequests";
 import { useShellSettings } from "../features/chat-shell/model/shellSettings";
@@ -1051,6 +1053,8 @@ type SubmitOptions = ComposerTurnOptions & {
   appRequestId?: string;
   /** An app request that may arrive mid-turn, steering or queuing as one typed here would. */
   followsUp?: boolean;
+  /** Holds what somebody else wrote, such as an issue's title: a name in it gives no model any work. */
+  othersWords?: boolean;
   onSettled?: (outcome: ControlOutcome) => void;
   /** Generate a fresh title even when this is not the session's first turn. */
   refreshTitle?: boolean;
@@ -6804,12 +6808,16 @@ function Workspace({
           flushHarnessEvents();
           return false;
         }
-        void (async () => {
+        return (async () => {
           // Side by side in one folder they would undo each other's work.
-          const repo = await gitBranches(current.cwd).then(() => true, () => false);
+          if (!(await gitBranches(current.cwd).then(() => true, () => false))) {
+            enqueueHarnessEvent(sessionId, { type: "status", text: "Comparing needs git: each model works in a copy of the folder, and this folder is not a repository. Nothing was started." });
+            flushHarnessEvents();
+            return false;
+          }
           for (const model of models)
             await launchQuickSessionRef.current(
-              { prompt, cwd: current.cwd, harness: model.harness, model: model.id, attachments, runtimeMode: current.runtimeMode, workspaceMode: repo ? "worktree" : "current", reveal: false },
+              { prompt, cwd: current.cwd, harness: model.harness, model: model.id, attachments, runtimeMode: current.runtimeMode, workspaceMode: "worktree", reveal: false },
               crypto.randomUUID(),
               undefined,
               undefined,
@@ -6817,12 +6825,12 @@ function Workspace({
             ).catch((error) => {
               void message(`${model.name} could not start: ${error instanceof Error ? error.message : String(error)}`, { title: "Fibril", kind: "error" });
             });
+          return true;
         })();
-        return true;
       }
       // Other models this message gives work to. An approved plan has them in the request it was made for.
       const named =
-        !forApp || intent === "orchestrate" || options?.appRequestId
+        !forApp || intent === "orchestrate" || options?.appRequestId || options?.othersWords
           ? []
           : modelsIn(
               intent === "build"
@@ -8070,10 +8078,12 @@ function Workspace({
         // A bot does its tasks in its own chat, unless that is busy just now.
         const bot = botAt(automation.cwd);
         if (bot) prompt = botTaskPrompt(automation, prompt);
-        const botChat = bot?.chatId ? await ensureOpenSession(bot.chatId) : null;
-        const reused = !bot && automation.reuseSession && sessionsRef.current.find((entry) => entry.id === automation.lastSessionId);
-        const lasting = botChat || reused;
-        if (automation.ifBusy === "skip" && lasting && (lasting.busy || automationSessionReservations.current.has(lasting.id))) {
+        let botChat = bot?.chatId ? await ensureOpenSession(bot.chatId) : null;
+        const skipsBusy = () => {
+          const lasting = botChat || (!bot && automation.reuseSession && sessionsRef.current.find((entry) => entry.id === automation.lastSessionId));
+          return automation.ifBusy === "skip" && !!lasting && (!!lasting.busy || automationSessionReservations.current.has(lasting.id));
+        };
+        if (skipsBusy()) {
           await updateAutomationRun(run.id, "skipped", { error: "Its chat was busy." });
           return;
         }
@@ -8081,6 +8091,14 @@ function Workspace({
         if (!(await runMayStart(automation, run))) {
           await updateAutomationRun(run.id, "skipped", { error: CHECK_SAID_NO });
           return;
+        }
+        // The check may take a minute, in which the chat went on.
+        if (automation.onlyIf) {
+          if (bot?.chatId) botChat = await ensureOpenSession(bot.chatId);
+          if (skipsBusy()) {
+            await updateAutomationRun(run.id, "skipped", { error: "Its chat was busy." });
+            return;
+          }
         }
         const free = !!botChat && !botChat.busy && !automationSessionReservations.current.has(botChat.id);
         let session = botChat
@@ -8190,6 +8208,7 @@ function Workspace({
           submit: (onSettled) =>
             submitSession(session.id, prompt, [], {
               refreshTitle: eventRun,
+              othersWords: eventRun,
               onSettled,
             }),
           rejectionMessage:
@@ -8304,6 +8323,12 @@ function Workspace({
     const target = await ensureOpenSessionRef.current(chat);
     if (!target) return false;
     if (target.blocks.some((block) => block.appRequestId === requestId) || target.queuedMessages?.some((one) => one.id === requestId)) return true;
+    // Put away: nobody pays for a turn there, and nothing follows its work any more.
+    if ((await listSessionsByProject(target.cwd)).some((one) => one.id === chat && one.archived)) {
+      forgetHanded((one) => one.from === chat);
+      for (const watch of prWatches()) if (watch.chat === chat) unwatchPr(watch);
+      return false;
+    }
     return !!(await submitSessionRef.current(chat, text, [], { appRequestId: requestId, followsUp: true }));
   };
   useEffect(() => {

@@ -105,14 +105,19 @@ it("held: takes no model from a report or from news of a pull request", () => {
 
 it("starts no turn in a chat that was put away", async () => {
   const submit = vi.fn(async () => true);
+  const forgetHanded = vi.fn();
+  const unwatchPr = vi.fn((_: unknown) => undefined);
   const away = { ...newSession("claude", "/p", "opus"), id: "chat", archived: true };
   const tellChat = fromApp("tellChat", {
     ensureOpenSessionRef: { current: async () => away },
     submitSessionRef: { current: submit },
-    history: [{ id: "chat", archived: true }],
+    listSessionsByProject: async () => [{ id: "chat", archived: true }],
+    forgetHanded, prWatches: () => [{ chat: "chat" }, { chat: "other" }], unwatchPr,
   });
   await tellChat("chat", "It was merged.", "pr-7");
   expect(submit).not.toHaveBeenCalled();
+  expect(forgetHanded).toHaveBeenCalledOnce();
+  expect(unwatchPr.mock.calls).toEqual([[{ chat: "chat" }]]);
 });
 
 it("does not let compared models write over each other in a folder without git", async () => {
@@ -126,7 +131,7 @@ it("does not let compared models write over each other in a folder without git",
     saveRecentModelChoice: () => {}, sessionWorkCwd: () => "/notes", supportsProviderAccounts: () => false,
     gitBranches: async () => { throw new Error("not a git repository"); }, launchQuickSessionRef: { current: launch }, message: () => {},
   });
-  await submit("s", "/compare @Haiku-4.5 @Opus-5.6 rewrite notes.md");
-  await new Promise((done) => setTimeout(done, 20));
-  expect(launch.mock.calls.filter(([{ workspaceMode }]) => workspaceMode === "current").length).toBeLessThan(2);
+  // Refused, so the words go back into the box.
+  expect(await submit("s", "/compare @Haiku-4.5 @Opus-5.6 rewrite notes.md")).toBe(false);
+  expect(launch).not.toHaveBeenCalled();
 });
