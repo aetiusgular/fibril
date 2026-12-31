@@ -1,7 +1,7 @@
 use crate::ssh_askpass::Askpass;
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::process::{Child, Command, Stdio};
@@ -64,13 +64,14 @@ pub struct JobView {
 struct JobData {
     view: JobView,
     answer: Option<String>,
-    /// The question answered last with a password or passphrase, and the answer.
-    given: Option<(String, String)>,
+    /// The questions answered with a password or passphrase, and the answers.
+    /// A machine behind another one asks for two.
+    given: HashMap<String, String>,
     /// The one a connection let us in with. Setting up a machine takes several
     /// connections, and nobody should type it for each. Gone with the setup.
-    accepted: Option<(String, String)>,
+    accepted: HashMap<String, String>,
     /// It was used for the connection being made, so it is not tried twice.
-    reused: bool,
+    reused: HashSet<String>,
     /// The machine has let us in once.
     through: bool,
 }
@@ -92,9 +93,9 @@ impl Job {
                     machine: None,
                 },
                 answer: None,
-                given: None,
-                accepted: None,
-                reused: false,
+                given: HashMap::new(),
+                accepted: HashMap::new(),
+                reused: HashSet::new(),
                 through: false,
             }),
             cancelled: AtomicBool::new(false),
@@ -117,8 +118,8 @@ impl Job {
         inner.view.prompt = None;
         inner.view.page = None;
         inner.answer = None;
-        inner.given = None;
-        inner.accepted = None;
+        inner.given.clear();
+        inner.accepted.clear();
         match result {
             Ok(machine) => {
                 inner.view.message = "Connected".into();
@@ -153,10 +154,9 @@ impl Job {
     /// The machine let us in, so what was typed for it is right.
     fn signed_in(&self) {
         let mut inner = self.inner.lock().unwrap();
-        if let Some(given) = inner.given.take() {
-            inner.accepted = Some(given);
-        }
-        inner.reused = false;
+        let given = std::mem::take(&mut inner.given);
+        inner.accepted.extend(given);
+        inner.reused.clear();
         inner.through = true;
         inner.view.page = None;
     }
@@ -172,13 +172,10 @@ impl Job {
         let question = message.clone();
         {
             let mut inner = self.inner.lock().unwrap();
-            if !confirm && !inner.reused {
-                if let Some((asked, answer)) = &inner.accepted {
-                    if *asked == message {
-                        let answer = answer.clone();
-                        inner.reused = true;
-                        return Some(answer);
-                    }
+            if !confirm && !inner.reused.contains(&message) {
+                if let Some(answer) = inner.accepted.get(&message).cloned() {
+                    inner.reused.insert(message);
+                    return Some(answer);
                 }
             }
             inner.answer = None;
@@ -201,7 +198,7 @@ impl Job {
             if let Some(answer) = inner.answer.take() {
                 inner.view.prompt = None;
                 if !confirm {
-                    inner.given = Some((question, answer.clone()));
+                    inner.given.insert(question, answer.clone());
                 }
                 return Some(answer);
             }
@@ -240,12 +237,58 @@ fn lost_port(said: &str, port: u16) -> bool {
     said.lines().any(|line| line.trim_end().ends_with(&lost))
 }
 
-fn command(target: &SshTarget, interactive: bool) -> Command {
+/// How long SSH may take to reach a machine. On the way through another one,
+/// that is also the time a person has to look at the key of the one in between
+/// or to type its password.
+fn connect_seconds(interactive: bool, config: &str) -> u32 {
+    let through = config
+        .lines()
+        .filter_map(|line| line.split_once(' '))
+        .any(|(word, value)| matches!(word, "proxyjump" | "proxycommand") && value != "none");
+    if interactive && through {
+        150
+    } else {
+        15
+    }
+}
+
+fn ssh() -> Command {
+    #[allow(unused_mut)]
     let mut command = Command::new("ssh");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x08000000);
+    }
+    command
+}
+
+/// What the person's SSH config says for this machine. Connects to nothing.
+fn config_of(target: &SshTarget) -> String {
+    let mut command = ssh();
+    command.arg("-G");
+    if let Some(port) = target.port {
+        command.args(["-p", &port.to_string()]);
+    }
+    command
+        .args(["--", &target.target])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .map(|output| String::from_utf8_lossy(&output.stdout).into_owned())
+        .unwrap_or_default()
+}
+
+fn command(target: &SshTarget, interactive: bool) -> Command {
+    let mut command = ssh();
+    let config = if interactive {
+        config_of(target)
+    } else {
+        String::new()
+    };
+    let timeout = format!("ConnectTimeout={}", connect_seconds(interactive, &config));
+    command.args(["-T", "-o", &timeout]);
     command.args([
-        "-T",
-        "-o",
-        "ConnectTimeout=15",
         "-o",
         "ConnectionAttempts=1",
         "-o",
@@ -288,11 +331,6 @@ fn command(target: &SshTarget, interactive: bool) -> Command {
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x08000000);
-    }
     command
 }
 
@@ -990,7 +1028,48 @@ mod tests {
         assert_eq!(key.join().unwrap().as_deref(), Some("phrase"));
         job.complete(|| Err("done".into()));
         let inner = job.inner.lock().unwrap();
-        assert!(inner.given.is_none() && inner.accepted.is_none() && inner.answer.is_none());
+        assert!(inner.given.is_empty() && inner.accepted.is_empty() && inner.answer.is_none());
+    }
+
+    #[test]
+    fn a_machine_behind_another_asks_for_both_passwords_once() {
+        let job = Job::new();
+        let questions = ["ada@jump's password:", "ada@vm's password:"];
+        for question in questions {
+            let (asked, text) = (job.clone(), question.to_string());
+            let asking = std::thread::spawn(move || asked.prompt(text, false));
+            let prompt = loop {
+                match job.view().prompt {
+                    Some(prompt) => break prompt,
+                    None => std::thread::sleep(Duration::from_millis(5)),
+                }
+            };
+            job.answer(&prompt.id, question.to_uppercase()).unwrap();
+            asking.join().unwrap();
+        }
+        job.signed_in();
+        for _ in 0..2 {
+            for question in questions {
+                assert_eq!(
+                    job.prompt(question.into(), false),
+                    Some(question.to_uppercase())
+                );
+            }
+            job.signed_in();
+        }
+    }
+
+    /// SSH counts the time that a person takes to answer for the machine in
+    /// between as time in which the machine behind it did not answer.
+    #[test]
+    fn a_person_has_time_to_answer_for_the_machine_in_between() {
+        assert_eq!(connect_seconds(false, "proxyjump jump\n"), 15);
+        assert_eq!(connect_seconds(true, "hostname vm\nport 22\n"), 15);
+        assert_eq!(connect_seconds(true, ""), 15);
+        assert_eq!(connect_seconds(true, "hostname vm\nproxyjump jump\n"), 150);
+        assert_eq!(connect_seconds(true, "proxycommand nc -X 5 box 22\n"), 150);
+        let direct = "nohostauthenticationforproxycommand no\nproxyusefdpass no\nproxycommand none\nproxyjump none\n";
+        assert_eq!(connect_seconds(true, direct), 15);
     }
 
     #[test]
