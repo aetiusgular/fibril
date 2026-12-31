@@ -17,6 +17,7 @@ import {
 import { revealPath } from "../../../platform/tauri/fs";
 import { useProjectWorktrees } from "../hooks/useProjectWorktrees";
 import { isEqualOrInside, pathKey, prettyCwd, projectName } from "../../../shared/lib/paths";
+import { deleteMachineChat } from "../../connections/model/machineChats";
 import { isRemoteProjectPath, loadArchivedProjects, type RecentProject } from "../../projects/model/recents";
 import type { Session } from "../../sessions/model/session";
 import {
@@ -234,13 +235,14 @@ export function WorktreesPage({
         <p className="break-all text-[11px] text-content/40">
           New worktrees are created in{" "}
           {prettyCwd(
-            worktreeLocation(worktreeSettings.folder, project, data.defaultRoot) ??
-              data.defaultRoot,
+            (isRemoteProjectPath(project)
+              ? undefined
+              : worktreeLocation(worktreeSettings.folder, project, data.defaultRoot)) ?? data.defaultRoot,
           )}
           .
         </p>
       )}
-      {data && worktrees.length && !isRemoteProjectPath(project) ? <UnusedWorktrees key={project} cwd={project} liveSessions={liveSessions} onRemove={onRemove} onRemoved={refresh} /> : null}
+      {data && worktrees.length ? <UnusedWorktrees key={project} cwd={project} liveSessions={liveSessions} onRemove={onRemove} onRemoved={refresh} /> : null}
       <WorktreeSettingsFields />
       {creating && (
         <CreateWorktreeDialog
@@ -266,12 +268,13 @@ export function WorktreesPage({
             let sessionsDeleted = false;
             try {
               if (sessionIds.length && deleteSessions) {
-                if (!onDeleteSessions) {
+                if (isRemoteProjectPath(project)) {
+                  for (const id of sessionIds) await deleteMachineChat(id);
+                } else if (!onDeleteSessions) {
                   throw new Error(
                     "Sessions still use this worktree and could not be deleted.",
                   );
-                }
-                if (!(await onDeleteSessions(sessionIds))) {
+                } else if (!(await onDeleteSessions(sessionIds))) {
                   throw new Error(
                     "Some sessions could not be deleted, so the worktree was kept.",
                   );

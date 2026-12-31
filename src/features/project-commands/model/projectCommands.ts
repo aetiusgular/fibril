@@ -45,7 +45,7 @@ function isHere(url: string): boolean {
   }
 }
 
-function commandOf(one: unknown, theirs = false): ProjectCommand {
+export function commandOf(one: unknown, theirs = false): ProjectCommand {
   const { name, url, setup, wait, ...rest } = (one ?? {}) as Record<string, unknown>;
   const run = theirs ? rest.command : rest.run;
   const page = theirs ? rest.previewUrl : url;
@@ -82,9 +82,9 @@ export function parseCommands(text: string, theirs = false): Omit<ProjectCommand
 
 const reasonOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 /** The file's text, or null only when there is none. One that is there and cannot be read is no missing one. */
-async function readOrNone(path: string): Promise<string | null> {
+async function readOrNone(path: string, read = readTextFile): Promise<string | null> {
   try {
-    return await readTextFile(path);
+    return await read(path);
   } catch (error) {
     // The system's words can be in any language, its number is not.
     const code = /\(os error (\d+)\)/.exec(reasonOf(error))?.[1];
@@ -93,10 +93,10 @@ async function readOrNone(path: string): Promise<string | null> {
   }
 }
 
-export async function loadCommands(project: string): Promise<ProjectCommands> {
+export async function loadCommands(project: string, read = readTextFile): Promise<ProjectCommands> {
   for (const from of [COMMANDS_FILE, THEIRS]) {
     let text: string | null;
-    try { text = await readOrNone(joinPath(project, from)); } catch (error) { return { commands: [], problems: [`${from} could not be read: ${reasonOf(error)}`], from }; }
+    try { text = await readOrNone(joinPath(project, from), read); } catch (error) { return { commands: [], problems: [`${from} could not be read: ${reasonOf(error)}`], from }; }
     if (text !== null) return { ...parseCommands(text, from === THEIRS), from };
   }
   return { commands: [], problems: [], from: null };
@@ -138,7 +138,7 @@ export const changeCommand = (project: string, was: ProjectCommand | null, next:
 
 const KEY = "fibril.commands.allowed";
 /** What a yes was given to: any change to what runs, or when, or to the page it opens, asks again. */
-const printOf = ({ run, setup, url }: ProjectCommand) => sha256Hex(JSON.stringify([run, !!setup, ...(url ? [url] : [])]));
+export const printOf = ({ run, setup, url }: ProjectCommand) => sha256Hex(JSON.stringify([run, !!setup, ...(url ? [url] : [])]));
 function allowed(): Record<string, string[]> {
   try {
     const all: unknown = JSON.parse(localStorage.getItem(KEY) ?? "{}");

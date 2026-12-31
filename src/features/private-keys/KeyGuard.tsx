@@ -11,7 +11,7 @@ function writeInto(field: HTMLTextAreaElement, text: string) {
 }
 
 /** Holds back keys pasted into a text field inside it, as the message box does. */
-export function KeyGuard({ canSave, children }: { canSave: boolean; children: ReactNode }) {
+export function KeyGuard({ cwd, canSave = true, children }: { cwd?: string; canSave?: boolean; children: ReactNode }) {
   const [held, setHeld] = useState<readonly { field: HTMLTextAreaElement; key: HeldKeys[number] }[]>([]);
   const plain = useRef(false);
   // A field that is gone, such as a message no longer edited, takes its keys along.
@@ -37,7 +37,7 @@ export function KeyGuard({ canSave, children }: { canSave: boolean; children: Re
       {children}
       {[...new Set(held.map(({ field }) => field))].map((field, at) => {
         const keys = held.filter((one) => one.field === field).map(({ key }) => key);
-        return <PastedKeys key={at} keys={keys} canSave={canSave} onInsert={(text, used) => { drop(used); writeInto(field, text); }} onDrop={() => drop(keys)} />;
+        return <PastedKeys key={at} keys={keys} cwd={cwd} canSave={canSave} onInsert={(text, used) => { drop(used); writeInto(field, text); }} onDrop={() => drop(keys)} />;
       })}
     </div>
   );

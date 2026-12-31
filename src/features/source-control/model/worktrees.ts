@@ -45,6 +45,18 @@ export function setMachineWorktrees(make: WorktreeMaker) {
   makeOnMachine = make;
 }
 
+/** Old worktrees of projects on another machine. */
+export type WorktreeCare = {
+  /** On the machine's own clock. */
+  unused: (cwd: string, days: number) => Promise<UnusedWorktree[]>;
+  check: (cwd: string, path: string, force: boolean) => Promise<void>;
+  remove: (cwd: string, path: string, force: boolean, keepSessions: boolean) => Promise<{ sessionIds: string[]; projectCwd: string }>;
+};
+let careOnMachine: WorktreeCare | undefined;
+export function setMachineWorktreeCare(care: WorktreeCare) {
+  careOnMachine = care;
+}
+
 export async function createWorktree(
   cwd: string,
   branch: string,
@@ -139,10 +151,13 @@ export async function removeWorktree(
   force = false,
   keepSessions = false,
 ) {
-  const result = await invoke<{ sessionIds: string[]; projectCwd: string }>(
-    "git_worktree_remove",
-    { cwd, path, force, keepSessions },
-  );
+  const result =
+    careOnMachine && isRemoteProjectPath(cwd)
+      ? await careOnMachine.remove(cwd, path, force, keepSessions)
+      : await invoke<{ sessionIds: string[]; projectCwd: string }>(
+          "git_worktree_remove",
+          { cwd, path, force, keepSessions },
+        );
   notifyGitChanged();
   return result;
 }
@@ -170,16 +185,17 @@ export async function removeOrchestrationBranch(
 export type UnusedWorktree = { path: string; branch: string | null; usedAt: number; ours: boolean; keep: string | null };
 const DAY = 24 * 60 * 60_000;
 /** The worktrees nobody used for that many days, and why some of them stay. */
-export const unusedWorktrees = (cwd: string, days: number, now = Date.now()) => {
+export const unusedWorktrees = (cwd: string, days: number, now = Date.now()): Promise<UnusedWorktree[]> => {
+  if (careOnMachine && isRemoteProjectPath(cwd)) return careOnMachine.unused(cwd, days);
   const { folder } = loadWorktreeSettings();
   return invoke<UnusedWorktree[]>("git_worktrees_unused", { cwd, before: now - days * DAY, ...(folder ? { folder } : {}) });
 };
 
-type RemoveUnused = { days: number; inUse: (path: string) => boolean; remove: (cwd: string, path: string, force: boolean, keepSessions: boolean) => Promise<unknown> };
+type RemoveUnused = { days: number; inUse: (path: string) => boolean; remove: (cwd: string, path: string, force: boolean, keepSessions: boolean) => Promise<unknown>; look?: (cwd: string, days: number) => Promise<UnusedWorktree[]> };
 export const OPEN_CHAT = "An open chat works in it";
 /** Removes a worktree that was found unused, unless it may not go any more: a file or a chat can have come since. */
-export async function removeUnused(cwd: string, path: string, { days, inUse, remove }: RemoveUnused): Promise<void> {
-  const tree = (await unusedWorktrees(cwd, days)).find((one) => pathKey(one.path) === pathKey(path));
+export async function removeUnused(cwd: string, path: string, { days, inUse, remove, look = unusedWorktrees }: RemoveUnused): Promise<void> {
+  const tree = (await look(cwd, days)).find((one) => pathKey(one.path) === pathKey(path));
   const keep = !tree ? "It is gone or was used just now" : inUse(path) ? OPEN_CHAT : tree.keep;
   if (keep) throw new Error(`${keep}.`);
   // Never by force: the app looks once more, and refuses when something changed since.
@@ -193,17 +209,17 @@ export async function removeUnused(cwd: string, path: string, { days, inUse, rem
  */
 export async function tidyWorktrees(
   projects: readonly string[],
-  { days, inUse, remove }: RemoveUnused,
+  { days, inUse, remove, look = unusedWorktrees }: RemoveUnused,
 ): Promise<number> {
   if (!(days > 0)) return 0;
   let gone = 0;
   const seen = new Set<string>();
   for (const cwd of projects) {
     if (isRemoteProjectPath(cwd)) continue;
-    for (const tree of await unusedWorktrees(cwd, days).catch(() => [])) {
+    for (const tree of await look(cwd, days).catch(() => [])) {
       if (tree.keep || !tree.ours || seen.has(pathKey(tree.path)) || inUse(tree.path)) continue;
       seen.add(pathKey(tree.path));
-      await removeUnused(cwd, tree.path, { days, inUse, remove }).then(() => { gone += 1; }, (error) => console.debug("[fibril] worktree stays", tree.path, error));
+      await removeUnused(cwd, tree.path, { days, inUse, remove, look }).then(() => { gone += 1; }, (error) => console.debug("[fibril] worktree stays", tree.path, error));
     }
   }
   return gone;
@@ -211,7 +227,9 @@ export async function tidyWorktrees(
 
 /** Read-only preflight; final removal must still recheck for new blockers. */
 export const checkWorktreeRemoval: RemoveWorktree = (cwd, path, force) =>
-  invoke("git_worktree_check_remove", { cwd, path, force });
+  careOnMachine && isRemoteProjectPath(cwd)
+    ? careOnMachine.check(cwd, path, force)
+    : invoke("git_worktree_check_remove", { cwd, path, force });
 
 /** Removed outside the app. A missing parent is more likely an unmounted volume. */
 export async function worktreeDeletedExternally(path: string) {

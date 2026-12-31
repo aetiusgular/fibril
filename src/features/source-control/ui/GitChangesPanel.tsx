@@ -70,6 +70,7 @@ import type { HelperTarget } from "../../../integrations/harness/core/helperProm
 import { prContentFromRange } from "../model/prFallback";
 import { ReviewSection } from "../../code-review/ui/ReviewSection";
 import { PrBar } from "../../pr-bar/ui/PrBar";
+import { PrWatchThere } from "../../pr-watch/PrWatchThere";
 import { recordInboxSelfActivity } from "../../inbox/model/inboxSelfActivity";
 import {
   loadChangesView,
@@ -110,6 +111,8 @@ type Props = {
   cwd: string;
   enabled: boolean;
   textHarness?: HelperTarget;
+  /** The chat in front, by its ID on its machine. */
+  chat?: string;
   selectedPath?: string;
   selectedKind?: GitFileDiffKind;
   selectedSha?: string;
@@ -122,6 +125,7 @@ export function GitChangesPanel({
   cwd,
   enabled,
   textHarness,
+  chat,
   selectedPath,
   selectedKind,
   onOpenFile,
@@ -259,6 +263,7 @@ export function GitChangesPanel({
       <ChangedFiles
         cwd={cwd}
         textHarness={textHarness}
+        chat={chat}
         index={index}
         files={files}
         selected={selectedPath}
@@ -283,6 +288,7 @@ export function GitChangesPanel({
 function ChangedFiles({
   cwd,
   textHarness,
+  chat,
   index,
   files,
   selected,
@@ -297,6 +303,8 @@ function ChangedFiles({
 }: {
   cwd: string;
   textHarness?: HelperTarget;
+  /** The chat in front, by its ID on its machine. */
+  chat?: string;
   index: GitDiffIndex | null;
   files: GitChangedFile[];
   selected?: string;
@@ -803,6 +811,7 @@ function ChangedFiles({
             reloadPr={reloadPr}
           />
         ) : null}
+        {pr?.url && isRemoteProjectPath(cwd) ? <PrWatchThere key={pr.url} cwd={cwd} chat={chat} url={pr.url} /> : null}
         {!isRemoteProjectPath(cwd) ? (
           <ReviewSection
             cwd={cwd}

@@ -6,6 +6,8 @@ type Props = {
   cwd: string;
   enabled: boolean;
   textHarness?: HelperTarget;
+  /** The chat in front, by its ID on its machine. None on this computer. */
+  chat?: string;
   selectedPath?: string;
   selectedKind?: GitFileDiffKind;
   selectedSha?: string;
@@ -18,6 +20,7 @@ export function SourceControl({
   cwd,
   enabled,
   textHarness,
+  chat,
   selectedPath,
   selectedKind,
   selectedSha,
@@ -32,6 +35,7 @@ export function SourceControl({
         cwd={cwd}
         enabled={enabled}
         textHarness={textHarness}
+        chat={chat}
         selectedPath={selectedPath}
         selectedKind={selectedKind}
         selectedSha={selectedSha}

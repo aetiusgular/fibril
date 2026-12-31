@@ -1,6 +1,9 @@
 import { useRef, useState } from "react";
 import { isEqualOrInside, prettyCwd, projectName } from "../../../shared/lib/paths";
+import { remoteTabCwd } from "../../connections/model/connections";
+import { parseRemotePath, remotePath } from "../../connections/model/remoteProjects";
 import type { Session } from "../../sessions/model/session";
+import "../model/machineWorktrees";
 import { OPEN_CHAT, type RemoveWorktree, removeUnused, type UnusedWorktree, unusedWorktrees } from "../model/worktrees";
 
 const DAYS = 14;
@@ -10,7 +13,13 @@ const BUTTON = "h-7.5 rounded-md bg-content/8 px-2.5 text-[12px] hover:bg-conten
 export function UnusedWorktrees({ cwd, liveSessions = [], onRemove, onRemoved }: { cwd: string; liveSessions?: readonly Session[]; onRemove: RemoveWorktree; onRemoved: () => unknown }) {
   const live = useRef(liveSessions);
   live.current = liveSessions;
-  const inUse = (path: string) => live.current.some((session) => !session.worktreeRemoved && isEqualOrInside(session.worktreeCwd || session.cwd, path));
+  // The tab of a chat on a machine stands in the project. The chat itself can work in a worktree.
+  const workCwd = ({ id, cwd, worktreeCwd }: Session) => {
+    const there = parseRemotePath(cwd);
+    const own = there && remoteTabCwd(cwd, id);
+    return own ? remotePath(there.environmentId, own) : worktreeCwd || cwd;
+  };
+  const inUse = (path: string) => live.current.some((session) => !session.worktreeRemoved && isEqualOrInside(workCwd(session), path));
   const [found, setFound] = useState<UnusedWorktree[] | null>(null);
   const [left, setLeft] = useState<ReadonlySet<string>>(new Set());
   const [busy, setBusy] = useState(false);
@@ -21,7 +30,7 @@ export function UnusedWorktrees({ cwd, liveSessions = [], onRemove, onRemoved }:
       setFound(await unusedWorktrees(cwd, DAYS));
       setLeft(new Set());
     } catch (error) {
-      setNotes([String(error)]);
+      setNotes([error instanceof Error ? error.message : String(error)]);
     }
     setBusy(false);
   };

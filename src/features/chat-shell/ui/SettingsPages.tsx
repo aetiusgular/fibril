@@ -19,7 +19,9 @@ import { isTopic, saveShellSettings, setCapability, useShellSettings, type Alert
 import { sendToPhone } from "../model/phone";
 import { loadUsage, resetLabel, shortCount, startOfDay, turnIsLocal, usageBy, usageByDay, type UsageTurn } from "../model/usage";
 import { costByModel, dollars, loadPrices } from "../../usage-cost/usageCost";
+import { loadMachineUsage, type MachineTurn, type MachineUsage, onceEach } from "../../usage-cost/machineUsage";
 import type { RateTable } from "../../usage-cost/usagePricing";
+import { useRemoteMachines } from "../../connections/model/connections";
 import type { ShellProject } from "./ChatSidebar";
 import { ShellIcon } from "./ShellIcon";
 
@@ -254,8 +256,15 @@ export function NotificationSettings() {
 
 const PROVIDER: Record<RateLimitProvider, string> = { claude: "Claude", codex: "Codex", opencode: "OpenCode", devin: "Devin" };
 
+type CountedTurn = UsageTurn & Partial<Pick<MachineTurn, "local" | "name">>;
+const countsAsLocal = (turn: CountedTurn) => turn.local ?? turnIsLocal(turn);
+const together = (names: readonly string[]) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0]);
+
 export function UsageSettings({ providers, projectOf }: { providers: readonly RateLimitProvider[]; projectOf: (cwd: string) => ShellProject | null }) {
-  const [turns, setTurns] = useState<UsageTurn[] | null>(null);
+  const [here, setTurns] = useState<UsageTurn[] | null>(null);
+  const { machines } = useRemoteMachines();
+  const [there, setThere] = useState<MachineUsage | null>(null);
+  const turns = useMemo(() => here && onceEach<CountedTurn>(here, there?.turns ?? []), [here, there]);
   const [error, setError] = useState<string | null>(null);
   const [, tick] = useState(0);
   const now = useMemo(() => Date.now(), []);
@@ -268,13 +277,20 @@ export function UsageSettings({ providers, projectOf }: { providers: readonly Ra
     loadUsage(startOfDay(now, count - 1)).then((found) => { if (!gone) setTurns(found); }, (reason: unknown) => { if (!gone) setError(String(reason)); });
     return () => { gone = true; };
   }, [now, count]);
+  useEffect(() => {
+    setThere(null);
+    if (!machines.length) return;
+    let gone = false;
+    void loadMachineUsage(machines, startOfDay(now, count - 1)).then((found) => { if (!gone) setThere(found); });
+    return () => { gone = true; };
+  }, [machines, now, count]);
   const estimate = () => {
     setPrices("loading");
     setPriceError(null);
     loadPrices().then(setPrices, (reason: unknown) => { setPrices(null); setPriceError(String(reason)); });
   };
   const table = prices === "loading" ? null : prices;
-  const models = useMemo(() => costByModel(turns ?? [], table, turnIsLocal), [turns, table]);
+  const models = useMemo(() => costByModel(turns ?? [], table, countsAsLocal), [turns, table]);
   const total = models.reduce((sum, row) => sum + (row.usd ?? 0), 0);
   useEffect(() => {
     // An answer without numbers can be from before you signed in, so ask again.
@@ -283,9 +299,9 @@ export function UsageSettings({ providers, projectOf }: { providers: readonly Ra
     return subscribeRateLimits(() => tick((n) => n + 1));
   }, [providers]);
   const limits = Object.values(getAllRateLimits()).filter((entry) => providers.includes(entry.provider) && (entry.session || entry.weekly || entry.monthly));
-  const days = usageByDay(turns ?? [], now, count);
+  const days = usageByDay(turns ?? [], now, count, countsAsLocal);
   const most = Math.max(1, ...days.flatMap((day) => [day.local, day.hosted]));
-  const rows = usageBy(turns ?? [], (turn) => projectOf(turn.cwd)?.key ?? "");
+  const rows = usageBy(turns ?? [], (turn) => projectOf(turn.cwd)?.key ?? "", countsAsLocal);
   const byKey = new Map((turns ?? []).map((turn) => { const own = projectOf(turn.cwd); return [own?.key ?? "", own] as const; }));
   return (
     <>
@@ -349,7 +365,11 @@ export function UsageSettings({ providers, projectOf }: { providers: readonly Ra
           : <button type="button" disabled={prices === "loading"} onClick={estimate} title="Reads LiteLLM's public price list from GitHub. Nothing about your use is sent." className="mt-3 h-8 cursor-default rounded-lg bg-cs-raised px-3 text-[13px] outline-none hover:bg-cs-selected focus-visible:ring-2 focus-visible:ring-cs-local disabled:opacity-50">{prices === "loading" ? "Reading prices…" : "Estimate the cost at API prices"}</button>
       ) : null}
       {priceError ? <p role="alert" className="pt-2 text-[13px] text-cs-bad">{priceError}</p> : null}
-      <p className="py-4 text-xs text-cs-faint">Counted from the chats on this computer. Input read from a cache is not in the token counts.</p>
+      <p className="py-4 text-xs text-cs-faint">
+        Counted from the chats on this computer{there?.names.length ? ` and on ${together(there.names)}` : ""}. Input read from a cache is not in the token counts.
+        {there?.asleep.length ? ` ${together(there.asleep)} did not answer, so ${there.asleep.length > 1 ? "their turns are" : "its turns are"} not in it.` : ""}
+        {there?.outdated.map((name) => ` ${name} is not in it. Update its program under Settings, Machines.`)}
+      </p>
     </>
   );
 }
