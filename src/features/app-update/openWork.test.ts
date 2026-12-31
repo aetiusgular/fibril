@@ -84,13 +84,11 @@ it("names chats that work, wait for an answer, or send their next message", asyn
   expect(work.join()).toMatch(/Works.*Asks.*Next/);
 });
 
-it("does not wait for a chat on another machine, but for text typed to it", async () => {
+it("does not wait for a chat on another machine", async () => {
   const there = chat("There", { cwd: "remote://oslo/home/ada/kit", busy: true });
   show([there]);
   await mount();
   expect(await findWork()).toEqual([]);
-  setComposerDraft(there.id, "half a thought");
-  expect((await findWork()).join()).toContain("There");
 });
 
 it("names what a terminal runs, and skips one that is gone", async () => {
@@ -105,7 +103,7 @@ it("names what a terminal runs, and skips one that is gone", async () => {
   expect(work[0]).toMatch(/vite.*kit/);
 });
 
-it("counts typed text and attached files, and says when a pasted picture is not kept", async () => {
+it("names a message only when a pasted picture in it would be lost, since text and files come back", async () => {
   const [typed, blank, files] = [chat("Typed"), chat("Blank"), chat("Files")];
   setComposerDraft(typed.id, "text");
   setComposerDraft(blank.id, "  \n");
@@ -113,9 +111,8 @@ it("counts typed text and attached files, and says when a pasted picture is not 
   show([typed, blank, files]);
   await mount();
   const work = await findWork();
-  expect(work).toHaveLength(2);
-  expect(work[0]).toMatch(/Typed.*text is kept/);
-  expect(work[1]).toMatch(/Files.*pictures are not/);
+  expect(work).toHaveLength(1);
+  expect(work[0]).toMatch(/Files/);
 });
 
 it("asks every window that holds chats, and takes silence for work", async () => {
@@ -163,7 +160,7 @@ it("brings back text whose chat would not open again", async () => {
   box.value = "a side question";
   show([page, second, open, old], { tabs: [newTab(second.id), newTab(open.id)], reopens: (tab) => tab.focusedId === open.id });
   await mount();
-  expect(await findWork()).toHaveLength(5);
+  expect(await findWork()).toEqual([]);
   expect(await saveWindows()).toBe(true);
   // Saved twice, brought back once.
   expect(await saveWindows()).toBe(true);

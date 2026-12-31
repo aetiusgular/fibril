@@ -18,6 +18,7 @@
     "check:web": "vitest run && tsc --noEmit && node --test scripts/update-feed.test.mjs && npm run test:host",
     "check:rust": "cargo fmt --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test",
     "set-version": "node scripts/bump-version.mjs",
+    "with-updates": "node scripts/with-updates.mjs",
     "update-feed": "node scripts/update-feed.mjs",
     "tauri": "node scripts/tauri.mjs",
     "tauri:stable": "node scripts/tauri.mjs dev --no-watch --config src-tauri/tauri.stable.conf.json",

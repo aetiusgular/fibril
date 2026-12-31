@@ -6,7 +6,7 @@ import { getPtyStatus } from "../../platform/tauri/pty";
 import { isBlankSession } from "../projects/model/projectReturn";
 import type { ProjectTerminalDock } from "../projects/model/projectTerminal";
 import { isRemoteProjectPath } from "../projects/model/recents";
-import { clearComposerDraft, getComposerDraft, getComposerFiles, getComposerPaths, setComposerDraft } from "../sessions/model/draftCache";
+import { clearComposerDraft, getComposerDraft, getComposerFiles, setComposerDraft } from "../sessions/model/draftCache";
 import { isPreparingHandoff } from "../sessions/model/handoff";
 import { isInFlightSession } from "../sessions/model/inFlight";
 import { canDispatchQueuedHead } from "../sessions/model/messageQueue";
@@ -111,13 +111,11 @@ async function workHere(open: OpenWorkspace): Promise<string[]> {
       return running ? [`${running} in the terminal “${terminalTabLabel(file)}”`] : [];
     }),
   );
-  const texts = open.sessions.flatMap((session) => {
-    const files = getComposerFiles(session.id);
-    if (!getComposerDraft(session.id)?.trim() && !files.length && !getComposerPaths(session.id).length) return [];
-    const kept = files.some((file) => !file.path) ? "the text is kept, pasted pictures are not" : "the text is kept";
-    return [`Your unsent message in ${named(session)} (${kept})`];
-  });
-  return [...chats, ...commands.flat(), ...texts, ...looseTexts(open).map(() => "Your unsent side question (the text comes back in a new chat)")];
+  // Text comes back, and files by their path. A pasted picture has none.
+  const pictures = open.sessions
+    .filter((session) => getComposerFiles(session.id).some((file) => !file.path))
+    .map((session) => `The pasted picture in your unsent message in ${named(session)}`);
+  return [...chats, ...commands.flat(), ...pictures];
 }
 
 /**
