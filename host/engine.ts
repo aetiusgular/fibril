@@ -704,7 +704,7 @@ export class HostEngine {
     this.news(saved, "gaveUp");
   }
 
-  command(raw: unknown, unasked?: "cutOff" | "lookAgain" | "automatic"): CommandReceipt {
+  command(raw: unknown, unasked?: "cutOff" | "lookAgain" | "automatic" | "scheduled"): CommandReceipt {
     if (this.closing) throw new Error("Host is stopping");
     const command = parseCommand(raw);
     const signature = createHash("sha256")
@@ -947,6 +947,7 @@ export class HostEngine {
               : (waiting?.text ?? again?.text ?? command.text);
           const planned = waiting ?? again;
           const automatic = planned?.automatic;
+          const goesOn = unasked === "cutOff" || unasked === "lookAgain";
           const intent =
             command.type === "send"
               ? planned
@@ -1018,7 +1019,7 @@ export class HostEngine {
             // Nobody would see it work, or ask, in there.
             archived: false,
             cutOff: undefined,
-            unattended: unasked ? (value.unattended ?? 0) + 1 : waiting ? value.unattended : undefined,
+            unattended: goesOn ? (value.unattended ?? 0) + 1 : waiting ? value.unattended : undefined,
             session: {
               ...(waiting
                 ? dequeueQueuedMessage(value.session, waiting.id)
@@ -1028,7 +1029,8 @@ export class HostEngine {
               // In the same step as its turn begins, so it can never come twice.
               ...(unasked === "lookAgain" ? { lookAgain: undefined } : {}),
               // What waited for the turn that was cut off goes out after this one.
-              ...(unasked && value.session.queuedMessages?.length ? { queueStatus: "active" as const } : {}),
+              // The same once the person's failed message is sent again.
+              ...((goesOn || again) && value.session.queuedMessages?.length ? { queueStatus: "active" as const } : {}),
               pendingQuestion: undefined,
               title:
                 firstTurn && placeholderTitle
@@ -1061,6 +1063,7 @@ export class HostEngine {
                   ...(intent === "plan" ? { intent } : {}),
                   ...(waiting?.stopped ? { aside: true } : {}),
                   ...(automatic ? { automatic } : {}),
+                  ...(unasked ? { unasked: true } : {}),
                   startedAt: Date.now(),
                   turnModel: {
                     harness: value.session.harness,

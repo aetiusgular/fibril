@@ -47,6 +47,17 @@ describe("a message that a program sent", () => {
     expect(mine.textContent).not.toContain("Automatic message");
   });
 
+  it("says that it waits for a plan, and the person's own does not", () => {
+    const nothing = () => {};
+    show(createElement(WaitingBubbles, {
+      messages: [{ id: "1", text: "Lane 2 is done", attachments: [], automatic: true }, { id: "2", text: "Mine", attachments: [] }], planWaits: true,
+      onDelete: nothing, onEdit: nothing, onEditingChange: nothing, onSendNow: nothing, onResume: nothing, onLeave: nothing,
+    }));
+    const [automatic, mine] = container.querySelectorAll("[data-waiting-message]");
+    expect(automatic.textContent).toContain("Waits until you decide on the plan");
+    expect(mine.textContent).not.toContain("plan");
+  });
+
   it("is not said to be the person's to an agent that lost the conversation", () => {
     const recap = conversationRecap({ harness: "codex", blocks });
     expect(recap).toMatch(/## You\n\nWork on it/);

@@ -321,7 +321,7 @@ export class HostTasks {
     const lasting = task.sessionId;
     if (lasting && this.store.has(lasting) && this.store.session(lasting).status !== "running") {
       this.keepRun({ ...run, status: "running", startedAt: Date.now(), sessionId: lasting });
-      this.engine.command({ type: "send", commandId: `task-send-${run.id}`, sessionId: lasting, text: task.prompt });
+      this.engine.command({ type: "send", commandId: `task-send-${run.id}`, sessionId: lasting, text: task.prompt }, "scheduled");
       return;
     }
     const project = this.store.project(task.projectId);
@@ -349,7 +349,7 @@ export class HostTasks {
       ...(own ? { worktreeCwd: own.path, autoWorktreeBranch: branch } : {}),
     });
     this.keepRun({ ...run, status: "running", startedAt: Date.now(), sessionId });
-    this.engine.command({ type: "send", commandId: `task-send-${run.id}`, sessionId, text: task.prompt });
+    this.engine.command({ type: "send", commandId: `task-send-${run.id}`, sessionId, text: task.prompt }, "scheduled");
   }
 
   private settled(sessionId: string, end: { error?: string; cancelled: boolean }): void {

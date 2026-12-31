@@ -90,6 +90,8 @@ export type PreambleRequest = {
   commandFirst: boolean;
   /** The chat runs on another machine, so nothing local-only goes with it. */
   elsewhere?: boolean;
+  /** An instruction that can't be read is an error, and not left out. */
+  strict?: boolean;
 };
 
 export type PreparedPreamble = {
@@ -194,18 +196,19 @@ export async function gatherPreambleParts(
   today = memoryDate(),
 ): Promise<PreamblePart[]> {
   const { session, project } = request;
+  const read = <T,>(load: () => Promise<T>) => (request.strict ? load() : safe<T | undefined>(load, undefined));
   const memoryOff = chatContextPrefs(session.id).memoryOff === true;
   const [global, notes, memory] = await Promise.all([
-    safe(() => readGlobalContext("instructions.md"), undefined),
+    read(() => readGlobalContext("instructions.md")),
     project
-      ? safe(() => readProjectContext(project, "notes.md"), undefined)
+      ? read(() => readProjectContext(project, "notes.md"))
       : undefined,
     project && !memoryOff
       ? safe(() => readProjectContext(project, "MEMORY.md"), undefined)
       : undefined,
   ]);
   const parts = instructionParts(global?.text, notes?.text);
-  const pinned = project ? await safe(() => pinnedPart(project), undefined) : undefined;
+  const pinned = project ? await read(() => pinnedPart(project)) : undefined;
   if (pinned) parts.push(pinned);
   if (request.operatorBlock)
     parts.push({
@@ -349,6 +352,7 @@ export async function prepareSessionPreamble(
 export async function machinePreamble(
   session: PreambleSession,
   project: string,
+  strict = false,
 ): Promise<HostPreamble | undefined> {
   const parts = (
     await gatherPreambleParts({
@@ -356,6 +360,7 @@ export async function machinePreamble(
       project,
       commandFirst: false,
       elsewhere: true,
+      strict,
     })
   ).filter((part) => INSTRUCTION_IDS.has(part.id));
   const budget = preambleBudget(
