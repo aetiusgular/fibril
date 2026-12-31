@@ -335,9 +335,9 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
                 <button type="button" data-scheduled-run={run.status} disabled={!run.sessionId} onClick={() => run.sessionId && onOpenChat(run.sessionId)} className="grid min-h-10 w-full cursor-default grid-cols-[14px_200px_minmax(0,1fr)_110px] items-center gap-2 text-left text-[13px] outline-none enabled:hover:bg-cs-side focus-visible:bg-cs-side">
                   <span aria-hidden className={`size-2 rounded-full ${waits(run) ? "bg-cs-wait" : run.status === "failed" ? "bg-cs-bad" : run.status === "succeeded" ? "bg-cs-ok" : run.status === "running" ? "border-2 border-cs-text" : "border-2 border-cs-faint"}`} />
                   <span className="truncate">{taskOf(run.automationId)?.name}</span>
-                  <span className="min-w-0">
+                  <span className={`min-w-0 ${late ? "py-1.5" : ""}`}>
                     <span className={`block truncate ${waits(run) ? "text-cs-wait" : "text-cs-muted"}`}>{wordsFor(run)}</span>
-                    {late ? <span className="block pb-1.5 text-xs text-cs-faint">{late}</span> : null}
+                    {late ? <span className="block text-xs text-cs-faint">{late}</span> : null}
                   </span>
                   <span className="text-right text-xs text-cs-faint">{whenLabel(run.startedAt ?? run.createdAt)}</span>
                 </button>
