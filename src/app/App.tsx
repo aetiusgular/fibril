@@ -522,7 +522,7 @@ import {
 } from "../features/sessions/model/quoteDraft";
 import { createSessionRemover } from "../features/sessions/model/sessionRemoval";
 import { setUpWorktree } from "../features/project-commands/model/runCommands";
-import { compareProblem, consumeCompareCommand, editedNames, handoffNote, modelsIn, modelsOf, namedModels, planNote, typedNames, withoutModels } from "../features/model-handoff/model/modelMentions";
+import { compareProblem, consumeCompareCommand, editedNames, handoffNote, modelsIn, modelsOf, namedModels, planNames, planNote, typedNames, withoutModels } from "../features/model-handoff/model/modelMentions";
 import { useHandoffReports } from "../features/model-handoff/hooks/useHandoffReports";
 import { appsOwnRequest, forgetHanded } from "../features/model-handoff/model/reports";
 import { prWatches, unwatchPr } from "../features/pr-watch/prWatch";
@@ -6737,7 +6737,10 @@ function Workspace({
         : draftCleared;
       // The models that the person named. Retry sends the text as it was, and the pencil a changed one.
       const before = options?.resendEdited ? lastUserTurnBlock(current.blocks) : undefined;
-      const names = !before ? options?.names : options?.names ? editedNames(text, before) : before.names;
+      const names =
+        options?.intent === "build"
+          ? planNames(current.blocks, options.planBlockId)
+          : !before ? options?.names : consumeOperatorCommand(text).text.trim() === before.text.trim() ? before.names : editedNames(text, before);
       const editedResend = options?.resendEdited
         ? createEditedResendAttempt(current, options.onResendRejected)
         : undefined;
@@ -6833,7 +6836,7 @@ function Workspace({
         !current.inboxAsk &&
         !remoteProjectFor(current.cwd) &&
         !orchestrator.run(sessionId);
-      const compare = forApp && intent === "default" && (options?.names || options?.onSettled) ? consumeCompareCommand(submittedText) : null;
+      const compare = forApp && intent === "default" && ((before ? names?.length : options?.names) || options?.onSettled) ? consumeCompareCommand(submittedText) : null;
       // A task has nobody who would look at the answers.
       if (compare?.matched && options?.onSettled) {
         enqueueHarnessEvent(sessionId, { type: "status", text: "/compare works in a chat, not in a scheduled task." });
@@ -6870,6 +6873,9 @@ function Workspace({
               void message(`${model.name} could not start: ${error instanceof Error ? error.message : String(error)}`, { title: "Fibril", kind: "error" });
             });
           if (!started) editedResend?.reject();
+          // Its place in line is given up, or it would be sent again and again.
+          else if (options?.queuedMessageId)
+            updateSessionState(sessionsRef, setSessions, (prev) => prev.map((entry) => (entry.id === sessionId ? dequeueQueuedMessage(entry, options.queuedMessageId!) : entry)));
           return started > 0;
         })();
       }
@@ -6877,7 +6883,7 @@ function Workspace({
       const named =
         !forApp || intent === "orchestrate"
           ? []
-          : modelsOf(intent === "build" ? current.blocks.filter((block) => block.role === "user" && block.intent === "plan").pop()?.names : names);
+          : modelsOf(names);
       const handsOver = named.length > 0 && intent !== "plan";
       if (
         operatorCommand.matched &&

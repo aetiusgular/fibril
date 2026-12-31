@@ -9,6 +9,7 @@ import {
 } from "react";
 import { isBlankSession } from "../../features/projects/model/projectReturn";
 import { sameProjectPath } from "../../features/projects/model/recents";
+import { getComposerDraft, getComposerFiles } from "../../features/sessions/model/draftCache";
 import type { Session } from "../../features/sessions/model/session";
 
 /**
@@ -41,6 +42,7 @@ export function useProjectDraft({
   const shown = useRef(id);
   shown.current = id;
   const sending = useRef(new Set<string>());
+  const written = useRef(new Set<string>());
   const draft = path
     ? sessions.find(
         (session) =>
@@ -52,13 +54,20 @@ export function useProjectDraft({
   const missing = !!path && !draft;
   useEffect(() => {
     if (!missing || !path) return;
-    const session = create(path);
-    const old = id && !sending.current.has(id) ? id : null;
+    // What was typed on a project's page waits there for the person.
+    const back = sessions.find(
+      (one) => written.current.has(one.id) && !sending.current.has(one.id) && isBlankSession(one) && sameProjectPath(one.cwd, path),
+    );
+    const session = back ?? create(path);
+    const keeps = !!id && (!!getComposerDraft(id)?.trim() || getComposerFiles(id).length > 0);
+    if (id && keeps) written.current.add(id);
+    written.current.delete(session.id);
+    const old = id && !keeps && !sending.current.has(id) ? id : null;
     if (old) held.current.delete(old);
     held.current.add(session.id);
     setSessions((prev) => [
       ...prev.filter((entry) => entry.id !== old || !isBlankSession(entry)),
-      session,
+      ...(prev.some((entry) => entry.id === session.id) ? [] : [session]),
     ]);
     setId(session.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps

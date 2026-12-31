@@ -47,10 +47,10 @@ export type WaitingEdit = { text?: string; names?: string[]; hold?: boolean } | 
 export function editWaiting(session: Session, messageId: string, edit: WaitingEdit): Session {
   if (!edit) return dequeueQueuedMessage(session, messageId);
   const { text, names, hold } = edit;
-  // Written anew by the person, it is the person's.
+  // Written anew by the person, it is the person's. One that names a model starts a turn of its own.
   const anew = text !== undefined && text !== session.queuedMessages?.find(({ id }) => id === messageId)?.text;
   return {
-    ...change(messageId, { ...(text === undefined ? {} : { text, names }), ...(anew ? { automatic: undefined } : {}), handed: undefined, error: undefined })(session),
+    ...change(messageId, { ...(text === undefined ? {} : { text, names }), ...(anew ? { automatic: undefined } : {}), ...(names?.length ? { soon: undefined } : {}), handed: undefined, error: undefined })(session),
     editingQueuedMessageId: hold
       ? messageId
       : session.editingQueuedMessageId === messageId

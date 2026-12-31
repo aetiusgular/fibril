@@ -43,10 +43,26 @@ export function modelsIn(text: string, models: readonly NamedModel[]): NamedMode
 /** The names of models in what the person typed. They go along with the message: later its text may hold somebody else's words too. */
 export const typedNames = (text: string): string[] => modelsIn(text, namedModels()).map(({ handle }) => handle);
 /** The same for a message the person changed. A name that stood there before counts only if it was theirs then. */
-export const editedNames = (text: string, was: { text: string; names?: readonly string[] }): string[] => {
-  const before = typedNames(was.text);
-  return typedNames(text).filter((name) => was.names?.includes(name) || !before.includes(name));
+export const editedNames = (text: string, was: NamedText): string[] => {
+  const count = (where: string, name: string) => withoutCode(where).toLowerCase().split(`@${name.toLowerCase()}`).length - 1;
+  // Where both name the same model, fewer than before means the person took theirs out.
+  return typedNames(text).filter((name) => {
+    const more = count(text, name) - count(was.text, name);
+    return was.names?.includes(name) ? more >= 0 : more > 0;
+  });
 };
+/** A text, and which of the names in it are the person's. */
+export type NamedText = { text: string; names?: readonly string[] };
+/** The models a plan is for: those of its request, or of the one before it when that asked only for a change. */
+export function planNames(blocks: readonly { id: string; role: string; intent?: string; names?: string[] }[], planBlockId?: string): string[] | undefined {
+  const at = blocks.findIndex(({ id }) => id === planBlockId);
+  for (const block of blocks.slice(0, at < 0 ? undefined : at).reverse()) {
+    if (block.role !== "user") continue;
+    if (block.intent !== "plan") return undefined;
+    if (block.names?.length) return block.names;
+  }
+  return undefined;
+}
 export const modelsOf = (names: readonly string[] | undefined): NamedModel[] => (names?.length ? namedModels().filter(({ handle }) => names.includes(handle)) : []);
 
 /** The text without the names of these models, for what is sent to each of them. */

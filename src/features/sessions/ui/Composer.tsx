@@ -269,7 +269,7 @@ import {
   taggedMcpServers,
   type McpTag,
 } from "../model/mcpPicker";
-import { getComposerFiles, getComposerMcpTags, getComposerPaths, setComposerFiles, setComposerMcpTags } from "../model/draftCache";
+import { getGiven, noteGiven, setGiven, getComposerFiles, getComposerMcpTags, getComposerPaths, setComposerFiles, setComposerMcpTags } from "../model/draftCache";
 import { type McpConnection } from "../../settings/model/mcp";
 import {
   getCachedMcpSettings,
@@ -284,7 +284,7 @@ import { PickUpMenuItem } from "../../session-import/ui/PickUpMenuItem";
 import { PickUpSessionPopover } from "../../session-import/ui/PickUpSessionPopover";
 import { harnessOffersPickUp, type PickUpTarget } from "../../session-import/model/pickUp";
 import { MOD } from "../../../platform/tauri/platform";
-import { COMPARE_COMMAND, consumeCompareCommand, isModelMention, typedNames, modelsAsFiles, namedModels, type NamedModel, rankModels } from "../../model-handoff/model/modelMentions";
+import { COMPARE_COMMAND, consumeCompareCommand, editedNames, isModelMention, type NamedText, typedNames, modelsAsFiles, namedModels, type NamedModel, rankModels } from "../../model-handoff/model/modelMentions";
 import { subscribeModels } from "../model/models";
 import { asideFiles, asideMessages, type Aside, dropAside, keepAside, putAside } from "../model/putAside";
 import { detectPastedSecrets } from "../../private-keys/pastedSecret";
@@ -464,7 +464,7 @@ type Props = {
    * harness dropped. It declines, and returns false, when a draft is here.
    */
   onRestorePromptReady?: (
-    restore: (text: string, attachments: Attachment[]) => boolean,
+    restore: (text: string, attachments: Attachment[], names?: string[]) => boolean,
   ) => void;
   children?: ReactNode;
   /** #45: offers the harness's own sessions for this folder, when set. */
@@ -1398,6 +1398,9 @@ export function Composer({
       el.value = result.draft;
       resizeComposer(el);
       setDraft(result.draft);
+      onDraftChange?.(result.draft);
+      // An agent's words, or a page's: a model named in them is not named by the person.
+      if (sessionId) noteGiven(sessionId, { text: quoteRequest.text });
       syncHasValue(result.draft, attachmentsRef.current);
       setSlash(null);
       setMention(null);
@@ -1407,7 +1410,7 @@ export function Composer({
       el.focus();
     }
     onQuoteRequestConsumed?.(quoteRequest.id);
-  }, [onQuoteRequestConsumed, quoteRequest, syncHasValue]);
+  }, [onDraftChange, onQuoteRequestConsumed, quoteRequest, sessionId, syncHasValue]);
 
   // `/btw ` opens the side conversation as soon as it is typed, carrying any
   // text after it over as the unsent side question.
@@ -1595,9 +1598,11 @@ export function Composer({
       text: string,
       nextAttachments: Attachment[],
       borrowedIds: ReadonlySet<string> = borrowedAttachmentIdsRef.current,
+      given?: NamedText,
     ) => {
       setDraft(text);
       onDraftChange?.(text);
+      if (sessionId) setGiven(sessionId, given);
       if (ref.current) {
         ref.current.value = text;
         resizeComposer(ref.current);
@@ -1665,6 +1670,7 @@ export function Composer({
       lastTurnRecall.text,
       lastTurnRecall.attachments,
       new Set(lastTurnRecall.attachments.map((file) => file.id)),
+      lastTurnRecall,
     );
     setResendEdited(true);
     onEditingLastTurnChange?.(true);
@@ -1695,15 +1701,21 @@ export function Composer({
   }, [editLastTurnSupported, onRecallLastTurnReady, recallLastTurn]);
 
   useEffect(() => {
-    onRestorePromptReady?.((text, files) => {
+    onRestorePromptReady?.((text, files, names) => {
       // Whatever was typed since is newer than the prompt, so it stays.
       if (ref.current?.value.trim() || attachmentsRef.current.length > 0) {
         return false;
       }
-      restoreDraft(text, files, new Set(files.map((file) => file.id)));
+      restoreDraft(text, files, new Set(files.map((file) => file.id)), { text, names });
       return true;
     });
   }, [onRestorePromptReady, restoreDraft]);
+
+  /** The models in the box that the person named, not those in words that were put there. */
+  const namesIn = (value: string) => {
+    const given = sessionId ? getGiven(sessionId) : undefined;
+    return given ? editedNames(value, given) : typedNames(value);
+  };
 
   const submit = (value: string) => {
     if (disabled || worktreeRemoved || submitLockRef.current) return;
@@ -1843,6 +1855,17 @@ export function Composer({
     // the composer when the first message leaves an empty session (EmptySession →
     // docked layout). If draftRef still holds the sent text, the new instance
     // resurrects it as initialDraft.
+    const given = sessionId ? getGiven(sessionId) : undefined;
+    const names = namesIn(value);
+    // As it would be typed, for when it comes back to a box whose buttons were reset meanwhile.
+    const typed =
+      planSelected && !command.planning
+        ? `/plan ${value}`
+        : orchestrationSelected && !orchestratorCommand.matched
+          ? `/orchestrator ${value}`
+          : operatorSelected && !consumeOperatorCommand(value).matched
+            ? `/operator ${value}`
+            : value;
     const resendDraftRevision = draftRevisionRef.current;
     const resendBorrowedAttachmentIds = new Set(
       borrowedAttachmentIdsRef.current,
@@ -1858,8 +1881,8 @@ export function Composer({
       files,
       {
         intent,
-        names: typedNames(value),
-        typed: value,
+        names,
+        typed,
         ...(researchSend.request ? { research: researchSend.request } : {}),
         ...(resendEdited
           ? {
@@ -1867,10 +1890,10 @@ export function Composer({
               onResendRejected: ({ providerRewound }) => {
                 if (draftRevisionRef.current !== resendDraftRevision) {
                   // Something new stands in the box.
-                  void keepAside(value, files);
+                  void keepAside(typed, files, names, attachmentsRef.current);
                   return;
                 }
-                restoreDraft(text, files, resendBorrowedAttachmentIds);
+                restoreDraft(typed, files, resendBorrowedAttachmentIds, given);
                 setSelectedMcp(resendSelectedMcp);
                 setResendEdited(!providerRewound);
                 onEditingLastTurnChange?.(!providerRewound);
@@ -1883,7 +1906,8 @@ export function Composer({
     // orchestration is paused). Keep the user's text, files and selected mode
     // intact so resolving the blocker never destroys their work.
     if (accepted === false) {
-      restoreDraft(text, files);
+      // Not `text`: that has what the app puts before it, such as an issue.
+      restoreDraft(value, files, undefined, given);
       return;
     }
     pasteGenerationRef.current += 1;
@@ -2265,7 +2289,7 @@ export function Composer({
       // Something more was attached meanwhile.
       if ((pasteFlightRef.current && pasteFlightRef.current !== flight) || attachmentsRef.current.some((file) => !file.path)) { setPasteError(STILL_READING); return false; }
     }
-    const problem = putAside(ref.current?.value ?? "", attachmentsRef.current);
+    const problem = putAside(ref.current?.value ?? "", attachmentsRef.current, namesIn(ref.current?.value ?? ""));
     setPasteError(problem);
     if (problem) return false;
     draftRevisionRef.current += 1;
@@ -2278,13 +2302,13 @@ export function Composer({
     const kept = asideFiles(one);
     if ((ref.current?.value.trim() || attachmentsRef.current.length > 0) && !(await setAside())) return;
     if (!attachmentsSupported && ("files" in kept ? kept.files : kept.paths).length) {
-      restoreDraft(one.text, []);
+      restoreDraft(one.text, [], undefined, one.names && one);
       setPasteError(`${HARNESS_TITLE[harness]} takes no files here. The message stays put aside with its files.`);
       return;
     }
     pasteGenerationRef.current += 1;
     const generation = pasteGenerationRef.current;
-    restoreDraft(one.text, "files" in kept ? kept.files : []);
+    restoreDraft(one.text, "files" in kept ? kept.files : [], undefined, one.names && one);
     if (!("paths" in kept && kept.paths.length)) dropAside(one.id);
     if ("paths" in kept && kept.paths.length) {
       rememberAttachmentRead(attachmentsFromPaths(kept.paths).then((files) => {

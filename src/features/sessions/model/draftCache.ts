@@ -19,6 +19,7 @@
  */
 import type { McpTag } from "./mcpPicker";
 import type { Attachment } from "./session";
+import type { NamedText } from "../../model-handoff/model/modelMentions";
 
 const KEPT = "fibril.draft.";
 /** A draft nobody came back to in this time is dropped. */
@@ -27,19 +28,22 @@ const drafts = new Map<string, string>();
 const mcpTags = new Map<string, McpTag[]>();
 const attached = new Map<string, Attachment[]>();
 /** Files attached before the app was closed, until the box has read them again. */
+/** Text in the box that did not come from the keyboard: an old message, or an agent's words. Only its `names` are the person's. */
+const given = new Map<string, NamedText>();
 const toRead = new Map<string, string[]>();
 /** Sessions whose kept text was read, or replaced, in this run. */
 const known = new Set<string>();
 let pruned = false;
 
-type Kept = { text: string; files: string[]; at: number };
+type Kept = { text: string; files: string[]; at: number; given?: NamedText };
 function readKept(key: string): Kept | null {
   try {
-    const { text, files, at } = JSON.parse(localStorage.getItem(key) ?? "null") as Record<keyof Kept, unknown>;
+    const { text, files, at, given: old } = JSON.parse(localStorage.getItem(key) ?? "null") as Record<keyof Kept, unknown>;
     const kept = {
       text: typeof text === "string" ? text : "",
       files: Array.isArray(files) ? files.filter((path): path is string => typeof path === "string") : [],
       at: typeof at === "number" ? at : 0,
+      ...(typeof (old as NamedText | undefined)?.text === "string" ? { given: old as NamedText } : {}),
     };
     return (kept.text || kept.files.length) && Date.now() - kept.at < KEPT_MS ? kept : null;
   } catch {
@@ -52,7 +56,7 @@ function keep(sessionId: string) {
   const text = drafts.get(sessionId) ?? "";
   const files = attached.get(sessionId)?.flatMap((file) => (file.path ? [file.path] : [])) ?? toRead.get(sessionId) ?? [];
   try {
-    if (text || files.length) localStorage.setItem(KEPT + sessionId, JSON.stringify({ text, ...(files.length ? { files } : {}), at: Date.now() }));
+    if (text || files.length) localStorage.setItem(KEPT + sessionId, JSON.stringify({ text, ...(files.length ? { files } : {}), ...(text && given.has(sessionId) ? { given: given.get(sessionId) } : {}), at: Date.now() }));
     else localStorage.removeItem(KEPT + sessionId);
     if (pruned) return;
     pruned = true;
@@ -68,6 +72,7 @@ function recall(sessionId: string) {
   known.add(sessionId);
   const kept = readKept(KEPT + sessionId);
   if (kept?.text) drafts.set(sessionId, kept.text);
+  if (kept?.text && kept.given) given.set(sessionId, kept.given);
   if (kept?.files.length) toRead.set(sessionId, kept.files);
 }
 
@@ -83,8 +88,28 @@ export function setComposerDraft(sessionId: string, text: string): void {
   } else {
     drafts.delete(sessionId);
     mcpTags.delete(sessionId);
+    given.delete(sessionId);
   }
   keep(sessionId);
+}
+
+export function getGiven(sessionId: string): NamedText | undefined {
+  recall(sessionId);
+  return given.get(sessionId);
+}
+
+/** For a box that was filled anew. */
+export function setGiven(sessionId: string, text: NamedText | undefined): void {
+  recall(sessionId);
+  if (text) given.set(sessionId, text);
+  else given.delete(sessionId);
+  keep(sessionId);
+}
+
+/** For words put into a box beside others. */
+export function noteGiven(sessionId: string, text: NamedText): void {
+  const before = getGiven(sessionId);
+  setGiven(sessionId, before ? { text: `${before.text}\n${text.text}`, names: [...(before.names ?? []), ...(text.names ?? [])] } : text);
 }
 
 /** What is attached to the message being written. */
@@ -120,6 +145,7 @@ export function setComposerMcpTags(sessionId: string, tags: McpTag[]): void {
 }
 
 export function clearComposerDraft(sessionId: string): void {
+  given.delete(sessionId);
   drafts.delete(sessionId);
   mcpTags.delete(sessionId);
   attached.delete(sessionId);

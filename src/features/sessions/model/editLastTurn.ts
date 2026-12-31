@@ -158,6 +158,8 @@ export function createEditedResendCoordinator(): EditedResendCoordinator {
 export type LastTurnRecall = {
   text: string;
   attachments: Attachment[];
+  /** The models in it that the person named. */
+  names?: string[];
 };
 
 export function lastTurnRecall(session: Session): LastTurnRecall | null {
@@ -168,6 +170,7 @@ export function lastTurnRecall(session: Session): LastTurnRecall | null {
       ? `/operator ${operatorUserPrompt(block)}`
       : block.text,
     attachments: block.attachments ?? [],
+    ...(block.names ? { names: block.names } : {}),
   };
 }
 

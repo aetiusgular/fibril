@@ -11,7 +11,7 @@ vi.mock("../features/sessions/hooks/useFileDrop", () => ({ useFileDrop: () => fa
 const transcript = vi.hoisted(() => ({ props: {} as { onEditLastTurn?: () => void } }));
 vi.mock("../features/sessions/ui/AgentTranscript", () => ({ AgentTranscript: (props: object) => { transcript.props = props; return null; } }));
 import { composeInboxMessage, inboxComposerCard, type InboxItem } from "../features/inbox/model/githubTasks";
-import { compareProblem, consumeCompareCommand, modelsIn, type NamedModel, namedModels, withoutModels } from "../features/model-handoff/model/modelMentions";
+import { compareProblem, consumeCompareCommand, modelsIn, type NamedModel, namedModels, withoutModels, planNames } from "../features/model-handoff/model/modelMentions";
 import { composeNoteMessage } from "../features/notes/notes";
 import { getComposerDraft, setComposerDraft, setComposerMcpTags } from "../features/sessions/model/draftCache";
 import { pendingComposerSwitch } from "../features/sessions/model/handoff";
@@ -62,6 +62,7 @@ const typedNames = (text: string) => modelsIn(text, models).map(({ handle }) => 
 const naming = {
   typedNames,
   editedNames: (text: string, was: { text: string; names?: string[] }) => typedNames(text).filter((name) => was.names?.includes(name) || !typedNames(was.text).includes(name)),
+  planNames,
   modelsOf: (names?: string[]): NamedModel[] => models.filter(({ handle }) => names?.includes(handle)),
 };
 

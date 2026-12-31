@@ -69,6 +69,9 @@ fn parse_shortcut(value: &str) -> Result<Shortcut, String> {
 #[serde(rename_all = "camelCase")]
 pub struct QuickLaunch {
     prompt: String,
+    /// The models that the person named in it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    names: Option<Vec<String>>,
     /// Create an unsent user draft instead of starting an agent turn.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     draft: bool,

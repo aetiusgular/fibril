@@ -24,6 +24,8 @@ export type TurnRewind = {
 export type RewoundPrompt = {
   text: string;
   attachments: Attachment[];
+  /** The models in it that the person named. */
+  names?: string[];
   /** New per rewind, so the composer fills once. */
   nonce: string;
 };

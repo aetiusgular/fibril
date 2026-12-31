@@ -736,9 +736,9 @@ describe("Composer question focus", () => {
     );
     expect(send.disabled).toBe(false);
     await act(async () => send.click());
-    expect(onSubmit).toHaveBeenCalledWith("Continue this feature", [], {
+    expect(onSubmit).toHaveBeenCalledWith("Continue this feature", [], expect.objectContaining({
       intent: "default",
-    });
+    }));
   });
 
   it("places the caret at the end of an initial draft", async () => {
@@ -794,9 +794,9 @@ describe("Composer question focus", () => {
         .querySelector<HTMLButtonElement>('[aria-label="Send"]')!
         .click(),
     );
-    expect(onSubmit).toHaveBeenCalledWith("/operator list my notes", [], {
+    expect(onSubmit).toHaveBeenCalledWith("/operator list my notes", [], expect.objectContaining({
       intent: "default",
-    });
+    }));
   });
 
   it("keeps /plan in the text beside its pill and submits with the plan intent", async () => {
@@ -841,9 +841,9 @@ describe("Composer question focus", () => {
         .querySelector<HTMLButtonElement>('[aria-label="Send"]')!
         .click(),
     );
-    expect(onSubmit).toHaveBeenLastCalledWith("sketch the refactor", [], {
+    expect(onSubmit).toHaveBeenLastCalledWith("sketch the refactor", [], expect.objectContaining({
       intent: "plan",
-    });
+    }));
   });
 
   it("keeps a picked /plan in the text beside its pill and submits with the plan intent", async () => {
@@ -889,9 +889,9 @@ describe("Composer question focus", () => {
         .querySelector<HTMLButtonElement>('[aria-label="Send"]')!
         .click(),
     );
-    expect(onSubmit).toHaveBeenLastCalledWith("sketch the refactor", [], {
+    expect(onSubmit).toHaveBeenLastCalledWith("sketch the refactor", [], expect.objectContaining({
       intent: "plan",
-    });
+    }));
   });
 
   it("offers /orchestrator in the slash picker and submits with the orchestrate intent", async () => {
@@ -936,18 +936,18 @@ describe("Composer question focus", () => {
       '[aria-label="Send"]',
     )!;
     await act(async () => send.click());
-    expect(onSubmit).toHaveBeenLastCalledWith("ship the release", [], {
+    expect(onSubmit).toHaveBeenLastCalledWith("ship the release", [], expect.objectContaining({
       intent: "orchestrate",
-    });
+    }));
 
     await act(async () => {
       textarea.value = "/orchestrator fix the build";
       textarea.dispatchEvent(new Event("input", { bubbles: true }));
     });
     await act(async () => send.click());
-    expect(onSubmit).toHaveBeenLastCalledWith("fix the build", [], {
+    expect(onSubmit).toHaveBeenLastCalledWith("fix the build", [], expect.objectContaining({
       intent: "orchestrate",
-    });
+    }));
   });
 
   it("offers Operator above Orchestrator and sends the /operator command", async () => {
@@ -1004,9 +1004,9 @@ describe("Composer question focus", () => {
       '[aria-label="Send"]',
     )!;
     await act(async () => send.click());
-    expect(onSubmit).toHaveBeenLastCalledWith("/operator List my notes", [], {
+    expect(onSubmit).toHaveBeenLastCalledWith("/operator List my notes", [], expect.objectContaining({
       intent: "default",
-    });
+    }));
     expect(textarea.value).toBe("List my notes");
     expect(
       container.querySelector('[aria-label="Turn off Operator"]'),
@@ -1018,9 +1018,9 @@ describe("Composer question focus", () => {
       send.click();
     });
     expect(onSubmit).toHaveBeenCalledTimes(2);
-    expect(onSubmit).toHaveBeenLastCalledWith("/operator List my notes", [], {
+    expect(onSubmit).toHaveBeenLastCalledWith("/operator List my notes", [], expect.objectContaining({
       intent: "default",
-    });
+    }));
     expect(textarea.value).toBe("");
     expect(
       container.querySelector('[aria-label="Turn off Operator"]'),
@@ -1074,9 +1074,9 @@ describe("Composer question focus", () => {
         .click(),
     );
 
-    expect(onSubmit).toHaveBeenCalledWith("Ship the empty-state fix", [], {
+    expect(onSubmit).toHaveBeenCalledWith("Ship the empty-state fix", [], expect.objectContaining({
       intent: "default",
-    });
+    }));
     expect(onDraftChange).toHaveBeenCalledWith("");
     expect(parentDraft).toBe("");
     expect(textarea.value).toBe("");
@@ -1222,7 +1222,7 @@ describe("Composer question focus", () => {
     );
 
     expect(onSubmit).toHaveBeenCalledTimes(2);
-    expect(onSubmit.mock.calls[1][2]).toEqual({ intent: "default" });
+    expect(onSubmit.mock.calls[1][2]).toEqual({ intent: "default", names: [], typed: expect.any(String) });
   });
 
   it("preserves attachment ownership when a resend is restored", async () => {

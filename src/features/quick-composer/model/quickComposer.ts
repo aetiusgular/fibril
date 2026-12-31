@@ -1,5 +1,6 @@
 import { parseQuickAttachments } from "./quickAttachments";
 import { isHarnessAvailable } from "../../../integrations/harness/core/availability";
+import { setHarnessAvailability, type HarnessAvailability } from "../../../integrations/harness/core/availabilityState";
 import { invoke } from "@tauri-apps/api/core";
 import { IS_MAC } from "../../../platform/tauri/platform";
 import { loadQuickComposerShortcut } from "../../settings/model/settings";
@@ -141,6 +142,9 @@ export function parseQuickLaunch(value: unknown): QuickLaunch | null {
       ? { worktreeCwd: raw.worktreeCwd }
       : {}),
     prompt: raw.prompt,
+    ...(Array.isArray(raw.names) ? { names: raw.names.filter((name): name is string => typeof name === "string") } : {}),
+    ...(raw.draft === true ? { draft: true } : {}),
+    ...(raw.intent === "plan" || raw.intent === "orchestrate" ? { intent: raw.intent } : {}),
     ...(attachments.length ? { attachments } : {}),
     cwd: raw.cwd,
     harness: raw.harness,
@@ -201,7 +205,10 @@ export function applyQuickCatalog(value: unknown): HarnessId[] | null {
     );
     setHarnessModels(harness, valid);
   }
-  return raw.availableHarnesses.filter(isHarnessId);
+  const available = raw.availableHarnesses.filter(isHarnessId);
+  // This window asks no agent itself, and a name typed in it has to be found.
+  setHarnessAvailability(Object.fromEntries(HARNESSES.map((harness) => [harness, available.includes(harness)])) as HarnessAvailability);
+  return available;
 }
 
 /**

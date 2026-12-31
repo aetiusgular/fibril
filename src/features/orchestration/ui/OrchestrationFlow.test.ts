@@ -229,9 +229,9 @@ describe("orchestration composer and card", () => {
         new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
       ),
     );
-    expect(submit).toHaveBeenCalledWith("Build settings", [], {
+    expect(submit).toHaveBeenCalledWith("Build settings", [], expect.objectContaining({
       intent: "orchestrate",
-    });
+    }));
     expect(
       document.querySelector('[aria-label="Turn off Orchestrator mode"]'),
     ).toBeNull();
@@ -696,7 +696,7 @@ describe("orchestration composer and card", () => {
       "lead",
       "Ask the UI worker to check keyboard navigation.",
       [],
-      { intent: "default" },
+      expect.objectContaining({ intent: "default" }),
     );
     for (const status of ["active", "paused", "finished", "stopped"] as const) {
       emptyRuns[0] = { ...emptyRuns[0], status };

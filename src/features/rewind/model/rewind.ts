@@ -270,11 +270,12 @@ export function blocksBeforeTurn(session: Session, turnStart: number): Block[] {
 export function rewoundPrompt(
   session: Session,
   turnStart: number,
-): { text: string; attachments: NonNullable<Block["attachments"]> } {
+): { text: string; attachments: NonNullable<Block["attachments"]>; names?: string[] } {
   const block = session.blocks[turnStart];
   return {
     text: block?.text ?? "",
     attachments: block?.attachments ?? [],
+    ...(block?.names ? { names: block.names } : {}),
   };
 }
 

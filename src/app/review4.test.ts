@@ -10,7 +10,7 @@ vi.mock("@tauri-apps/api/webview", () => ({ getCurrentWebview: () => ({ onDragDr
 vi.mock("../features/sessions/hooks/useFileDrop", () => ({ useFileDrop: () => false }));
 vi.mock("../features/sessions/ui/AgentTranscript", () => ({ AgentTranscript: () => null }));
 import { composeInboxMessage, inboxComposerCard, type InboxItem } from "../features/inbox/model/githubTasks";
-import { compareProblem, consumeCompareCommand, modelsIn, type NamedModel, namedModels, withoutModels } from "../features/model-handoff/model/modelMentions";
+import { compareProblem, consumeCompareCommand, modelsIn, type NamedModel, namedModels, withoutModels, planNames } from "../features/model-handoff/model/modelMentions";
 import { composeNoteMessage } from "../features/notes/notes";
 import { getComposerDraft, setComposerDraft } from "../features/sessions/model/draftCache";
 import { pendingComposerSwitch } from "../features/sessions/model/handoff";
@@ -54,6 +54,7 @@ const typedNames = (text: string) => modelsIn(text, models).map(({ handle }) => 
 const naming = {
   typedNames,
   editedNames: (text: string, was: { text: string; names?: string[] }) => typedNames(text).filter((name) => was.names?.includes(name) || !typedNames(was.text).includes(name)),
+  planNames,
   modelsOf: (names?: string[]): NamedModel[] => models.filter(({ handle }) => names?.includes(handle)),
 };
 
@@ -158,7 +159,7 @@ it("moves to a new chat with Cmd+Enter, not back to the one whose first message 
 
 it("takes no model from an issue when the plan made for it is approved", () => {
   const block = { id: "u", role: "user", intent: "plan", text: "Steps. Give it to @Opus-5.6" };
-  const at = (more: object) => fromApp("named", { forApp: true, names: undefined, intent: "build", ...naming, current: { blocks: [{ ...block, ...more }] } });
-  expect(at({})).toEqual([]);
-  expect(at({ names: ["Opus-5.6"] })).toHaveLength(1);
+  const at = (more: object) => fromApp("names", { before: undefined, options: { intent: "build", planBlockId: "p" }, ...naming, current: { blocks: [{ ...block, ...more }, { id: "p", role: "plan" }] } });
+  expect(at({})).toBeUndefined();
+  expect(at({ names: ["Opus-5.6"] })).toEqual(["Opus-5.6"]);
 });

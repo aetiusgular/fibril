@@ -88,8 +88,9 @@ import { KeyGuard } from "../../private-keys/KeyGuard";
 import { useNextMessage } from "../../suggested-prompts/hooks/useNextMessage";
 import { useShellSettings } from "../../chat-shell/model/shellSettings";
 import { typedNames } from "../../model-handoff/model/modelMentions";
+import { appsOwnRequest } from "../../model-handoff/model/reports";
 import { keepAside } from "../model/putAside";
-import { getComposerDraft, getComposerFiles, setComposerDraft, setComposerFiles } from "../model/draftCache";
+import { getComposerDraft, getComposerFiles, noteGiven, setComposerDraft, setComposerFiles } from "../model/draftCache";
 import {
   defaultModelId, resolveModel } from "../model/models";
 import { isAstraModel } from "../model/astraWelcome";
@@ -537,7 +538,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
     setEditingLastTurn(false);
   }, [session.id, editLastTurnSupported]);
   const restorePromptRef = useRef<
-    ((text: string, attachments: Attachment[]) => boolean) | null
+    ((text: string, attachments: Attachment[], names?: string[]) => boolean) | null
   >(null);
   const retryLastTurn = useRetryLastTurn({
     session,
@@ -556,7 +557,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
     submit: (text, attachments, options) =>
       onSubmit(session.id, text, attachments, options),
     restorePrompt: (text, attachments) => {
-      restorePromptRef.current?.(text, attachments);
+      restorePromptRef.current?.(text, attachments, turnRecall?.names);
     },
   });
   const modelWelcomeSequence = useRef(0);
@@ -792,6 +793,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
       restorePromptRef.current?.(
         session.rewoundPrompt!.text,
         session.rewoundPrompt!.attachments,
+        session.rewoundPrompt!.names,
       );
     }
   }, [session.rewoundPrompt]);
@@ -1008,9 +1010,10 @@ const LocalSessionPane = memo(function LocalSessionPane({
             // Without what the app put before them, such as an issue: it does that again when they are sent.
             const words = options?.typed ?? text;
             const written = () => draftRef.current || getComposerDraft(session.id) || "";
-            if (written().trim() && (await keepAside(words, attachments ?? []))) return;
+            if (written().trim() && (await keepAside(words, attachments ?? [], options?.names, getComposerFiles(session.id)))) return;
             const newer = written();
             const back = newer.trim() ? `${words}\n\n${newer}` : words;
+            noteGiven(session.id, { text: words, names: options?.names });
             draftRef.current = back;
             setComposerDraft(session.id, back);
             if (attachments?.length) setComposerFiles(session.id, [...attachments, ...getComposerFiles(session.id)]);
@@ -1271,7 +1274,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
                               {
                                 draftBlockId: block.id,
                                 // An agent's draft names nobody for the person.
-                                ...(block.appRequestId
+                                ...(appsOwnRequest(block.appRequestId)
                                   ? { appRequestId: block.appRequestId }
                                   : { names: typedNames(block.text) }),
                               },
