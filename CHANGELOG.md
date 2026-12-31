@@ -34,6 +34,7 @@ Much of this follows [T3 Code](https://github.com/pingdotgg/t3code), which does 
 - A scheduled task that ran late or was skipped because the computer was asleep says so on the Scheduled page.
 - The branch in the Source control panel is a button: change to another branch or worktree there, or type a name for a new one. A chat that has begun keeps its folder, so Fibril asks and opens another chat.
 - **Workers ask: Lead or You** on Orchestrator's card. With You, a worker's permission or question stands on the card, Fibril says that it needs you, and that worker waits. It can be changed while the run goes on. Lead is the default, as before.
+- What you write under an assignment card that waits makes a new card, so "use Qwen, not Haiku" works. The Orchestrator pill shows it, and turning it off asks a plain question.
 - **Resume** and **Stop** on Orchestrator's card.
 - `report: true` for `sessions.start` in the app's command line: the calling chat hears when the other one is done.
 

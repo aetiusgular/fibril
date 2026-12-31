@@ -727,6 +727,16 @@ export function Composer({
   const [operatorSelected, setOperatorSelected] = useState(false);
   const [orchestrationSelected, setOrchestrationSelected] = useState(false);
   const [draftSelected, setDraftSelected] = useState(false);
+  // An assignment card nobody confirmed yet: what the person writes next is
+  // about it, so it makes a new card. The pill shows it and turns it off.
+  let last = transcript.length - 1;
+  while (last >= 0 && transcript[last].role !== "user" && !transcript[last].orchestration) last -= 1;
+  const cardOpen = !hideTopBar && transcript[last]?.orchestration?.status === "ready";
+  useEffect(() => {
+    if (!cardOpen) return;
+    setOrchestrationSelected(true);
+    return () => setOrchestrationSelected(false);
+  }, [cardOpen]);
   const research = useComposerResearch({
     harness,
     cwd: executionCwd,
