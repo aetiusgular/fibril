@@ -16,12 +16,13 @@ vi.mock("../../automations/model/automations", async (original) => ({
 }));
 const far = vi.hoisted(() => ({
   tasks: undefined as unknown, open: vi.fn(), page: vi.fn(),
-  save: vi.fn(async (_task: unknown) => undefined), enable: vi.fn(async (_id: string, _on: boolean) => undefined),
+  save: vi.fn(async (_task: unknown) => undefined), change: vi.fn(async (_id: string, _change: (task: object) => object) => undefined), enable: vi.fn(async (_id: string, _on: boolean) => undefined),
 }));
 vi.mock("../../connections/model/machineTasks", async (original) => ({
   ...(await original<typeof import("../../connections/model/machineTasks")>()),
   useMachineTasks: () => far.tasks,
   saveMachineTask: far.save,
+  changeMachineTask: far.change,
   enableMachineTask: far.enable,
   machineTaskLine: () => "every day at 3:40, look around",
 }));
@@ -42,7 +43,7 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   store.save.mockClear();
   far.tasks = { tasks: [], runs: [], old: new Set(), away: new Set() };
-  for (const spy of [far.open, far.page, far.save, far.enable]) spy.mockClear();
+  for (const spy of [far.open, far.page, far.save, far.change, far.enable]) spy.mockClear();
   box = document.body.appendChild(document.createElement("div"));
   root = createRoot(box);
 });
@@ -153,7 +154,9 @@ it("lists a machine's tasks and runs beside this computer's, and changes them wh
   await type("every day at 4:40, look around");
   expect(button("Save")).toBeDefined();
   await submit();
-  expect(far.save).toHaveBeenLastCalledWith(expect.objectContaining({ id: "rig:m", cwd: there.path, line: "every day at 4:40, look around" }));
+  expect(far.save).not.toHaveBeenCalled();
+  expect(far.change).toHaveBeenLastCalledWith("rig:m", expect.any(Function));
+  expect(far.change.mock.calls[0][1]({ line: "every day at 3:40, look around", name: "Look around", prompt: "Look around" })).toMatchObject({ line: "every day at 4:40, look around", triggers: [expect.objectContaining({ time: "04:40" })] });
   expect(button("Schedule")).toBeDefined();
 });
 

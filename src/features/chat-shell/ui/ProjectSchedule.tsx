@@ -4,7 +4,7 @@ import {
   createManualAutomationRun, deleteAutomation, listAutomationRuns, listAutomations, newAutomationDraft, nextTriggersRunAt, peekAutomations, saveAutomation, setAutomationEnabled, subscribeAutomations,
   type Automation, type AutomationRun, type IfBusy,
 } from "../../automations/model/automations";
-import { botAt } from "../../bots/model/bots";
+import { botAt, botTaskPrompt } from "../../bots/model/bots";
 import { saveMachineBotTask } from "../../bots/model/createBot";
 import { defaultSessionChoice, sessionModelLabel } from "../../sessions/model/models";
 import { HARNESS_TITLE, type HarnessId } from "../../sessions/model/session";
@@ -12,7 +12,7 @@ import { readSchedule, scheduleRefusal, triggersLabel, whenLabel } from "../mode
 import { loadShellSettings } from "../model/shellSettings";
 import { knownRemoteMachine } from "../../connections/model/connections";
 import { useMachineModels } from "../../connections/model/machineModels";
-import { deleteMachineTask, enableMachineTask, machineTask, machineTaskLine, runMachineTask, saveMachineTask, useMachineTasks } from "../../connections/model/machineTasks";
+import { changeMachineTask, deleteMachineTask, enableMachineTask, machineTask, machineTaskLine, runMachineTask, saveMachineTask, useMachineTasks } from "../../connections/model/machineTasks";
 import { startingModel } from "../../connections/model/remoteModels";
 import { parseRemotePath, remoteProjectFor } from "../../connections/model/remoteProjects";
 import { machineName } from "../../connections/model/runsOn";
@@ -31,6 +31,10 @@ const labelOf = (task: Automation) => {
   const label = first.kind && first.kind !== "time" ? `When something happens on ${first.kind}` : triggersLabel([first]);
   return triggers.length > 1 ? `${label}, and ${triggers.length - 1} more` : label;
 };
+/** The field has one line, and would join the words at each break. */
+const flat = (text = "") => text.replace(/\s+/g, " ").trim();
+/** For a task that was not made from a line. */
+const lineOf = (task: Automation) => `${labelOf(task)}, ${task.prompt}`;
 const RUN_TEXT: Record<AutomationRun["status"], string> = { pending: "Waiting to start", running: "Running now", succeeded: "Finished", failed: "Failed", skipped: "Skipped", cancelled: "Stopped" };
 
 /** What runs on a schedule and what the last runs came to, for one project or for all of them. */
@@ -56,18 +60,19 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
   const old = only ? parseRemotePath(only)?.environmentId : undefined;
   const outdated = old && theirs.old.has(old) ? old : undefined;
   const projects = useMemo(() => all.filter(({ path }) => !theirs.old.has(parseRemotePath(path)?.environmentId ?? "")), [all, theirs.old]);
-  const path = outdated ? undefined : (only ?? (projects.find((project) => project.path === picked) ?? projects[0])?.path);
+  /** A task on a machine that is being changed in the line it was made with. */
+  const [changing, setChanging] = useState<Automation | null>(null);
+  // A task that is changed stays where it is, whatever is picked for a new one.
+  const path = changing ? changing.cwd : outdated ? undefined : (only ?? (projects.find((project) => project.path === picked) ?? projects[0])?.path);
   const machine = path ? parseRemotePath(path)?.environmentId : undefined;
   // In a repo a task works in its own worktree, so it never touches your files.
-  const repo = !!path && !!projectOf(path)?.repo;
+  const repo = changing ? changing.workspaceMode === "worktree" : !!path && !!projectOf(path)?.repo;
   const [tasks, setTasks] = useState<Automation[] | null>(peekAutomations);
   const [runs, setRuns] = useState<AutomationRun[]>([]);
   const [line, setLine] = useState("");
   const [ifBusy, setIfBusy] = useState<IfBusy>("another");
   /** Whether a run on a machine goes on after a usage limit and after a restart. */
   const [goesOn, setGoesOn] = useState(false);
-  /** A task on a machine that is being changed in the line it was made with. */
-  const [changing, setChanging] = useState<Automation | null>(null);
   const [trouble, setTrouble] = useState<{ text: string; machine?: string }>();
   const error = trouble?.text;
   const setError = (text: string, machine?: string) => setTrouble(text ? { text, machine } : undefined);
@@ -113,17 +118,44 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
   // Deleted while it was being changed: saving would make it anew.
   const gone = !!changing && !theirs.tasks.some((task) => task.id === changing.id);
   useEffect(() => { if (gone) stop(); }, [gone]);
+  /** Why a machine's task can't be changed here, when its folder is no project on this computer. */
+  const notHere = (task: Automation) => {
+    const key = projectKey(task.cwd);
+    if ((only && projectKey(only) === key) || botAt(task.cwd) || all.some((project) => projectKey(project.path) === key)) return "";
+    const at = parseRemotePath(task.cwd);
+    return `${task.name} works in ${at?.hostPath ?? task.cwd}${at ? ` on ${machineName(at.environmentId)}` : ""}, which is not among your projects here. Open that folder as a project first. Nothing was changed.`;
+  };
+  const saveChange = async (task: Automation, read: NonNullable<ReturnType<typeof readSchedule>>) => {
+    const same = choice.harness === task.harness && choice.model === task.model && (choice.settings ?? task.modelSettings) === task.modelSettings;
+    await changeMachineTask(task.id, (kept) => {
+      // A name or a prompt that was not made from the line stays, unless other words are typed.
+      const was = readSchedule(flat(kept.line || lineOf(task)));
+      const words = flat(was?.prompt) !== flat(read.prompt);
+      return {
+        line: line.trim(),
+        triggers: read.triggers,
+        name: words && was?.name === kept.name ? read.name : kept.name,
+        prompt: words ? (bot ? botTaskPrompt(read, read.prompt) : read.prompt) : kept.prompt,
+        ...(same ? {} : { harness: choice.harness, model: choice.model, modelSettings: choice.settings ?? {} }),
+        ...(bot && ifBusy !== (task.ifBusy ?? "another") ? { ifBusy } : {}),
+        ...(goesOn === !!task.byItself ? {} : { byItself: goesOn ? { limit: true, restart: true } : undefined }),
+      };
+    });
+  };
   const add = () => {
     if (!path) return;
+    const missing = changing && notHere(changing);
+    if (missing) return setError(missing);
     if (!read) return setError(scheduleRefusal(line));
     if (!choice.model) return setError(`${machine ? machineName(machine) : HARNESS_TITLE[choice.harness]} has not said yet which models it has. Try again in a moment.`);
     const access = bot?.access ?? loadShellSettings().access;
     act(async () => {
-      if (machine && bot) await saveMachineBotTask(bot, line, read, changing?.id, ifBusy);
+      if (changing) await saveChange(changing, read);
+      else if (machine && bot) await saveMachineBotTask(bot, line, read, undefined, ifBusy);
       else if (machine)
         await saveMachineTask({
-          id: changing?.id, cwd: path, name: read.name, prompt: read.prompt, line: line.trim(), triggers: read.triggers,
-          harness: choice.harness, model: choice.model, modelSettings: choice.settings ?? {}, runtimeMode: changing?.runtimeMode ?? access, ownWorktree: repo,
+          cwd: path, name: read.name, prompt: read.prompt, line: line.trim(), triggers: read.triggers,
+          harness: choice.harness, model: choice.model, modelSettings: choice.settings ?? {}, runtimeMode: access, ownWorktree: repo,
           ...(goesOn ? { byItself: { limit: true, restart: true } } : {}),
         });
       else
@@ -138,12 +170,13 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
   /** One on a machine is changed here, in the words it was made with. One on this computer has a page. */
   const edit = (task: Automation) => {
     if (!machineTask(task.id)) return onEdit(task.id);
-    setPicked(task.cwd);
+    const missing = notHere(task);
+    if (missing) { stop(); return setError(missing); }
     setChanging(task);
     setChosen({ of: task.cwd, harness: task.harness, model: task.model, settings: task.modelSettings });
     setIfBusy(task.ifBusy ?? "another");
     setGoesOn(!!task.byItself);
-    setLine(machineTaskLine(task.id) || `${labelOf(task)}, ${task.prompt}`);
+    setLine(flat(machineTaskLine(task.id) || lineOf(task)));
     setError("");
   };
   const taskOf = (id: string) => mine.find((task) => task.id === id);

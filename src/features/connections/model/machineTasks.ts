@@ -228,6 +228,22 @@ export async function saveMachineTask(task: {
   });
 }
 
+/**
+ * Changes a task and leaves the rest of it as its machine has it now: folder,
+ * chat, agent, access, what it does when its chat is busy, and whether it is
+ * on. `change` gets the task as it is there and gives what is to be different.
+ * Nothing is saved when the machine does not answer or has the task no more.
+ */
+export async function changeMachineTask(id: string, change: (task: HostTask) => Partial<Pick<HostTask, "name" | "prompt" | "line" | "model" | "modelSettings" | "ifBusy" | "byItself">> & { harness?: HarnessId; triggers: AutomationTrigger[] }): Promise<void> {
+  const at = machineTask(id);
+  if (!at) throw new Error("This task is not on a machine.");
+  const { tasks } = await tell<HostTaskList>(at.environmentId, "tasks.list", {});
+  const task = tasks.find((entry) => entry.id === at.id);
+  if (!task) throw new Error("This task is not on the machine any more.");
+  const { projectId: _project, cwd, trigger: _trigger, nextRunAt: _next, createdAt: _made, updatedAt: _changed, timeZone: _zone, ...rest } = task;
+  await saveMachineTask({ ...rest, ...change(task), id, cwd: remotePath(at.environmentId, cwd) });
+}
+
 export const enableMachineTask = (id: string, enabled: boolean) => onItsMachine<HostTask>(id, "tasks.enable", { enabled });
 export const runMachineTask = (id: string) => onItsMachine<HostTaskRun>(id, "tasks.run");
 export const deleteMachineTask = (id: string) => onItsMachine<{ deleted: true }>(id, "tasks.delete");
