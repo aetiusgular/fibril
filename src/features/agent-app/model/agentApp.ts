@@ -40,6 +40,7 @@ import type { Worktree, Worktrees } from "../../source-control/model/worktrees";
 import { pathKey } from "../../../shared/lib/paths";
 import type { SplitDir } from "../../workspace/model/layout";
 import { consumeOperatorCommand } from "../../sessions/model/operatorCommand";
+import { rememberHanded } from "../../model-handoff/model/reports";
 import { sessionConversationPage, type SessionReadOptions } from "./sessionConversation";
 
 export type AppSessionListing = {
@@ -123,6 +124,7 @@ const FIELDS = new Map<string, readonly string[]>([
       "worktreeCwd",
       "placement",
       "besideSessionId",
+      "report",
     ],
   ],
   ["worktrees.list", []],
@@ -609,7 +611,13 @@ export async function handleAgentApp(
           ? undefined
           : (optionalString(input.besideSessionId, "besideSessionId", 256) ??
             source.id);
+      const report = input.report ?? false;
+      if (typeof report !== "boolean") throw new Error("report must be a boolean");
+      if (report && launch.draft)
+        throw new Error("report needs a session that starts, not a draft");
       const id = `app-${source.id}-${requestId}`;
+      // Before it starts: it could end sooner than this call does.
+      if (report) rememberHanded(id, source.id);
       if (besideSessionId)
         await host.start(
           launch,
@@ -624,6 +632,7 @@ export async function handleAgentApp(
         model: launch.model,
         submitted: !launch.draft,
         draft: !!launch.draft,
+        ...(report ? { report: true } : {}),
       };
     }
     case "worktrees.list":

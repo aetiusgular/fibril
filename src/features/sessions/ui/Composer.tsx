@@ -284,6 +284,8 @@ import { PickUpMenuItem } from "../../session-import/ui/PickUpMenuItem";
 import { PickUpSessionPopover } from "../../session-import/ui/PickUpSessionPopover";
 import { harnessOffersPickUp, type PickUpTarget } from "../../session-import/model/pickUp";
 import { MOD } from "../../../platform/tauri/platform";
+import { COMPARE_COMMAND, isModelMention, modelsAsFiles, namedModels, type NamedModel, rankModels } from "../../model-handoff/model/modelMentions";
+import { subscribeModels } from "../model/models";
 import { asideFiles, type Aside, dropAside, putAside } from "../model/putAside";
 import { AsideMessages } from "./AsideMessages";
 import { SuggestedPromptChips } from "../../suggested-prompts/ui/SuggestedPromptChips";
@@ -829,7 +831,7 @@ export function Composer({
             SESSION_FOLDER_COMMAND,
             MCP_COMMAND,
             OPERATOR_COMMAND,
-            ...(hideTopBar ? [] : [ORCHESTRATOR_COMMAND]),
+            ...(hideTopBar ? [] : [ORCHESTRATOR_COMMAND, COMPARE_COMMAND]),
             PLAN_COMMAND,
             ...(canSaveDraft && onSaveDraft ? [DRAFT_COMMAND] : []),
             COMPACT_COMMAND,
@@ -846,6 +848,7 @@ export function Composer({
                     skill.name !== SESSION_FOLDER_COMMAND.name &&
                     skill.name !== MCP_COMMAND.name &&
                     skill.name !== ORCHESTRATOR_COMMAND.name &&
+                    skill.name !== COMPARE_COMMAND.name &&
                     skill.name !== DRAFT_COMMAND.name &&
                     skill.name !== BTW_COMMAND.name)),
             ),
@@ -925,10 +928,22 @@ export function Composer({
     // The indent can rewrap the first line after the input already resized.
     if (ref.current) resizeComposer(ref.current);
   }, [modeIndent]);
+  /** Models a message can hand work to. Read when one may be named. */
+  const [models, setModels] = useState<readonly NamedModel[]>([]);
+  const mayNameModels = !remote && enabled && !hideTopBar && (mentionOpen || draft.includes("@"));
+  useEffect(() => {
+    if (!mayNameModels) return;
+    const read = () => setModels((now) => { const next = namedModels(); return next.length === now.length && next.every((one, at) => one.handle === now[at].handle && one.id === now[at].id) ? now : next; });
+    read();
+    return subscribeModels(read);
+  }, [mayNameModels]);
   const mentionIndex = useMemo(
     () =>
-      sharedMentionIndex(files, notesEnabled ? notesAsProjectFiles(notes) : []),
-    [files, notes, notesEnabled],
+      sharedMentionIndex(files, [
+        ...(notesEnabled ? notesAsProjectFiles(notes) : []),
+        ...modelsAsFiles(models),
+      ]),
+    [files, notes, notesEnabled, models],
   );
   const mentionIndexRef = useRef<MentionIndex>(mentionIndex);
   mentionIndexRef.current = mentionIndex;
@@ -945,8 +960,8 @@ export function Composer({
       ? rankNoteFiles(notes, mention?.query ?? "")
       : [];
     const seen = new Set(noteHits.map((file) => file.path));
-    return [...noteHits, ...fileHits.filter((file) => !seen.has(file.path))];
-  }, [executionCwd, files, mention?.query, mentionOpen, notes, notesEnabled]);
+    return [...rankModels(models, mention?.query ?? ""), ...noteHits, ...fileHits.filter((file) => !seen.has(file.path))];
+  }, [executionCwd, files, mention?.query, mentionOpen, models, notes, notesEnabled]);
 
   const syncHasValue = useCallback(
     (text: string, files: Attachment[]) => {
@@ -1489,7 +1504,7 @@ export function Composer({
         setMention(null);
         return;
       }
-      const label = isNoteMentionPath(file.path)
+      const label = isNoteMentionPath(file.path) || isModelMention(file.path)
         ? file.relative
         : mentionLabel(file, mentionIndexRef.current);
       const next = replaceMentionToken(el.value, token, label);

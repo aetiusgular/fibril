@@ -519,6 +519,8 @@ import {
 } from "../features/sessions/model/quoteDraft";
 import { createSessionRemover } from "../features/sessions/model/sessionRemoval";
 import { setUpWorktree } from "../features/project-commands/model/runCommands";
+import { compareProblem, consumeCompareCommand, handoffNote, modelsIn, namedModels, planNote, withoutModels } from "../features/model-handoff/model/modelMentions";
+import { useHandoffReports } from "../features/model-handoff/hooks/useHandoffReports";
 import { shouldGenerateSessionTitle } from "../features/sessions/model/sessionTitle";
 import {
   providerAccountExists,
@@ -6768,6 +6770,49 @@ function Workspace({
       }
       const submittedText = intent === "build" ? "Build approved plan" : text;
       const operatorCommand = consumeOperatorCommand(submittedText);
+      const forApp =
+        !options?.managed &&
+        !current.orchestrationLeadId &&
+        !current.inboxAsk &&
+        !remoteProjectFor(current.cwd) &&
+        !orchestrator.run(sessionId);
+      const compare = forApp && intent === "default" && !options?.appRequestId ? consumeCompareCommand(submittedText) : null;
+      if (compare?.matched) {
+        const models = modelsIn(compare.text, namedModels());
+        const prompt = withoutModels(compare.text, models);
+        const problem = compareProblem(models, prompt);
+        if (problem) {
+          enqueueHarnessEvent(sessionId, { type: "status", text: problem });
+          flushHarnessEvents();
+          return false;
+        }
+        void (async () => {
+          // Side by side in one folder they would undo each other's work.
+          const repo = await gitBranches(current.cwd).then(() => true, () => false);
+          for (const model of models)
+            await launchQuickSessionRef.current(
+              { prompt, cwd: current.cwd, harness: model.harness, model: model.id, attachments, runtimeMode: current.runtimeMode, workspaceMode: repo ? "worktree" : "current", reveal: false },
+              crypto.randomUUID(),
+              undefined,
+              undefined,
+              true,
+            ).catch((error) => {
+              void message(`${model.name} could not start: ${error instanceof Error ? error.message : String(error)}`, { title: "Fibril", kind: "error" });
+            });
+        })();
+        return true;
+      }
+      // Other models this message gives work to. An approved plan has them in the request it was made for.
+      const named =
+        !forApp || intent === "orchestrate" || options?.appRequestId
+          ? []
+          : modelsIn(
+              intent === "build"
+                ? (current.blocks.filter((block) => block.role === "user" && block.intent === "plan").pop()?.text ?? "")
+                : submittedText,
+              namedModels(),
+            );
+      const handsOver = named.length > 0 && intent !== "plan";
       if (
         operatorCommand.matched &&
         (intent !== "default" ||
@@ -6784,6 +6829,7 @@ function Workspace({
       }
       const operatorAccess =
         operatorCommand.matched ||
+        handsOver ||
         operatorEnabledInThread(current.blocks);
       const promptText = operatorCommand.matched
         ? operatorCommand.text.trim() ||
@@ -6791,6 +6837,7 @@ function Workspace({
         : submittedText;
       const rawCommand =
         !operatorCommand.matched &&
+        !handsOver &&
         isNativeCommandPrompt(submittedText, current.harness);
       const ciContext = options?.ciRepair?.prompt ?? options?.ciContext;
       const harnessText =
@@ -6824,6 +6871,7 @@ function Workspace({
           intent === "default" &&
           !options?.research &&
           !operatorCommand.matched &&
+          !handsOver &&
           !handoffCard &&
           (Boolean(current.backgroundTasks?.length) ||
             (options?.followUpBehavior ?? loadFollowUpBehavior()) === "steer");
@@ -6976,7 +7024,7 @@ function Workspace({
       const cards = {
         ...(rawCommand ? undefined : userTurnCards(noteCard, card)),
         ...(ciContext ? { ciContext } : {}),
-        ...(operatorCommand.matched ? { fibril: true } : {}),
+        ...(operatorCommand.matched || handsOver ? { fibril: true } : {}),
         ...(options?.stopped ? { aside: true } : {}),
         ...(intent === "plan" || intent === "orchestrate" ? { intent } : {}),
         ...(options?.research && !rawCommand
@@ -7702,6 +7750,12 @@ function Workspace({
           // not carry the lines that fence Fibril's own note.
           sendText = withoutFenceFor(sessionId, sendText);
           if (!rawCommand) sendText = withLookAgainHint(current, sendText);
+          if (named.length && !rawCommand)
+            appContext.push(
+              handsOver
+                ? handoffNote(named, `${shellPath(await invoke<string>("app_cli_path"))} app`)
+                : planNote(named),
+            );
           if (appContext.length)
             sendText += `\n\n${appContext.join("\n\n")}`;
           if (preamble?.messageBlock)
@@ -8221,6 +8275,17 @@ function Workspace({
   ensureOpenSessionRef.current = ensureOpenSession;
   const launchAutomationRef = useRef(launchAutomation);
   launchAutomationRef.current = launchAutomation;
+
+  useHandoffReports({
+    sessions,
+    load: getSession,
+    tell: async (chat, text, requestId) => {
+      const lead = await ensureOpenSessionRef.current(chat);
+      if (!lead) return false;
+      if (lead.blocks.some((block) => block.appRequestId === requestId) || lead.queuedMessages?.some((one) => one.id === requestId)) return true;
+      return !!(await submitSessionRef.current(chat, text, [], { appRequestId: requestId, followsUp: true }));
+    },
+  });
 
   useMobileWorkspace({
     sessions,

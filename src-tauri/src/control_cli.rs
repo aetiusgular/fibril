@@ -140,7 +140,7 @@ Actions:
                   "effort":"high","reveal":false,
                   "workspaceMode":"current","worktreeCwd":"<path>","draft":false,
                   "placement":"right",
-                  "besideSessionId":"<visible session ID>"}
+                  "besideSessionId":"<visible session ID>","report":true}
                   Start a session with the prompt. It waits in the sidebar,
                   under the calling session, until the user opens it. Set
                   reveal:true or placement right or down only when the user
@@ -150,6 +150,9 @@ Actions:
                   session in this project, including one just created. Set
                   draft:true to save the prompt unsent; no agent turn runs.
                   Otherwise the turn is submitted.
+                  With report:true you get the session's last message as a
+                  new message when its turn ends, also after each later
+                  sessions.send to it. End your turn then, do not poll.
                   Returns after creation/acceptance, not agent completion;
                   use its ID with folders.move immediately. Optional model,
                   effort, modelSettings, permission mode and workspace choice

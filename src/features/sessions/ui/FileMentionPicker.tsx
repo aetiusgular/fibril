@@ -1,4 +1,5 @@
-import { StickyNote } from "../../../shared/ui/icons";
+import { isModelMention } from "../../model-handoff/model/modelMentions";
+import { Sparkles, StickyNote } from "../../../shared/ui/icons";
 import { useEffect, useRef, type MouseEvent as ReactMouseEvent } from "react";
 import type { RankedFile } from "../../files/model/fileIndex";
 import { isNoteMentionPath } from "../../notes";
@@ -83,7 +84,8 @@ export function FileMentionPicker({
         >
           {files.map((file, index) => {
             const highlighted = index === active;
-            const note = isNoteMentionPath(file.path);
+            const model = isModelMention(file.path);
+            const note = model || isNoteMentionPath(file.path);
             const slash = file.relative.lastIndexOf("/");
             const dir = note ? "" : slash === -1 ? "" : file.relative.slice(0, slash);
             const nameOffset = slash === -1 ? 0 : slash + 1;
@@ -107,7 +109,9 @@ export function FileMentionPicker({
                 }`}
               >
                 <span className="shrink-0">
-                  {isNoteMentionPath(file.path) ? (
+                  {model ? (
+                    <Sparkles className="size-3.5" strokeWidth={1.75} />
+                  ) : note ? (
                     <StickyNote className="size-3.5" strokeWidth={1.75} />
                   ) : (
                     <FileTypeIcon
@@ -131,7 +135,7 @@ export function FileMentionPicker({
                 </span>
                 {note ? (
                   <span className="shrink-0 font-mono text-[11px] text-content/40">
-                    Note
+                    {model ? "Model" : "Note"}
                   </span>
                 ) : dir ? (
                   <span className="min-w-0 max-w-[45%] truncate leading-label font-mono text-[11px] text-content/40">

@@ -1474,7 +1474,7 @@ pub fn automation_run_check(
     run_id: String,
 ) -> Result<bool, String> {
     let (check, folder) = {
-        let conn = store.conn.lock().map_err(|error| error.to_string())?;
+        let conn = store.lock_conn()?;
         let raw: String = conn
             .query_row(
                 "SELECT run_json FROM automation_runs WHERE id = ?1",
@@ -1488,7 +1488,10 @@ pub fn automation_run_check(
         let Some(check) = automation.only_if else {
             return Ok(true);
         };
-        let folder = automation.worktree_cwd.unwrap_or(automation.cwd);
+        let folder = match automation.workspace_mode.as_str() {
+            "existing" if !automation.worktree_cwd.trim().is_empty() => automation.worktree_cwd,
+            _ => automation.cwd,
+        };
         (check, folder)
     };
     check_passes(&check, std::path::Path::new(&folder), CHECK_TIMEOUT)

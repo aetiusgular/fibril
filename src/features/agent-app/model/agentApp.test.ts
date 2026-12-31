@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { handedWork } from "../../model-handoff/model/reports";
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import { newSession } from "../../sessions/model/session";
 import {
@@ -416,6 +417,17 @@ describe("agent app commands", () => {
       "app-lead-request-1",
     );
     expect(result).toMatchObject({ id: "app-lead-request-1", submitted: true });
+  });
+
+  it("remembers whom to tell when a session with a report ends", async () => {
+    const { source, host } = fixture();
+    const start = (id: string, input: Record<string, unknown>) => handleAgentApp(source, id, "sessions.start", { prompt: "Build it", ...input }, host);
+    await start("quiet", {});
+    expect(await start("told", { report: true })).toMatchObject({ id: "app-lead-told", report: true });
+    expect(handedWork()).toEqual([{ to: "app-lead-told", from: "lead", times: 0 }]);
+    await expect(start("a", { report: "yes" })).rejects.toThrow("report must be a boolean");
+    await expect(start("b", { report: true, draft: true })).rejects.toThrow("not a draft");
+    expect(handedWork()).toHaveLength(1);
   });
 
   it("lists project worktrees and starts on a selected existing checkout", async () => {
