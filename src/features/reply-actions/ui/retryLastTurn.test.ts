@@ -382,7 +382,7 @@ describe("Retry in a session pane", () => {
       onSubmit.mock.calls[0][3]!.onResendRejected!({ providerRewound: true }),
     );
     expect(restore).toHaveBeenCalledTimes(1);
-    expect(restore).toHaveBeenCalledWith("Describe this screenshot", [photo]);
+    expect(restore).toHaveBeenCalledWith("Describe this screenshot", [photo], undefined);
   });
 
   it("keeps the prompt as the session's draft when the pane has moved on", () => {
