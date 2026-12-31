@@ -18,6 +18,8 @@ export function mayGuessNext(session: Looked): boolean {
   if (last < 0 || session.blocks[last].appRequestId || session.blocks[last].intent === "orchestrate") return false;
   const after = session.blocks.slice(last + 1);
   if (after.some((block) => block.approval && !block.approval.decided)) return false;
+  // The assignment card is what the person answers there, and a message would not.
+  if (after.some((block) => block.orchestration)) return false;
   // A turn that ended with a notice of the app, such as an error, has no answer to follow.
   return after.filter((block) => block.role === "assistant" || block.role === "system").pop()?.role === "assistant";
 }

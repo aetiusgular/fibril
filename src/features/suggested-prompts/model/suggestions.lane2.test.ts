@@ -125,6 +125,10 @@ describe("suggestPrompts (#46)", () => {
         state: none,
       }),
     ).toEqual([]);
+    // An assignment card is confirmed on the card.
+    const card = { id: "c", role: "plan", text: "", orchestration: { status: "ready" } } as unknown as Block;
+    for (const blocks of [[card, plan], [plan, card]])
+      expect(suggestPrompts({ blocks, busy: false, hasDraft: false, state: none })).toEqual([]);
   });
 
   it("offers a review of uncommitted changes, and caps at three chips", () => {

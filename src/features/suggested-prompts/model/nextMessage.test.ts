@@ -15,6 +15,7 @@ describe("whether a next message is guessed", () => {
     ["a turn that a program sent", { blocks: [block("user", "x", { appRequestId: "1" }), blocks[2]] }],
     ["a waiting message", { blocks, queuedMessages: [{ id: "q", text: "more" }] as never }],
     ["a scheduled task", { blocks, automationId: "a" }],
+    ["an assignment card", { blocks: [...blocks, block("plan", "", { orchestration: { status: "approved" } as Block["orchestration"] })] }],
     ["a worker", { blocks, orchestrationLeadId: "a" }],
   ])("is not after %s", (_, session) => expect(mayGuessNext(session as never)).toBe(false));
 });

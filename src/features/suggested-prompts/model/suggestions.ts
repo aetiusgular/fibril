@@ -72,11 +72,13 @@ function openTasks(blocks: readonly Block[]): number {
 }
 
 function unbuiltPlan(blocks: readonly Block[]): boolean {
-  for (let index = blocks.length - 1; index >= 0; index--) {
-    const plan = blocks[index]!.plan;
-    if (plan) return plan.status === "ready";
-  }
-  return false;
+  let at = blocks.length - 1;
+  while (at >= 0 && !blocks[at]!.plan && !blocks[at]!.orchestration) at--;
+  if (at < 0 || blocks[at]!.plan?.status !== "ready") return false;
+  // An assignment card has its own button, and stands in the turn that planned it.
+  for (let index = at; index >= 0 && blocks[index]!.role !== "user"; index--)
+    if (blocks[index]!.orchestration) return false;
+  return true;
 }
 
 /**
