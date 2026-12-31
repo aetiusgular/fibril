@@ -281,7 +281,8 @@ mod tests {
         let tools = answers[1]["result"]["tools"].as_array().unwrap();
         assert!(tools.iter().any(|tool| tool["name"] == "browser_navigate"));
         for tool in tools {
-            assert!(tool["name"].as_str().unwrap().starts_with("browser_"));
+            let name = tool["name"].as_str().unwrap();
+            assert!(name.starts_with("browser_") || name == "request_secret");
             assert_eq!(tool["inputSchema"]["type"], "object");
             assert!(!tool["description"].as_str().unwrap().is_empty());
         }

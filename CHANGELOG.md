@@ -5,6 +5,38 @@ What changed in Fibril, newest first.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+Much of this follows [T3 Code](https://github.com/pingdotgg/t3code), which does it well. Its price calculation and its detection of pasted keys are copied (MIT, see NOTICE).
+
+### Added
+
+- One model plans, another builds. Name a model with @ in a message, such as "plan it, then @Mistral-5-Nano builds it": the chat's agent does its own part, hands the rest to that model in a chat of its own, gets a message when it is done, and checks the result.
+- `/compare @Haiku-4.5 @Mistral-5-Nano fix the login` sends one message to two to five models, each in its own chat and, in a git project, its own worktree. The worktrees start from the last commit, so commit first what they should see.
+- Point at something in a browser tab, say what to change, and it goes to the chat with the element's place, code and look. What was typed into the page's fields is left out.
+- A likely next message stands grey in the empty message box when an answer is done. Tab takes it, nothing is sent. The chat's own agent writes it. Off under Settings, General.
+- Cmd+S (Ctrl+S) puts a message aside with its files and empties the box. The list stands at the box of every chat.
+- Commands of a project, such as dev and test, in the chat box's top line. They are kept in `fibril.json`, so everyone on the project has them, and T3 Code's `t3.json` is read when there is none. Each is shown and asked about before its first run, and again when it changed. A command can open a page on this computer once it answers, and can run by itself in every new worktree, with the agent waiting for it.
+- Settings, Worktrees finds worktrees that were not used for 14 days, and can delete finished ones by itself, off at first. One stays when it has changes that are not committed, an ignored file that is only there, or an open chat. Branches, commits and chats are kept.
+- A scheduled task can run a check first, and starts its agent only when the check ends with 0. So a task can look every hour and cost nothing while there is nothing to do.
+- "Tell the agent what happens here" on a pull request: failed and passed checks, comments, reviews, conflicts and the merge come to the chat as a message, and the agent goes on. Comments are named and linked, never passed on as text.
+- An agent can ask for a key on a private card. What you type goes to a file only your user can read, for a day, and the agent gets its path. A key pasted into a message is held back, and you choose how it goes in.
+- Usage shows 7, 30 or 90 days, and tokens by model. "Estimate the cost at API prices" reads a public price list when you press it.
+- An archived chat can be brought back for a few seconds with Undo.
+- Phone, tablet and laptop sizes for a browser tab.
+- Cmd+Enter (Ctrl+Enter) on the first message of a chat starts it and leaves you in the next new one.
+- Keep the Mac awake while an agent works, under Settings, General, off at first.
+- `report: true` for `sessions.start` in the app's command line: the calling chat hears when the other one is done.
+
+### Changed
+
+- A message you write while the agent asks for a permission declines that step, and the agent reads why.
+- A pasted text of more than 32 KB goes along as a file. Cmd+Shift+V keeps it as text.
+
+### Fixed
+
+- Usage counted what Codex read from its cache as new input, so its numbers were too high.
+
 ## [0.1.3] - 2026-12-29
 
 ### Added

@@ -179,6 +179,7 @@ it("keeps a pasted key out of the message, and the rest of the paste in", async 
 });
 
 it("makes a file of a very long paste, and leaves a shorter one to the page", async () => {
+  vi.stubGlobal("__TAURI_INTERNALS__", { invoke: async (command: string) => (command === "write_attachment" ? "/tmp/pasted-text.txt" : undefined) });
   const view = await mount({ harness: "claude" });
   try {
     const box = view.container.querySelector("textarea")!;
