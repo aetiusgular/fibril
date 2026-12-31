@@ -321,7 +321,9 @@ export function serializeBtwBlock(block: Block, cwd?: string): string {
   }
   const label =
     block.role === "user"
-      ? "User"
+      ? block.automatic
+        ? "Automatic message"
+        : "User"
       : block.role === "assistant"
         ? "Assistant"
         : block.role === "tasks"

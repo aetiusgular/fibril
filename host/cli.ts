@@ -20,7 +20,7 @@ import {
 import { HostChildBackend } from "./child-backend";
 import { HostStore } from "./store";
 import { acquireHostOwner } from "./owner";
-import { HostEngine } from "./engine";
+import { HostEngine, LONGEST_MESSAGE } from "./engine";
 import { HostGoOn } from "./go-on";
 import { HostPhone } from "./phone";
 import { HostTasks } from "./tasks";
@@ -52,6 +52,8 @@ const option = (name: string, fallback: string): string => {
     throw new Error(`Missing --${name} value`);
   return args[i + 1];
 };
+/** What follows the command, without the options. */
+const words = () => args.slice(1).filter((word, at, all) => !word.startsWith("--") && !all[at - 1]?.startsWith("--"));
 const ownMask = (): string => {
   const given = option("umask", "");
   return /^[0-7]{3,4}$/.test(given) ? given : inherited.toString(8).padStart(4, "0");
@@ -66,19 +68,36 @@ const readRunning = (): Running | undefined => {
   if (!existsSync(statePath)) return;
   return JSON.parse(readFileSync(statePath, "utf8")) as Running;
 };
-const lifecycle = async (state: Running, action: "status" | "stop" | "idle" | "tasks" | "run", task?: string) => {
+const OLDER = "The running host program did not take this. It may be from before this command. Start it again";
+const lifecycle = async (state: Running, action: "status" | "stop" | "idle" | "tasks" | "run" | "send", more: { task?: string; chat?: string; text?: string } = {}) => {
   const response = await fetch(`http://127.0.0.1:${state.port}/lifecycle`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${state.secret}`,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ action, task }),
+    body: JSON.stringify({ action, ...more }),
     signal: AbortSignal.timeout(5_000),
+  }).catch((reason: Error) => {
+    // An older program hangs up on a body that is longer than it expects.
+    throw action === "send" && reason instanceof TypeError ? new Error(OLDER) : reason;
   });
+  if (response.status === 400 && action === "send") throw new Error(OLDER);
   if (!response.ok) throw new Error("Could not verify the running host");
-  return (await response.json()) as { running?: number; tasks?: { id: string; name: string; when: string }[]; error?: string };
+  return (await response.json()) as { running?: number; waits?: boolean; tasks?: { id: string; name: string; when: string }[]; error?: string };
 };
+
+/** Decoded once it is whole: a letter of several bytes can come in two pieces. */
+async function readText(stream: AsyncIterable<unknown>, most: number): Promise<string> {
+  const pieces: Buffer[] = [];
+  let size = 0;
+  for await (const piece of stream) {
+    pieces.push(Buffer.from(piece as Uint8Array));
+    size += pieces[pieces.length - 1].length;
+    if (size > most) throw new Error("The message is too long");
+  }
+  return Buffer.concat(pieces).toString("utf8");
+}
 
 async function main() {
   if (command === "--version") {
@@ -100,6 +119,9 @@ async function main() {
   idle                  Succeed when no chat is running
   task list             The scheduled tasks here, with their IDs
   task run <name|id>    Start one now, as it is. Exits with 75 when it or its chat is busy
+  chat send <name|id>   Send the text on stdin to a chat, marked as automatic. It
+                        waits in line while the chat is busy, and answers no
+                        question and no approval
   program               Print which build this is
   stop                  Stop the host and interrupt its running turns
   pair --name <device>  Issue a device credential (shown once)
@@ -164,18 +186,33 @@ Connect another computer using an SSH forward to the loopback port.`);
   }
   if (command === "task") {
     // What follows `run` is a name in one piece. A task takes no words from here.
-    const [action, ref, ...more] = args.slice(1).filter((word, at, all) => !word.startsWith("--") && !all[at - 1]?.startsWith("--"));
+    const [action, ref, ...more] = words();
     if (action !== "list" && !(action === "run" && ref && !more.length))
       throw new Error('Name a task: task run "<name or ID>", or task list');
     const state = readRunning();
     if (!state) throw new Error("Host is stopped");
-    const { tasks, error } = await lifecycle(state, action === "list" ? "tasks" : "run", ref);
+    const { tasks, error } = await lifecycle(state, action === "list" ? "tasks" : "run", { task: ref });
     if (error) {
       if (/running already|busy/.test(error)) process.exitCode = 75;
       else throw new Error(error);
       console.error(`Not started: ${error}`);
     } else if (action === "run") console.log("Started");
     else console.log(tasks?.length ? tasks.map(({ id, name, when }) => `${id}  ${when}  ${name}`).join("\n") : "No scheduled tasks");
+    return;
+  }
+  if (command === "chat") {
+    const [action, chat, ...more] = words();
+    if (action !== "send" || !chat || more.length)
+      throw new Error('Name a chat, and give the text on stdin: chat send "<name or ID>" < message.txt');
+    if (process.stdin.isTTY) throw new Error("Give the text on stdin, such as: echo \"Lane 2 is done\" | fibril-host chat send ...");
+    const state = readRunning();
+    if (!state) throw new Error("Host is stopped");
+    const text = (await readText(process.stdin, 4 * LONGEST_MESSAGE)).trimEnd();
+    const { error, waits } = await lifecycle(state, "send", { chat, text }).catch((reason: Error) => {
+      throw reason.name === "TimeoutError" ? new Error("The host did not answer in time. Look in the chat before you send it again: it may be there") : reason;
+    });
+    if (error) throw new Error(error);
+    console.log(waits ? "Waits in line" : "Sent");
     return;
   }
   if (command === "status" || command === "stop") {
@@ -264,7 +301,7 @@ Connect another computer using an SSH forward to the loopback port.`);
     store.close();
     throw new Error("Unknown command; run with --help");
   }
-  const releaseOwner = await acquireHostOwner(directory);
+  const releaseOwner = await acquireHostOwner(directory, 4_000);
   const backend = new HostChildBackend();
   let cleanup = () => {
     rmSync(statePath, { force: true });
@@ -305,26 +342,24 @@ Connect another computer using an SSH forward to the loopback port.`);
         response.writeHead(403).end();
         return;
       }
-      let body = "";
-      request.on("data", (chunk) => {
-        body += String(chunk);
-        if (body.length > 1_024) request.destroy();
-      });
-      request.on("end", () => {
+      // As JSON one character takes up to six bytes.
+      void readText(request, 6 * LONGEST_MESSAGE + 1_024).then((body) => {
         try {
-          const { action, task } = JSON.parse(body) as { action?: unknown; task?: unknown };
+          const { action, task, chat, text } = JSON.parse(body) as Record<string, unknown>;
           if (action === "tasks") {
             response.end(JSON.stringify({ tasks: tasks.list().map(({ id, name, enabled, nextRunAt }) => ({ id, name, when: enabled ? new Date(nextRunAt).toISOString() : "paused" })) }));
             return;
           }
-          if (action === "run") {
+          if (action === "run" || action === "send") {
             let error: string | undefined;
+            let waits: boolean | undefined;
             try {
-              tasks.runNamed(String(task));
+              if (action === "run") tasks.runNamed(String(task));
+              else ({ waits } = engine.sendAutomatic(String(chat), String(text)));
             } catch (reason) {
               error = reason instanceof Error ? reason.message : String(reason);
             }
-            response.end(JSON.stringify({ error }));
+            response.end(JSON.stringify({ error, waits }));
             return;
           }
           if (action !== "status" && action !== "stop" && action !== "idle") {
@@ -336,7 +371,7 @@ Connect another computer using an SSH forward to the loopback port.`);
         } catch {
           response.writeHead(400).end();
         }
-      });
+      }, () => request.destroy());
     }, tasks, phone);
     stop = async () => {
       if (stopping) return;

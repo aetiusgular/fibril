@@ -1,0 +1,182 @@
+// @vitest-environment happy-dom
+// Changing a task that another machine keeps, down to what that machine is told.
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { HostTask } from "../../connections/model/protocol";
+import type { ShellProject } from "./ChatSidebar";
+
+const local = vi.hoisted(() => ({ save: vi.fn(async (draft: unknown) => draft) }));
+vi.mock("../../automations/model/automations", async (original) => ({
+  ...(await original<typeof import("../../automations/model/automations")>()),
+  peekAutomations: () => [], listAutomations: async () => [], listAutomationRuns: async () => [], subscribeAutomations: () => () => undefined,
+  saveAutomation: local.save,
+}));
+const rig = vi.hoisted(() => ({ tasks: [] as unknown[], ask: vi.fn(), down: false }));
+vi.mock("../../connections/model/connections", async (original) => {
+  const machine = { id: "m", environmentId: "rig", name: "rig" };
+  return {
+    ...(await original<typeof import("../../connections/model/connections")>()),
+    knownRemoteMachines: () => [machine], knownRemoteMachine: () => machine, remoteMachineFor: async () => machine, remoteRequest: rig.ask,
+  };
+});
+vi.mock("../../connections/model/machineModels", () => {
+  const all = [{ id: "pi:opus", harness: "pi", name: "Opus there", nativeId: "opus", settings: [] }, { id: "pi:qwen", harness: "pi", name: "Qwen there", nativeId: "qwen", settings: [] }];
+  const source = { id: "remote:rig", machine: "rig", modelsFor: (id: string) => (id === "pi" ? all : []), resolve: () => all[0], find: (id: string) => all.find((one) => one.id === id), available: () => true, probed: () => true, refresh: () => undefined };
+  return { useMachineModels: (machine: unknown) => (machine ? { source, harnesses: ["pi"] } : { harnesses: [] }) };
+});
+vi.mock("../../session-preamble/model/sessionPreamble", () => ({ machinePreamble: async () => undefined }));
+const { ProjectSchedule } = await import("./ProjectSchedule");
+const { refreshMachineTasks } = await import("../../connections/model/machineTasks");
+const { rememberRemoteProjects } = await import("../../connections/model/remoteProjects");
+const { saveBots } = await import("../../bots/model/bots");
+
+const FOLDER = "/home/ada/Fibril/Bots/driver";
+const PATH = `remote://rig${FOLDER}`;
+const trigger = (time: string) => ({ id: time, kind: "time" as const, event: "", scheduleKind: "daily" as const, time, minute: 0, dayOfWeek: 1, repos: [], repo: "", branch: "", actor: "" });
+/** The driver: paused, in its one lasting chat, never a second lead. */
+const driver: HostTask & { cwd: string } = {
+  id: "d", projectId: "p-driver", cwd: FOLDER, name: "derm driver", prompt: "Read DRIVER.md", line: "every day at 5:40 and 11:40, read DRIVER.md",
+  harness: "pi", model: "pi:opus", modelSettings: { thinking: "high" }, runtimeMode: "auto-accept-edits", ownWorktree: false, sessionId: "chat-lead", ifBusy: "skip",
+  byItself: { limit: true, restart: true, later: true }, trigger: trigger("05:40"), triggers: [trigger("05:40"), trigger("11:40")], timeZone: "America/Los_Angeles",
+  enabled: false, nextRunAt: 5, createdAt: 1, updatedAt: 2,
+};
+const here: ShellProject = { path: "/code/kit", key: "/code/kit", name: "kit", color: "#e06", repo: true };
+const there: ShellProject = { path: PATH, key: PATH, name: "driver", color: "#06e", repo: true, machine: "rig" };
+
+let box: HTMLDivElement;
+let root: Root;
+beforeEach(async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  localStorage.clear();
+  saveBots([]);
+  local.save.mockClear();
+  rig.tasks = [driver];
+  rig.down = false;
+  rig.ask.mockReset().mockImplementation(async (_machine: string, method: string, input: Record<string, unknown>) => {
+    if (rig.down) throw new Error("Machine is unreachable.");
+    if (method === "tasks.list") return { tasks: rig.tasks, runs: [] };
+    if (method === "environment.describe") return { capabilities: ["tasks.chat", "tasks.times"] };
+    return input;
+  });
+  rememberRemoteProjects("rig", [{ id: "p-driver", cwd: FOLDER, repo: true }] as never);
+  await refreshMachineTasks();
+  box = document.body.appendChild(document.createElement("div"));
+  root = createRoot(box);
+});
+afterEach(() => { act(() => root.unmount()); box.remove(); vi.unstubAllGlobals(); });
+
+const draw = (projects: ShellProject[], path?: string) => act(async () => root.render(createElement(ProjectSchedule, {
+  path, projects, projectOf: (cwd: string) => projects.find((entry) => entry.path === cwd) ?? null,
+  sayOf: () => "", needsYou: () => false, onLaunch: () => undefined, onOpenChat: () => undefined, onEdit: () => undefined, onAddProject: () => undefined,
+})));
+const open = () => act(async () => box.querySelector<HTMLElement>('[data-scheduled-task="rig:d"] button')!.click());
+const field = () => box.querySelector<HTMLInputElement>('input[aria-label="Schedule a task"]');
+const type = (text: string) => act(() => {
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field()!, text);
+  field()!.dispatchEvent(new Event("input", { bubbles: true }));
+});
+const submit = () => act(async () => void box.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+const saved = () => rig.ask.mock.calls.filter(([, method]) => method === "tasks.save").map(([, , input]) => input);
+
+it("keeps everything of the task but what was typed", async () => {
+  await draw([here, there]);
+  await open();
+  expect(field()!.value).toBe(driver.line);
+  expect(box.querySelector("[data-model-name]")!.textContent).toBe("Opus there");
+  expect(box.textContent).toContain("started by");
+  expect(box.textContent).not.toContain("in its own worktree");
+  await type("every day at 6:10 and 11:40, read DRIVER.md first");
+  await submit();
+  expect(local.save).not.toHaveBeenCalled();
+  expect(saved()).toHaveLength(1);
+  expect(saved()[0]).toMatchObject({
+    id: "d", projectId: "p-driver", harness: "pi", model: "pi:opus", modelSettings: { thinking: "high" }, runtimeMode: "auto-accept-edits", ownWorktree: false,
+    sessionId: "chat-lead", ifBusy: "skip", byItself: { limit: true, restart: true, later: true }, enabled: false,
+    line: "every day at 6:10 and 11:40, read DRIVER.md first", triggers: [expect.objectContaining({ time: "06:10" }), expect.objectContaining({ time: "11:40" })],
+  });
+});
+
+it("keeps a name and a prompt that were not made from the line, unless other words are typed", async () => {
+  rig.tasks = [{ ...driver, line: "", prompt: "Read DRIVER.md.\nThen go on." }];
+  await act(async () => refreshMachineTasks());
+  await draw([here, there]);
+  await open();
+  await type(field()!.value.replace("5:40", "6:10"));
+  await submit();
+  expect(saved()[0]).toMatchObject({ name: "derm driver", prompt: "Read DRIVER.md.\nThen go on." });
+  await open();
+  await type("every day at 6:10, look at the logs");
+  await submit();
+  expect(saved()[1]).toMatchObject({ name: "derm driver", prompt: "Look at the logs", sessionId: "chat-lead" });
+});
+
+it("takes another model when one is picked, and keeps the rest", async () => {
+  await draw([here, there]);
+  await open();
+  await act(async () => box.querySelector<HTMLElement>("[data-model-name]")!.closest("button")!.click());
+  const qwen = [...document.querySelectorAll<HTMLElement>("button, [role^=menuitem], [role=option]")].find((one) => one.textContent?.includes("Qwen there"))!;
+  await act(async () => qwen.click());
+  await submit();
+  expect(saved()[0]).toMatchObject({ harness: "pi", model: "pi:qwen", sessionId: "chat-lead", runtimeMode: "auto-accept-edits", enabled: false });
+});
+
+it("saves nothing, here or there, when the task's folder is no project here", async () => {
+  await draw([here]);
+  await open();
+  expect(box.querySelector('[role="alert"]')!.textContent).toMatch(/driver.*not.*project/i);
+  // The line above still makes a new task in the project picked there, and has none of the driver's words.
+  expect(field()!.value).toBe("");
+  await submit();
+  expect(local.save).not.toHaveBeenCalled();
+  expect(saved()).toEqual([]);
+});
+
+it("saves nothing when the project is taken out of the list in the middle", async () => {
+  await draw([here, there]);
+  await open();
+  await draw([here]);
+  await submit();
+  expect(local.save).not.toHaveBeenCalled();
+  expect(saved()).toEqual([]);
+  expect(box.querySelector('[role="alert"]')!.textContent).toMatch(/not.*project/i);
+});
+
+it("does the same where this computer has no project at all", async () => {
+  await draw([]);
+  await open();
+  expect(box.querySelector('[role="alert"]')!.textContent).toMatch(/not.*project/i);
+  expect(saved()).toEqual([]);
+});
+
+it("changes what another computer has saved meanwhile, not what is on the screen", async () => {
+  await draw([here, there]);
+  await open();
+  rig.tasks = [{ ...driver, sessionId: "chat-new", runtimeMode: "supervised", enabled: true, updatedAt: 3 }];
+  await type("every day at 6:10, read DRIVER.md");
+  await submit();
+  expect(saved()[0]).toMatchObject({ sessionId: "chat-new", runtimeMode: "supervised", enabled: true });
+});
+
+it("saves nothing when the machine does not answer", async () => {
+  await draw([here, there]);
+  await open();
+  rig.down = true;
+  await submit();
+  expect(saved()).toEqual([]);
+  expect(local.save).not.toHaveBeenCalled();
+  expect(box.querySelector('[role="alert"]')).not.toBeNull();
+  // The words are still there to try again.
+  expect(field()!.value).toBe(driver.line);
+});
+
+it("changes a bot's task from the page of all projects, in the bot's chat", async () => {
+  saveBots([{ id: "b", name: "Driver", color: "#0066ee", harness: "pi", model: "pi:qwen", access: "supervised", home: PATH, chatId: "chat-bot", createdAt: 1 }] as never);
+  await draw([here]);
+  await open();
+  await type("every day at 6:10, read DRIVER.md");
+  await submit();
+  expect(local.save).not.toHaveBeenCalled();
+  // The task's own chat, agent and access, not what the bot has got since.
+  expect(saved()[0]).toMatchObject({ id: "d", sessionId: "chat-lead", model: "pi:opus", runtimeMode: "auto-accept-edits", enabled: false, prompt: expect.stringContaining("ead DRIVER.md") });
+});

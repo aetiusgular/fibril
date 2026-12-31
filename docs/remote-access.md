@@ -43,6 +43,24 @@ A program on the machine can start a task too, such as a systemd timer or a scri
 
 It starts the task as you wrote it and takes no words of its own. It works for your own account on that machine. A task that is paused is not started, and neither is one that runs already or whose chat is busy: then the command ends with the code 75.
 
+## Messages from a program
+
+A program on the machine can write to a chat there, with the text on stdin:
+
+```bash
+echo "Lane 2 is done" | ~/.fibril-host/bin/fibril-host chat send "Driver"
+```
+
+Name the chat by its whole name or by its ID. The command says `Sent`, or `Waits in line` when the chat is busy or its queue is held.
+
+- The message stands in the chat as "Automatic message", and the agent is told that a program sent it and not you.
+- It answers no question and no approval, and does not go past a plan that waits for you. It is read after the turn that asks has ended, unless you press Send now. After a message of yours that failed it waits too, so that you can send yours again.
+- If you pressed Stop and nothing was waiting, a later message starts a new turn. What was already waiting stays until you send it.
+- It works for your own account on that machine, not for a paired computer or phone. An agent that runs there under your account can use it too.
+- At most 20 of them wait in one chat. A text can have 256,000 characters.
+
+Fibril 0.1.3 and older on your computer show such a message like one of yours, so update the app first.
+
 ## Going on by itself
 
 Under **By itself** in the plus menu of a chat on a machine, each off until you switch it on:

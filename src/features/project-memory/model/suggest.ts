@@ -52,7 +52,7 @@ export function transcriptExcerpt(
     if (block.role !== "user" && block.role !== "assistant") continue;
     const body = (block.text ?? "").trim();
     if (!body) continue;
-    const line = `${block.role === "user" ? "User" : "Agent"}: ${body}`;
+    const line = `${block.role === "user" ? (block.automatic ? "Automatic message" : "User") : "Agent"}: ${body}`;
     if (used + line.length + 2 > maxChars) {
       const room = maxChars - used - 2;
       if (room > 200 && !lines.length) lines.push(line.slice(-room));

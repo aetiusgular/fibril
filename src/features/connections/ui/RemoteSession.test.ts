@@ -461,6 +461,7 @@ it("uses the normal composer with the host branch in its top row", async () => {
   await act(async () => byLabel("Add files or choose a mode")!.click());
   expect(document.body.textContent).toContain("Upload file");
   expect(document.body.textContent).toContain("Plan mode");
+  await openMore();
   expect(document.body.textContent).toContain("Draft");
   expect(document.body.textContent).not.toContain("Operator");
   expect(byLabel("Project ")).toBeNull();
@@ -659,8 +660,14 @@ it("sends a remote plan turn from the plus menu", async () => {
   });
 });
 
+const openMore = () =>
+  act(async () =>
+    document.body.querySelector<HTMLElement>('[data-plus-group="more"]')!.click(),
+  );
+
 async function saveDraft(text: string) {
   await act(async () => byLabel("Add files or choose a mode")!.click());
+  await openMore();
   const draft = [
     ...document.body.querySelectorAll<HTMLButtonElement>("button"),
   ].find((button) =>

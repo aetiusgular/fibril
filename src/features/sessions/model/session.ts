@@ -299,6 +299,8 @@ export type QueuedMessage = {
   handed?: boolean;
   /** The turn was stopped for this message. */
   stopped?: boolean;
+  /** A program on the machine sent it. Nobody wrote it. */
+  automatic?: boolean;
   /** The phone or app request that sent it. */
   appRequestId?: string;
 };
@@ -358,6 +360,10 @@ export type Block = {
   sentAt?: number;
   /** On a user turn the agent was stopped for. It answers, then goes on with what it was doing. */
   aside?: boolean;
+  /** On a user turn that a program on the machine sent. Nobody wrote it. */
+  automatic?: boolean;
+  /** On a user turn that a schedule or the chat itself began: the person said nothing with it. */
+  unasked?: boolean;
   /**
    * A user message: whether Link previews was on when it was sent. Only then
    * is its link's preview fetched, even after the switch is turned on (5.9).

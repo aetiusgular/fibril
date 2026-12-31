@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { projectKey } from "../../../shared/lib/paths";
 import {
   createManualAutomationRun, deleteAutomation, listAutomationRuns, listAutomations, newAutomationDraft, nextTriggersRunAt, peekAutomations, saveAutomation, setAutomationEnabled, subscribeAutomations,
   type Automation, type AutomationRun, type IfBusy,
 } from "../../automations/model/automations";
-import { botAt } from "../../bots/model/bots";
+import { botAt, botTaskPrompt } from "../../bots/model/bots";
 import { saveMachineBotTask } from "../../bots/model/createBot";
 import { defaultSessionChoice, sessionModelLabel } from "../../sessions/model/models";
 import { HARNESS_TITLE, type HarnessId } from "../../sessions/model/session";
@@ -12,7 +12,7 @@ import { readSchedule, scheduleRefusal, triggersLabel, whenLabel } from "../mode
 import { loadShellSettings } from "../model/shellSettings";
 import { knownRemoteMachine } from "../../connections/model/connections";
 import { useMachineModels } from "../../connections/model/machineModels";
-import { deleteMachineTask, enableMachineTask, machineTask, machineTaskLine, runMachineTask, saveMachineTask, useMachineTasks } from "../../connections/model/machineTasks";
+import { changeMachineTask, deleteMachineTask, enableMachineTask, machineTask, machineTaskLine, runMachineTask, saveMachineTask, useMachineTasks } from "../../connections/model/machineTasks";
 import { startingModel } from "../../connections/model/remoteModels";
 import { parseRemotePath, remoteProjectFor } from "../../connections/model/remoteProjects";
 import { machineName } from "../../connections/model/runsOn";
@@ -31,6 +31,11 @@ const labelOf = (task: Automation) => {
   const label = first.kind && first.kind !== "time" ? `When something happens on ${first.kind}` : triggersLabel([first]);
   return triggers.length > 1 ? `${label}, and ${triggers.length - 1} more` : label;
 };
+/** The field has one line, and would join the words at each break. */
+const flat = (text = "") => text.replace(/\s+/g, " ").trim();
+/** For a task that was not made from a line. */
+const lineOf = (task: Automation) => `${labelOf(task)}, ${task.prompt}`;
+const goesOnBy = ({ byItself }: Automation) => !!(byItself?.limit || byItself?.restart);
 const RUN_TEXT: Record<AutomationRun["status"], string> = { pending: "Waiting to start", running: "Running now", succeeded: "Finished", failed: "Failed", skipped: "Skipped", cancelled: "Stopped" };
 
 /** What runs on a schedule and what the last runs came to, for one project or for all of them. */
@@ -56,10 +61,18 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
   const old = only ? parseRemotePath(only)?.environmentId : undefined;
   const outdated = old && theirs.old.has(old) ? old : undefined;
   const projects = useMemo(() => all.filter(({ path }) => !theirs.old.has(parseRemotePath(path)?.environmentId ?? "")), [all, theirs.old]);
-  const path = outdated ? undefined : (only ?? (projects.find((project) => project.path === picked) ?? projects[0])?.path);
+  /** A task on a machine that is being changed in the line it was made with. */
+  const [changing, setChanging] = useState<Automation | null>(null);
+  /** The one that is open now, for a save that ends after another was opened. */
+  const open = useRef(changing);
+  open.current = changing;
+  const lineOpened = useRef<string>(undefined);
+  const saved = useRef(changing);
+  // A task that is changed stays where it is, whatever is picked for a new one.
+  const path = changing ? changing.cwd : outdated ? undefined : (only ?? (projects.find((project) => project.path === picked) ?? projects[0])?.path);
   const machine = path ? parseRemotePath(path)?.environmentId : undefined;
   // In a repo a task works in its own worktree, so it never touches your files.
-  const repo = !!path && !!projectOf(path)?.repo;
+  const repo = changing ? changing.workspaceMode === "worktree" : !!path && !!projectOf(path)?.repo;
   const [tasks, setTasks] = useState<Automation[] | null>(peekAutomations);
   const [runs, setRuns] = useState<AutomationRun[]>([]);
   const [line, setLine] = useState("");
@@ -68,8 +81,6 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
   const [onlyIf, setOnlyIf] = useState<string>();
   /** Whether a run on a machine goes on after a usage limit and after a restart. */
   const [goesOn, setGoesOn] = useState(false);
-  /** A task on a machine that is being changed in the line it was made with. */
-  const [changing, setChanging] = useState<Automation | null>(null);
   const [trouble, setTrouble] = useState<{ text: string; machine?: string }>();
   const error = trouble?.text;
   const setError = (text: string, machine?: string) => setTrouble(text ? { text, machine } : undefined);
@@ -85,17 +96,20 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
   }, [refresh]);
   const key = only ? projectKey(only) : null;
   const mine = useMemo(() => [...(tasks ?? []), ...theirs.tasks].filter((task) => !key || projectKey(task.cwd) === key).sort((a, b) => Number(b.enabled) - Number(a.enabled) || a.nextRunAt - b.nextRunAt), [tasks, theirs.tasks, key]);
-  const ids = mine.map((task) => `${task.id}:${task.updatedAt}:${task.lastRunAt ?? 0}:${task.lastRunStatus ?? ""}`).join();
   useEffect(() => {
     let on = true;
     void Promise.all(mine.filter((task) => !machineTask(task.id)).map((task) => listAutomationRuns(task.id).catch(() => []))).then((lists) => on && setRuns(lists.flat()));
     return () => { on = false; };
+    // Read again at every change: a run can get its chat while its task stays the same.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ids]);
+  }, [tasks, key]);
   const act = (work: () => Promise<unknown>, on?: string) => { setError(""); void work().then(refresh, (reason) => setError(reason instanceof Error ? reason.message : String(reason), on)); };
-  const lastRuns = useMemo(() => {
+  const { lastRuns, runsOf } = useMemo(() => {
     const ofMachines = theirs.runs.filter((run) => mine.some((task) => task.id === run.automationId));
-    return [...runs, ...ofMachines].sort((a, b) => (b.startedAt ?? b.createdAt) - (a.startedAt ?? a.createdAt)).slice(0, 12);
+    const all = [...runs, ...ofMachines].sort((a, b) => (b.startedAt ?? b.createdAt) - (a.startedAt ?? a.createdAt));
+    const runsOf = new Map<string, AutomationRun[]>(mine.map(({ id }) => [id, []]));
+    for (const run of all) runsOf.get(run.automationId)?.push(run);
+    return { lastRuns: all.slice(0, 12), runsOf };
   }, [runs, theirs.runs, mine]);
   const read = line.trim() ? readSchedule(line) : null;
   const there = useMachineModels(machine ? knownRemoteMachine(machine) : undefined, machine && path ? remoteProjectFor(path)?.projectId : undefined);
@@ -115,17 +129,55 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
   // Deleted while it was being changed: saving would make it anew.
   const gone = !!changing && !theirs.tasks.some((task) => task.id === changing.id);
   useEffect(() => { if (gone) stop(); }, [gone]);
+  /** Why a machine's task can't be changed here, when its folder is no project on this computer. */
+  const notHere = (task: Automation) => {
+    const key = projectKey(task.cwd);
+    if ((only && projectKey(only) === key) || botAt(task.cwd) || all.some((project) => projectKey(project.path) === key)) return "";
+    const at = parseRemotePath(task.cwd);
+    return `${task.name} works in ${at?.hostPath ?? task.cwd}${at ? ` on ${machineName(at.environmentId)}` : ""}, which is not among your projects here. Open that folder as a project first. Nothing was changed.`;
+  };
+  const saveChange = async (task: Automation, read: NonNullable<ReturnType<typeof readSchedule>>) => {
+    const same = choice.harness === task.harness && choice.model === task.model && (choice.settings ?? task.modelSettings) === task.modelSettings;
+    const opened = lineOpened.current ?? "";
+    await changeMachineTask(task.id, (kept) => {
+      const times = JSON.stringify(kept.triggers ?? [kept.trigger]);
+      if (kept.line !== opened || kept.name !== task.name || kept.prompt !== task.prompt || times !== JSON.stringify(task.triggers))
+        throw new Error(`${task.name} was changed on another computer meanwhile. Nothing was saved. Open it again.`);
+      // A name or a prompt that was not made from the line stays, unless other words are typed.
+      const was = readSchedule(flat(kept.line || lineOf(task)));
+      // Read again, "tomorrow" would be another day.
+      const sameTimes = !!was && triggersLabel(was.triggers) === triggersLabel(read.triggers);
+      const words = flat(was?.prompt ?? kept.prompt) !== flat(read.prompt);
+      return {
+        line: line.trim(),
+        ...(sameTimes ? {} : { triggers: read.triggers }),
+        name: words && was?.name === kept.name ? read.name : kept.name,
+        prompt: words ? (bot ? botTaskPrompt(read, read.prompt) : read.prompt) : kept.prompt,
+        ...(same ? {} : { harness: choice.harness, model: choice.model, modelSettings: choice.settings ?? {} }),
+        ...(bot && ifBusy !== (task.ifBusy ?? "another") ? { ifBusy } : {}),
+        ...((onlyIf?.trim() ?? "") === (task.onlyIf ?? "") ? {} : { onlyIf: onlyIf?.trim() || undefined }),
+        ...(goesOn === goesOnBy(task) ? {} : { byItself: goesOn ? { ...kept.byItself, limit: true, restart: true } : kept.byItself?.later ? { later: true } : undefined }),
+      };
+    });
+  };
   const add = () => {
     if (!path) return;
+    const missing = changing && notHere(changing);
+    if (missing) return setError(missing);
     if (!read) return setError(scheduleRefusal(line));
     if (!choice.model) return setError(`${machine ? machineName(machine) : HARNESS_TITLE[choice.harness]} has not said yet which models it has. Try again in a moment.`);
     const access = bot?.access ?? loadShellSettings().access;
     act(async () => {
-      if (machine && bot) await saveMachineBotTask(bot, line, read, changing?.id, ifBusy, onlyIf?.trim());
+      if (changing)
+        await saveChange(changing, read).then(() => { saved.current = changing; }, (reason) => {
+          // Save was pressed twice, and the first one got through.
+          if (saved.current !== changing) throw reason;
+        });
+      else if (machine && bot) await saveMachineBotTask(bot, line, read, undefined, ifBusy, onlyIf?.trim());
       else if (machine)
         await saveMachineTask({
-          id: changing?.id, cwd: path, name: read.name, prompt: read.prompt, line: line.trim(), triggers: read.triggers,
-          harness: choice.harness, model: choice.model, modelSettings: choice.settings ?? {}, runtimeMode: changing?.runtimeMode ?? access, ownWorktree: repo,
+          cwd: path, name: read.name, prompt: read.prompt, line: line.trim(), triggers: read.triggers,
+          harness: choice.harness, model: choice.model, modelSettings: choice.settings ?? {}, runtimeMode: access, ownWorktree: repo,
           ...(goesOn ? { byItself: { limit: true, restart: true } } : {}), ...(onlyIf?.trim() ? { onlyIf: onlyIf.trim() } : {}),
         });
       else
@@ -134,29 +186,48 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
           ...(choice.settings ? { modelSettings: choice.settings } : {}),
           name: read.name, prompt: read.prompt, triggers: read.triggers, runtimeMode: access, workspaceMode: repo ? "worktree" : "current", ...(bot ? { ifBusy } : {}), ...(onlyIf?.trim() ? { onlyIf: onlyIf.trim() } : {}),
         });
-      stop();
+      if (open.current === changing) stop();
     }, machine);
+  };
+  /** "Tomorrow" was a day when it was typed. As long as the times stay, so does that day. */
+  const timesNow = (read: NonNullable<ReturnType<typeof readSchedule>>) => {
+    const label = triggersLabel(read.triggers);
+    const was = changing && readSchedule(flat(machineTaskLine(changing.id) || lineOf(changing)));
+    return was && triggersLabel(was.triggers) === label ? labelOf(changing) : label;
   };
   /** One on a machine is changed here, in the words it was made with. One on this computer has a page. */
   const edit = (task: Automation) => {
     if (!machineTask(task.id)) return onEdit(task.id);
-    setPicked(task.cwd);
+    const missing = notHere(task);
+    if (missing) { stop(); return setError(missing); }
     setChanging(task);
     setChosen({ of: task.cwd, harness: task.harness, model: task.model, settings: task.modelSettings });
     setIfBusy(task.ifBusy ?? "another");
     setOnlyIf(task.onlyIf);
-    setGoesOn(!!task.byItself);
-    setLine(machineTaskLine(task.id) || `${labelOf(task)}, ${task.prompt}`);
+    setGoesOn(goesOnBy(task));
+    lineOpened.current = machineTaskLine(task.id);
+    setLine(flat(machineTaskLine(task.id) || lineOf(task)));
     setError("");
   };
   const taskOf = (id: string) => mine.find((task) => task.id === id);
   const waits = (run: AutomationRun) => run.status === "running" && !!run.sessionId && needsYou(run.sessionId);
   const wordsFor = (run: AutomationRun) => {
     if (waits(run)) return "Needs you";
-    if (run.status === "failed") return `Failed: ${run.error ?? "no reason given"}`;
+    if (run.status === "failed") return `Failed: ${run.error || "no reason given"}`;
     if (run.status === "skipped" || run.status === "cancelled") return run.error ?? RUN_TEXT[run.status];
     return (run.sessionId && run.status === "succeeded" && sayOf(run.sessionId)) || RUN_TEXT[run.status];
   };
+  /** The run for which a task needs the person: one that waits, or the newest if it failed. */
+  const needOf = (task: Automation) => {
+    const its = runsOf.get(task.id) ?? [];
+    return its.find(waits) ?? (task.enabled && its[0]?.status === "failed" ? its[0] : undefined);
+  };
+  const rows = mine.map((task) => {
+    const need = needOf(task);
+    return { task, need, group: need ? "Needs you" : task.enabled ? "Active" : "Paused" };
+  });
+  const groups = ["Needs you", "Active", "Paused"].map((name) => ({ name, rows: rows.filter(({ group }) => group === name) })).filter(({ rows }) => rows.length);
+  const headed = groups.length > 1 || groups[0]?.name === "Needs you";
   /** On the page of all projects, whose task it is. */
   const owner = (cwd?: string) => {
     if (only || !cwd) return null;
@@ -167,6 +238,14 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
         {project?.name ?? cwd.split("/").pop()}{project?.machine ? ` on ${machineName(project.machine)}` : ""},{" "}
       </>
     );
+  };
+  const needLine = (task: Automation, run: AutomationRun) => {
+    const { sessionId } = run;
+    const words = waits(run) ? "Waits for your answer" : wordsFor(run);
+    const look = `min-w-0 truncate ${waits(run) ? "text-cs-wait" : "text-cs-bad"}`;
+    return sessionId
+      ? <button type="button" title={words} aria-label={`Open the chat of ${task.name}: ${words}`} onClick={() => onOpenChat(sessionId)} className={`${look} cursor-default text-left outline-none focus-visible:underline`}>{words}</button>
+      : <span title={words} className={look}>{words}</span>;
   };
   if (!path && !outdated && tasks && !mine.length)
     return (
@@ -187,7 +266,7 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
       </form> : null}
       {path || error ? <div className="@container flex min-h-[44px] items-start gap-3 px-1 pb-3 pt-2">
         <p className="min-w-0 flex-1 pt-1 text-[13px] leading-[19px] text-cs-muted" role={error ? "alert" : "status"}>
-          {error ? <span className="text-cs-wait">{error}</span> : read ? `${triggersLabel(read.triggers)}${machine ? `, started by ${machineName(machine)}, also while this computer is off` : ""}${repo ? `${machine ? "," : ""} in its own worktree` : ""}.${bot ? ` ${bot.name} does it in its chat and stays quiet when there is nothing to tell.` : ""} ${(changing?.runtimeMode ?? bot?.access ?? loadShellSettings().access) === "full-access" ? "It will not ask before it acts." : "It asks first, so it can wait for you."}` : line.trim() ? scheduleRefusal(line) : ""}
+          {error ? <span className="text-cs-wait">{error}</span> : read ? `${timesNow(read)}${machine ? `, started by ${machineName(machine)}, also while this computer is off` : ""}${repo ? `${machine ? "," : ""} in its own worktree` : ""}.${bot ? ` ${bot.name} does it in its chat and stays quiet when there is nothing to tell.` : ""} ${(changing?.runtimeMode ?? bot?.access ?? loadShellSettings().access) === "full-access" ? "It will not ask before it acts." : "It asks first, so it can wait for you."}` : line.trim() ? scheduleRefusal(line) : ""}
         </p>
         {path && line.trim() && !bot ? (
           <ModelSourceContext.Provider value={source}>
@@ -208,19 +287,26 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
         <input autoFocus={!onlyIf} value={onlyIf} onChange={(event) => setOnlyIf(event.target.value)} aria-label="Check before a run" spellCheck={false} maxLength={4000} placeholder='test -n "$(git log --since=1.day --oneline)"' className="h-8 min-w-0 flex-1 rounded-lg border border-cs-line bg-cs-raised px-2.5 font-mono text-[12px] text-cs-text outline-none placeholder:text-cs-faint focus:border-cs-local" />
         <button type="button" onClick={() => setOnlyIf(undefined)} className="h-7 shrink-0 cursor-default rounded-md px-2 outline-none hover:text-cs-text focus-visible:ring-1 focus-visible:ring-cs-local">Remove</button>
       </label> : null}
-      <ul aria-label="Scheduled tasks" className={mine.length ? "border-t border-cs-line" : ""}>
-        {mine.map((task) => (
-          <li key={task.id} data-scheduled-task={task.id} className="group grid min-h-16 grid-cols-[minmax(0,1.9fr)_minmax(0,0.85fr)_minmax(0,0.6fr)_28px_32px] items-center gap-3 border-b border-cs-line py-2.5 text-[13px] leading-[19px]">
-            <button type="button" onClick={() => edit(task)} className="min-w-0 cursor-default text-left outline-none focus-visible:underline">
-              <span className={`block truncate text-sm font-medium ${task.enabled ? "" : "text-cs-muted"}`}>{task.name}</span>
-              <span className="block truncate text-cs-muted">{owner(task.cwd)}{only ? labelOf(task) : labelOf(task).replace(/^./, (first) => first.toLowerCase())}</span>
-            </button>
-            <span className="truncate text-cs-muted">{HARNESS_TITLE[task.harness]}, {sessionModelLabel(task.harness, task.model)}</span>
-            <span className="min-w-0 text-cs-muted">{task.enabled && Number.isFinite(task.nextRunAt) && task.nextRunAt > 0 ? <><span className="block text-xs text-cs-faint">Next run</span><span className="block truncate">{whenLabel(task.nextRunAt)}</span></> : task.enabled ? "On an event" : (task.triggers?.[0] ?? task).scheduleKind === "once" && task.lastRunAt ? "Done" : "Paused"}</span>
-            <span className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"><HeadButton icon="more" label={`${task.name} actions`} onClick={(event) => { const at = event.currentTarget.getBoundingClientRect(); setMenu({ x: at.right - 180, y: at.bottom + 4, task }); }} /></span>
-            <Switch label={`Run ${task.name}`} on={task.enabled} onChange={(on) => act(() => (machineTask(task.id) ? enableMachineTask(task.id, on) : setAutomationEnabled(on ? { ...task, nextRunAt: nextTriggersRunAt(task.triggers ?? []) } : task, on)), machineTask(task.id)?.environmentId)} />
-          </li>
-        ))}
+      <ul aria-label="Scheduled tasks" className={mine.length && !headed ? "border-t border-cs-line" : ""}>
+        {/* One list, so that a row which goes to another group keeps the focus. */}
+        {groups.flatMap(({ name, rows }) => [
+          headed ? <li key={name} className="pt-8 first:pt-0"><h2 className="border-b border-cs-line pb-2 text-[13px] text-cs-faint">{name}</h2></li> : null,
+          ...rows.map(({ task, need }) => (
+            <li key={task.id} data-scheduled-task={task.id} className="group grid min-h-16 grid-cols-[minmax(0,1.9fr)_minmax(0,0.85fr)_minmax(0,0.6fr)_28px_32px] items-center gap-3 border-b border-cs-line py-2.5 text-[13px] leading-[19px]">
+              <div className="min-w-0">
+                <button type="button" onClick={() => edit(task)} className="block w-full cursor-default text-left outline-none focus-visible:underline">
+                  <span className={`block truncate text-sm font-medium ${task.enabled ? "" : "text-cs-muted"}`}>{task.name}</span>
+                  {need ? null : <span className="block truncate text-cs-muted">{owner(task.cwd)}{only ? labelOf(task) : labelOf(task).replace(/^./, (first) => first.toLowerCase())}</span>}
+                </button>
+                {need ? <div className="flex gap-1 text-cs-muted">{only ? null : <span className="max-w-[50%] shrink-0 truncate">{owner(task.cwd)}</span>}{needLine(task, need)}</div> : null}
+              </div>
+              <span className="truncate text-cs-muted">{HARNESS_TITLE[task.harness]}, {sessionModelLabel(task.harness, task.model)}</span>
+              <span className="min-w-0 text-cs-muted">{task.enabled && Number.isFinite(task.nextRunAt) && task.nextRunAt > 0 ? <><span className="block text-xs text-cs-faint">Next run</span><span className="block truncate">{whenLabel(task.nextRunAt)}</span></> : task.enabled ? "On an event" : (task.triggers?.[0] ?? task).scheduleKind === "once" && task.lastRunAt ? "Done" : "Paused"}</span>
+              <span className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"><HeadButton icon="more" label={`${task.name} actions`} onClick={(event) => { const at = event.currentTarget.getBoundingClientRect(); setMenu({ x: at.right - 180, y: at.bottom + 4, task }); }} /></span>
+              <Switch label={`Run ${task.name}`} on={task.enabled} onChange={(on) => act(() => (machineTask(task.id) ? enableMachineTask(task.id, on) : setAutomationEnabled(on ? { ...task, nextRunAt: nextTriggersRunAt(task.triggers ?? []) } : task, on)), machineTask(task.id)?.environmentId)} />
+            </li>
+          )),
+        ])}
       </ul>
       {tasks && !mine.length && !outdated ? <p className="py-3 text-[13px] leading-[19px] text-cs-muted">{bot ? `Nothing is scheduled. ${bot.name} does a task in its chat${machine ? `. ${machineName(machine)} starts it, also while this computer is off.` : ", while the app is open."}` : only ? `Nothing is scheduled here. A task runs as a new chat in this project${machine ? `. ${machineName(machine)} starts it, also while this computer is off.` : ", while the app is open."}` : `Nothing is scheduled. A task runs as a new chat in its project, while the app is open.${projects.some((project) => project.machine) ? " In a project on another machine, that machine starts it, also while this computer is off." : ""}`}</p> : null}
       {lastRuns.length ? (

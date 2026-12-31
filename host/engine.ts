@@ -18,6 +18,7 @@ import {
   RUNTIME_MODES,
   canReplaceSessionTitle,
   formatSessionTitle,
+  sessionDisplayTitle,
   titleFromPrompt,
   type Attachment,
   type QueuedMessage,
@@ -27,6 +28,7 @@ import {
   canDispatchQueuedHead,
   dequeueQueuedMessage,
 } from "../src/features/sessions/model/messageQueue";
+import { automaticPrompt, nextWaiting } from "../src/features/sessions/model/automaticMessage";
 import {
   WaitingMessages,
   editWaiting,
@@ -201,7 +203,7 @@ export function parseCommand(input: unknown): HostCommand {
     const messageId = text(v.messageId, "message ID");
     if (v.type === "queueSteer")
       return { type: "queueSteer", commandId, sessionId, messageId };
-    if (v.text !== undefined && (typeof v.text !== "string" || v.text.length > 256_000 || v.text.includes("\0")))
+    if (v.text !== undefined && (typeof v.text !== "string" || v.text.length > LONGEST_MESSAGE || v.text.includes("\0")))
       throw new Error("Invalid prompt");
     return {
       type: "queueEdit",
@@ -216,7 +218,7 @@ export function parseCommand(input: unknown): HostCommand {
     const attachments = parseRemoteAttachments(v.attachments);
     if (
       typeof v.text !== "string" ||
-      v.text.length > 256_000 ||
+      v.text.length > LONGEST_MESSAGE ||
       v.text.includes("\0") ||
       (!v.text.trim() && !attachments.length)
     )
@@ -235,7 +237,7 @@ export function parseCommand(input: unknown): HostCommand {
     const attachments = parseRemoteAttachments(v.attachments);
     if (
       typeof v.text !== "string" ||
-      v.text.length > 256_000 ||
+      v.text.length > LONGEST_MESSAGE ||
       v.text.includes("\0") ||
       (!v.text.trim() &&
         attachments.length === 0 &&
@@ -391,8 +393,9 @@ const withPictures = (files: Attachment[]): Attachment[] =>
  */
 async function forAgent(
   { id, harness, cwd }: Session,
-  text: string,
+  { text: written, automatic }: { text: string; automatic?: boolean },
 ): Promise<string> {
+  const text = automatic ? automaticPrompt(written) : written;
   if (isNativeCommandPrompt(text, harness))
     return nativeCommandPrompt(harness, text);
   const named = await applyFileMentionsToTurn(text, cwd, async () =>
@@ -409,6 +412,9 @@ async function forAgent(
 
 const NOT_SAVED =
   "The machine could not save this chat, so the turn was stopped. Look at what it did before you go on.";
+export const LONGEST_MESSAGE = 256_000;
+/** A program that calls in a circle must not fill a chat. */
+const MOST_AUTOMATIC = 20;
 type TurnEnd = { error?: string; cancelled: boolean };
 
 export class HostEngine {
@@ -458,7 +464,7 @@ export class HostEngine {
       cwd: session.cwd,
       model: session.model,
       modelSettings: session.modelSettings,
-      text: await forAgent(session, message.text),
+      text: await forAgent(session, message),
       attachments: withPictures(message.attachments),
     }),
     read: (id, messageId) => {
@@ -657,6 +663,29 @@ export class HostEngine {
     this.command({ type: "send", commandId: randomUUID(), sessionId, text }, why);
   }
 
+  /**
+   * A message from a program on this machine. It waits in line while the chat
+   * is busy, and is never given to a running turn: a question or an approval
+   * there is for the person.
+   */
+  sendAutomatic(chat: string, text: string): { sessionId: string; waits: boolean } {
+    if (!text.trim()) throw new Error("The message is empty");
+    if (text.length > LONGEST_MESSAGE) throw new Error("The message is too long");
+    const chats = this.store.newestFirst();
+    const named = chats.filter(({ sessionId }) => sessionId === chat);
+    if (!named.length) named.push(...chats.filter(({ title, harness }) => title === chat || sessionDisplayTitle(title, harness) === chat));
+    if (!named.length) throw new Error(`There is no chat "${chat}" on this machine. Give its whole name or its ID`);
+    if (named.length > 1) throw new Error(`More than one chat has that name. Use an ID: ${named.map(({ sessionId }) => sessionId).join(", ")}`);
+    const { sessionId } = named[0];
+    const inLine = () => this.store.session(sessionId).session.queuedMessages ?? [];
+    if (inLine().filter(({ automatic }) => automatic).length >= MOST_AUTOMATIC) throw new Error(`${MOST_AUTOMATIC} automatic messages wait in this chat already`);
+    const commandId = randomUUID();
+    this.command({ type: "queue", commandId, sessionId, text }, "automatic");
+    const left = inLine().find(({ id }) => id === commandId);
+    if (left?.error) throw new Error(`It stays in line, because it could not be sent: ${left.error}`);
+    return { sessionId, waits: !!left };
+  }
+
   giveUp(id: string, text: string): void {
     const value = this.store.session(id);
     const saved = this.save(
@@ -675,7 +704,7 @@ export class HostEngine {
     this.news(saved, "gaveUp");
   }
 
-  command(raw: unknown, unasked?: "cutOff" | "lookAgain"): CommandReceipt {
+  command(raw: unknown, unasked?: "cutOff" | "lookAgain" | "automatic" | "scheduled"): CommandReceipt {
     if (this.closing) throw new Error("Host is stopping");
     const command = parseCommand(raw);
     const signature = createHash("sha256")
@@ -822,6 +851,7 @@ export class HostEngine {
             command.attachments ?? [],
           );
           const { session } = value;
+          const failed = failedMessage(session.blocks);
           value = {
             ...value,
             session: {
@@ -834,10 +864,12 @@ export class HostEngine {
                   attachments,
                   ...(command.intent ? { intent: command.intent } : {}),
                   ...(command.steer && !command.intent ? { soon: true } : {}),
+                  ...(unasked === "automatic" ? { automatic: true } : {}),
                 },
               ],
+              // The person's message that did not get through can still be sent again.
               queueStatus:
-                session.queueStatus === "paused" ? "paused" : "active",
+                session.queueStatus === "paused" || (unasked === "automatic" && failed && !failed.automatic) ? "paused" : "active",
             },
           };
           effect = () =>
@@ -849,7 +881,7 @@ export class HostEngine {
           if (value.status !== "running")
             value = { ...value, session: editWaiting(value.session, message.id, {}) };
           effect = () => {
-            if (!this.running.has(command.sessionId)) return this.sendQueued(command.sessionId);
+            if (!this.running.has(command.sessionId)) return this.sendQueued(command.sessionId, message.id);
             void this.waiting
               .sendNow(command.sessionId, message.id)
               .catch((reason) => console.error("Sending a waiting message now failed:", reason));
@@ -914,6 +946,8 @@ export class HostEngine {
               ? "/compact"
               : (waiting?.text ?? again?.text ?? command.text);
           const planned = waiting ?? again;
+          const automatic = planned?.automatic;
+          const goesOn = unasked === "cutOff" || unasked === "lookAgain";
           const intent =
             command.type === "send"
               ? planned
@@ -985,7 +1019,7 @@ export class HostEngine {
             // Nobody would see it work, or ask, in there.
             archived: false,
             cutOff: undefined,
-            unattended: unasked ? (value.unattended ?? 0) + 1 : waiting ? value.unattended : undefined,
+            unattended: goesOn ? (value.unattended ?? 0) + 1 : waiting ? value.unattended : undefined,
             session: {
               ...(waiting
                 ? dequeueQueuedMessage(value.session, waiting.id)
@@ -995,7 +1029,8 @@ export class HostEngine {
               // In the same step as its turn begins, so it can never come twice.
               ...(unasked === "lookAgain" ? { lookAgain: undefined } : {}),
               // What waited for the turn that was cut off goes out after this one.
-              ...(unasked && value.session.queuedMessages?.length ? { queueStatus: "active" as const } : {}),
+              // The same once the person's failed message is sent again.
+              ...((goesOn || again) && value.session.queuedMessages?.length ? { queueStatus: "active" as const } : {}),
               pendingQuestion: undefined,
               title:
                 firstTurn && placeholderTitle
@@ -1007,7 +1042,7 @@ export class HostEngine {
                   : value.session.title,
               blocks: [
                 ...earlier
-                  .filter((block) => !block.draft)
+                  .filter((block) => !block.draft || automatic)
                   .map((block) =>
                     block === plan
                       ? {
@@ -1027,6 +1062,8 @@ export class HostEngine {
                   ...(attachments.length ? { attachments } : {}),
                   ...(intent === "plan" ? { intent } : {}),
                   ...(waiting?.stopped ? { aside: true } : {}),
+                  ...(automatic ? { automatic } : {}),
+                  ...(unasked ? { unasked: true } : {}),
                   startedAt: Date.now(),
                   turnModel: {
                     harness: value.session.harness,
@@ -1125,14 +1162,15 @@ export class HostEngine {
   }
 
   /** Starts the next turn with the message that waits first, if one may go. */
-  private sendQueued(id: string): void {
+  private sendQueued(id: string, pressed?: string): void {
     if (this.closing || this.running.has(id)) return;
     const { status, session, projectId } = this.store.session(id);
-    const head = session.queuedMessages?.[0];
+    const head = session.queuedMessages?.find((entry) => entry.id === pressed && entry.automatic) ?? nextWaiting(session);
     if (
       !head ||
       status === "running" ||
       this.waiting.isGiving(head.id) ||
+      session.editingQueuedMessageId === head.id ||
       this.switchingProjects.has(projectId) ||
       !canDispatchQueuedHead(session)
     )
@@ -1279,7 +1317,7 @@ export class HostEngine {
             };
             if (prompt === null) await provider.compact!(input);
             else {
-              const given = withLookAgainHint(session, await forAgent(session, prompt));
+              const given = withLookAgainHint(session, await forAgent(session, { text: prompt, automatic: session.blocks.findLast((block) => block.role === "user" && !block.draft)?.automatic }));
               await provider.send({
                 ...input,
                 text:

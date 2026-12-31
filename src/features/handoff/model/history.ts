@@ -69,7 +69,7 @@ export function historyEntries(blocks: readonly Block[]): HistoryEntry[] {
     if (block.role === "user") {
       if (block.turnModel) by = `${HARNESS_TITLE[block.turnModel.harness] ?? block.turnModel.harness}, ${block.turnModel.name}`;
       const files = (block.attachments ?? []).map((file) => (file as { name?: string }).name).filter(Boolean);
-      add("you", [block.ciContext || block.text, files.length ? `(attached: ${files.join(", ")})` : ""].filter(Boolean).join("\n"));
+      add(block.automatic ? "note" : "you", [block.automatic ? "Automatic message, not from the person:" : "", block.ciContext || block.text, files.length ? `(attached: ${files.join(", ")})` : ""].filter(Boolean).join("\n"));
     } else if (block.role === "assistant") add(block.notice ? "note" : "agent", block.text);
     else if (block.role === "plan") add("plan", block.text);
     else if (block.role === "tasks") add("plan", block.taskList?.items?.length ? block.taskList.items.map((item) => `- [${item.status === "completed" ? "x" : " "}] ${item.text}`).join("\n") : block.text);

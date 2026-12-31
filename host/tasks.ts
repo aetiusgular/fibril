@@ -175,6 +175,8 @@ export class HostTasks {
     const before = input.id === undefined ? undefined : this.find(id);
     if (!before && this.list().length >= MOST_TASKS)
       throw new Error("This machine has as many scheduled tasks as it can keep");
+    if (before && input.madeFrom !== undefined && input.madeFrom !== before.updatedAt)
+      throw new Error("This task was changed meanwhile. Nothing was saved. Open it again.");
     const now = Date.now();
     const timeZone = text(input.timeZone, "time zone", 100);
     if (!zoneExists(timeZone)) throw new Error("This machine does not know your time zone");
@@ -331,7 +333,7 @@ export class HostTasks {
     const lasting = task.sessionId;
     if (lasting && this.store.has(lasting) && this.store.session(lasting).status !== "running") {
       this.keepRun({ ...run, status: "running", startedAt: Date.now(), sessionId: lasting });
-      this.engine.command({ type: "send", commandId: `task-send-${run.id}`, sessionId: lasting, text: task.prompt });
+      this.engine.command({ type: "send", commandId: `task-send-${run.id}`, sessionId: lasting, text: task.prompt }, "scheduled");
       return;
     }
     const project = this.store.project(task.projectId);
@@ -359,7 +361,7 @@ export class HostTasks {
       ...(own ? { worktreeCwd: own.path, autoWorktreeBranch: branch } : {}),
     });
     this.keepRun({ ...run, status: "running", startedAt: Date.now(), sessionId });
-    this.engine.command({ type: "send", commandId: `task-send-${run.id}`, sessionId, text: task.prompt });
+    this.engine.command({ type: "send", commandId: `task-send-${run.id}`, sessionId, text: task.prompt }, "scheduled");
   }
 
   private settled(sessionId: string, end: { error?: string; cancelled: boolean }): void {

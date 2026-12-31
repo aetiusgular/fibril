@@ -37,6 +37,19 @@ import {
 } from "../../../shared/ui/icons";
 import { InboxProviderMark } from "../../inbox/ui/InboxProviderMark";
 import { ModelControlPills, ModelPicker } from "../../sessions/ui/ModelPicker";
+import { ModelSourceContext, useModelSource } from "../../sessions/ui/modelSource";
+import { knownRemoteMachine } from "../../connections/model/connections";
+import { useMachineModels } from "../../connections/model/machineModels";
+import {
+  changeMachineTask,
+  deleteMachineTask,
+  enableMachineTask,
+  machineTask,
+  runMachineTask,
+  useMachineTasks,
+} from "../../connections/model/machineTasks";
+import { parseRemotePath, remoteProjectFor } from "../../connections/model/remoteProjects";
+import { machineName } from "../../connections/model/runsOn";
 import { Popover } from "../../../shared/ui/Popover";
 import { ProjectLogoIcon } from "../../projects/ui/ProjectLogoIcon";
 import { ProjectMascot } from "../../projects/ui/ProjectMascot";
@@ -103,12 +116,20 @@ import {
   modelsFor,
   preferredModelId,
   resolveModel,
+  sessionModelLabel,
 } from "../../sessions/model/models";
 import { projectKey, projectName } from "../../../shared/lib/paths";
 import { IS_MAC } from "../../../platform/tauri/platform";
 import { AutomationProposals } from "./AutomationProposals";
 import {
+  goesOn,
+  machineChange,
+  useKeptTask,
+  type FormDraft,
+} from "./machineTaskForm";
+import {
   looksLikeProject,
+  sameProjectPath,
   type RecentProject,
 } from "../../projects/model/recents";
 import { inProjectScope } from "../../projects/model/projectScope";
@@ -149,6 +170,10 @@ const ACTION =
   "inline-flex items-center gap-1.5 rounded-md px-3 text-[12px] disabled:cursor-default disabled:opacity-40";
 const ACTION_FILLED = `${ACTION} h-6.5 bg-content font-medium text-background-base hover:bg-content/80`;
 const ACTION_OUTLINE = `${ACTION} h-7 border border-content/15 text-content/80 hover:border-content/30 hover:bg-content/10 hover:text-content`;
+
+const tooOld = (environmentId: string) =>
+  `The program on ${machineName(environmentId)} is from an earlier Fibril and can't change this task. Update it under Settings, Machines.`;
+const folderOf = (cwd: string) => parseRemotePath(cwd)?.hostPath ?? cwd;
 
 let rememberedAutomationId: string | null = null;
 /** The one the page opens on next. */
@@ -198,8 +223,16 @@ function AutomationsContent({
   );
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(() => peekAutomations() === null);
-  const [error, setError] = useState<string | null>(null);
-  const [draft, setDraft] = useState<AutomationDraft | null>(null);
+  /** With `on`, what went wrong on that machine. */
+  const [error, setError] = useState<
+    string | { text: string; on: string } | null
+  >(null);
+  const [draft, setDraft] = useState<FormDraft | null>(null);
+  /** The task as it was when its draft began. */
+  const [before, setBefore] = useState<FormDraft | null>(null);
+  /** The task that is open now, for what ends after another was opened. */
+  const openId = useRef<string>(undefined);
+  const theirs = useMachineTasks();
   const [pickerOpen, setPickerOpen] = useState(true);
   const [saving, setSaving] = useState(false);
   const [running, setRunning] = useState<string | null>(null);
@@ -215,7 +248,9 @@ function AutomationsContent({
       setAutomations(next);
       setSelectedId((current) => {
         const preferred = current ?? rememberedAutomationId;
-        return preferred && next.some((entry) => entry.id === preferred)
+        return preferred &&
+          (machineTask(preferred) ||
+            next.some((entry) => entry.id === preferred))
           ? preferred
           : (next[0]?.id ?? null);
       });
@@ -232,19 +267,30 @@ function AutomationsContent({
     return subscribeAutomations(() => void refresh());
   }, [refresh]);
 
+  const all = useMemo(
+    () => [...automations, ...theirs.tasks],
+    [automations, theirs.tasks],
+  );
   const scoped = useMemo(
     () =>
       scopeProject
-        ? automations.filter((automation) =>
+        ? all.filter((automation) =>
             inProjectScope(automation.cwd, scopeProject),
           )
-        : automations,
-    [automations, scopeProject],
+        : all,
+    [all, scopeProject],
   );
+  // One that was deleted on its machine stays in the form until you leave it.
+  const seen = useRef<Automation | null>(null);
+  const gone =
+    !!selectedId &&
+    !!machineTask(selectedId) &&
+    seen.current?.id === selectedId &&
+    !all.some((entry) => entry.id === selectedId);
   // One from another project stays remembered, but a scoped list opens on its
   // own first automation instead.
   const shownId =
-    scopeProject && !scoped.some((entry) => entry.id === selectedId)
+    scopeProject && !gone && !scoped.some((entry) => entry.id === selectedId)
       ? (scoped[0]?.id ?? null)
       : selectedId;
 
@@ -253,7 +299,7 @@ function AutomationsContent({
   }, [selectedId]);
 
   useEffect(() => {
-    if (!shownId) {
+    if (!shownId || machineTask(shownId)) {
       setRuns([]);
       return;
     }
@@ -279,23 +325,29 @@ function AutomationsContent({
         groupLabels,
         projectName(automation.cwd),
       );
-      return `${automation.name}\n${automation.prompt}\n${project}\n${automation.cwd}`
+      const at = machineTask(automation.id);
+      return `${automation.name}\n${automation.prompt}\n${project}\n${automation.cwd}\n${at ? machineName(at.environmentId) : ""}`
         .toLocaleLowerCase()
         .includes(needle);
     });
   }, [scoped, groupLabels, query]);
-  const selected = automations.find((entry) => entry.id === shownId) ?? null;
+  const found = all.find((entry) => entry.id === shownId) ?? null;
+  if (found) seen.current = found;
+  const selected = found ?? (gone ? seen.current : null);
+  const machine = selected && machineTask(selected.id)?.environmentId;
 
   const defaultDraftTarget = () => {
     const project =
       cwd && looksLikeProject(cwd) ? cwd : (recents[0]?.path ?? "~");
     const preferred = defaultSessionChoice(project);
+    // A machine has models of its own.
+    const like = machine ? null : selected;
     const harness = firstEnabledHarness(
       project,
-      selected?.harness ?? preferred.harness,
+      like?.harness ?? preferred.harness,
     );
     const model =
-      (selected?.harness === harness ? selected.model : undefined) ??
+      (like?.harness === harness ? like.model : undefined) ??
       (preferred.harness === harness ? preferred.model : undefined) ??
       modelsFor(harness)[0]?.id ??
       preferredModelId(harness);
@@ -328,16 +380,65 @@ function AutomationsContent({
     setDraft(draftFromTemplate(project, harness, model, template));
   };
 
-  const onSave = async (event: FormEvent, nextDraft: AutomationDraft) => {
+  /** One that a machine keeps, told to that machine. */
+  const tell = async (
+    { id, name }: { id?: string; name: string },
+    environmentId: string,
+    work: () => Promise<unknown>,
+  ) => {
+    try {
+      setError(null);
+      await work();
+      return true;
+    } catch (reason: unknown) {
+      const said = reason instanceof Error ? reason.message : String(reason);
+      const text = /Unsupported host method/.test(said)
+        ? tooOld(environmentId)
+        : said;
+      setError({
+        text: openId.current === id ? text : `${name}: ${text}`,
+        on: environmentId,
+      });
+      return false;
+    }
+  };
+
+  const saveThere = async (id: string, next: FormDraft) => {
+    const at = machineTask(id);
+    if (!at || blocked) return;
+    if (!next.name.trim() || !next.prompt.trim() || !next.triggers.length)
+      return setError("A task needs a name, instructions and a time.");
+    if (next.prompt.length > 100_000)
+      return setError("These instructions are too long for a task there.");
+    const was = (draft && before) ?? next;
+    const change = machineChange(was, next);
+    setSaving(true);
+    if (
+      !change ||
+      (await tell(was, at.environmentId, () => changeMachineTask(id, change)))
+    ) {
+      // Something else can be open by now, or more was typed.
+      setDraft((current) => (current === next ? null : current));
+      setBefore((current) => (current === was ? next : current));
+    }
+    setSaving(false);
+  };
+
+  const onSave = async (event: FormEvent, nextDraft: FormDraft) => {
     event.preventDefault();
     if (saving) return;
+    if (nextDraft.id && machineTask(nextDraft.id))
+      return saveThere(nextDraft.id, nextDraft);
     setSaving(true);
+    const from = openId.current;
     try {
       const saved = await saveAutomation(nextDraft);
-      setError(null);
-      setPickerOpen(false);
-      setDraft(null);
-      setSelectedId(saved.id);
+      if (openId.current === from) {
+        setError(null);
+        setPickerOpen(false);
+        setDraft(null);
+        setSelectedId(saved.id);
+      }
       await refresh();
     } catch (reason: unknown) {
       setError(reason instanceof Error ? reason.message : String(reason));
@@ -349,6 +450,11 @@ function AutomationsContent({
   const onRun = async (automation: Automation) => {
     if (running) return;
     setRunning(automation.id);
+    const at = machineTask(automation.id);
+    if (at) {
+      await tell(automation, at.environmentId, () => runMachineTask(automation.id));
+      return setRunning(null);
+    }
     try {
       const run = await createManualAutomationRun(automation.id);
       await onLaunch(automation, run);
@@ -362,6 +468,17 @@ function AutomationsContent({
   const onDelete = async (automation: Automation) => {
     if (!window.confirm(`Delete “${automation.name}” and its run history?`))
       return;
+    const at = machineTask(automation.id);
+    if (at) {
+      if (!(await tell(automation, at.environmentId, () => deleteMachineTask(automation.id))))
+        return;
+      if (openId.current === automation.id) {
+        setDraft(null);
+        setSelectedId(null);
+        rememberedAutomationId = null;
+      }
+      return refresh();
+    }
     try {
       await deleteAutomation(automation.id);
       setSelectedId(null);
@@ -372,6 +489,11 @@ function AutomationsContent({
   };
 
   const onToggle = async (automation: Automation, enabled: boolean) => {
+    const at = machineTask(automation.id);
+    if (at)
+      return void tell(automation, at.environmentId, () =>
+        enableMachineTask(automation.id, enabled),
+      );
     try {
       await setAutomationEnabled(automation, enabled);
       await refresh();
@@ -380,9 +502,46 @@ function AutomationsContent({
     }
   };
 
-  const editorDraft = pickerOpen
+  const editorDraft: FormDraft | null = pickerOpen
     ? null
-    : (draft ?? (selected ? draftFromAutomation(selected) : null));
+    : (draft ??
+      (selected
+        ? {
+            ...draftFromAutomation(selected),
+            ...(machine && selected.byItself
+              ? { byItself: selected.byItself }
+              : {}),
+          }
+        : null));
+  openId.current = pickerOpen ? "examples" : editorDraft?.id;
+  const theirTask =
+    machine && editorDraft?.id === selected.id ? selected : undefined;
+  /** Why the machine's task in the form can't be saved now. */
+  const blocked = (() => {
+    if (!theirTask || !machine) return "";
+    if (!knownRemoteMachine(machine))
+      return "The machine of this task is no longer connected to Fibril, so nothing can be saved to it.";
+    if (gone)
+      return `This task was deleted on ${machineName(machine)}. Nothing can be saved to it any more.`;
+    if (theirs.old.has(machine)) return tooOld(machine);
+    if (theirs.away.has(machine))
+      return `${machineName(machine)} does not answer, so nothing can be saved now. What you typed stays here.`;
+    const { cwd: folder } = theirTask;
+    if (
+      botAt(folder) ||
+      recents.some((recent) => sameProjectPath(recent.path, folder))
+    )
+      return "";
+    return `This task works in ${folderOf(folder)} on ${machineName(machine)}, which is not among your projects here. Open that folder as a project first, then change it.`;
+  })();
+  // What a machine that was away could not do is no news once it is back.
+  useEffect(() => setError(null), [blocked]);
+  const trouble =
+    typeof error === "string" || !error
+      ? error
+      : blocked && error.on === machine
+        ? null
+        : error.text;
   const listLock = useLockOverscroll<HTMLDivElement>();
   // Agents propose into the project they work in: this one, recent ones,
   // and every project that already has an automation.
@@ -477,16 +636,24 @@ function AutomationsContent({
           }}
           onEdit={(next) => {
             setPickerOpen(false);
+            // Run now and Delete are for the one in the form.
+            if (next.id) setSelectedId(next.id);
             setDraft(next);
           }}
           onError={setError}
         />
-        {error ? (
-          <div className="m-4 flex shrink-0 items-start gap-2 rounded-lg border border-red-400/20 bg-red-400/8 px-3 py-2 text-[12px] text-red-300">
-            <AlertCircle className="mt-0.5 size-3.5 shrink-0" />
-            <span>{error}</span>
-          </div>
-        ) : null}
+        {[blocked, trouble].map((text, index) =>
+          text ? (
+            <div
+              key={index}
+              role="alert"
+              className="m-4 flex shrink-0 items-start gap-2 rounded-lg border border-red-400/20 bg-red-400/8 px-3 py-2 text-[12px] text-red-300"
+            >
+              <AlertCircle className="mt-0.5 size-3.5 shrink-0" />
+              <span>{text}</span>
+            </div>
+          ) : null,
+        )}
         {loading && !editorDraft ? (
           <div className="grid min-h-0 flex-1 place-items-center text-content/35">
             <LoaderCircle className="size-4 animate-spin" />
@@ -496,34 +663,53 @@ function AutomationsContent({
             key={editorDraft.id ?? "new"}
             draft={editorDraft}
             recents={recents}
-            runs={editorDraft.id ? runs : []}
-            onCancelRun={(runId) => {
-              void cancelAutomationRun(runId).catch((reason: unknown) =>
-                setError(
-                  reason instanceof Error ? reason.message : String(reason),
-                ),
-              );
-            }}
+            theirTask={theirTask}
+            blocked={blocked}
+            onToggle={(enabled) =>
+              theirTask && void onToggle(theirTask, enabled)
+            }
+            runs={
+              theirTask
+                ? theirs.runs.filter((run) => run.automationId === theirTask.id)
+                : editorDraft.id
+                  ? runs
+                  : []
+            }
+            onCancelRun={
+              theirTask
+                ? undefined
+                : (runId) => {
+                    void cancelAutomationRun(runId).catch((reason: unknown) =>
+                      setError(
+                        reason instanceof Error
+                          ? reason.message
+                          : String(reason),
+                      ),
+                    );
+                  }
+            }
             saving={saving}
             running={editorDraft.id === running}
             dirty={draft != null}
             onChange={(next) => {
               if (next.cwd !== editorDraft.cwd) setError(null);
+              if (!draft) setBefore(editorDraft);
               setDraft(next);
             }}
             onClose={() => {
               setError(null);
               setDraft(null);
-              if (!editorDraft.id) setPickerOpen(true);
+              if (gone) setSelectedId(null);
+              if (!editorDraft.id || gone) setPickerOpen(true);
             }}
             onSubmit={(event) => onSave(event, editorDraft)}
             onRun={
-              selected && editorDraft.id
+              selected && editorDraft.id && !gone
                 ? () => void onRun(selected)
                 : undefined
             }
             onDelete={
-              selected && editorDraft.id
+              selected && editorDraft.id && !gone
                 ? () => void onDelete(selected)
                 : undefined
             }
@@ -575,7 +761,11 @@ function AutomationCard({
   const lastRun = automation.lastRunAt
     ? formatRelativeTime(new Date(automation.lastRunAt).toISOString())
     : null;
-  const model = resolveModel(automation.harness, automation.model);
+  const machine = machineTask(automation.id)?.environmentId;
+  // A model that only the machine has goes by its own name.
+  const model = machine
+    ? sessionModelLabel(automation.harness, automation.model)
+    : resolveModel(automation.harness, automation.model).name;
   return (
     <div
       className={`group relative rounded-md border ${
@@ -618,7 +808,10 @@ function AutomationCard({
               className="size-3 shrink-0"
             />
           )}
-          <span className="min-w-0 truncate">{project}</span>
+          <span className="min-w-0 truncate">
+            {project}
+            {machine ? ` on ${machineName(machine)}` : ""}
+          </span>
           {lastRun ? (
             <>
               <span className="shrink-0">·</span>
@@ -626,14 +819,14 @@ function AutomationCard({
             </>
           ) : null}
           <span
-            title={model.name}
+            title={model}
             className="ml-auto flex min-w-0 max-w-28 items-center gap-1 text-content/50"
           >
             <HarnessIcon
               harness={automation.harness}
               className="size-3.5 shrink-0"
             />
-            <span className="min-w-0 truncate">{model.name}</span>
+            <span className="min-w-0 truncate">{model}</span>
           </span>
         </span>
       </button>
@@ -886,6 +1079,9 @@ function runTriggerMeta(
 
 function AutomationEditor({
   draft,
+  theirTask,
+  blocked,
+  onToggle,
   recents,
   runs,
   saving,
@@ -899,7 +1095,13 @@ function AutomationEditor({
   onOpenSession,
   onCancelRun,
 }: {
-  draft: AutomationDraft;
+  draft: FormDraft;
+  /** The task as it is now, when a machine keeps it. */
+  theirTask?: Automation;
+  /** Why it can't be saved now. */
+  blocked: string;
+  /** Pauses a machine's task at once. */
+  onToggle: (enabled: boolean) => void;
   recents: RecentProject[];
   runs: AutomationRun[];
   /** Cancel a run that has not started, from its row in Run history. */
@@ -907,7 +1109,7 @@ function AutomationEditor({
   saving: boolean;
   running: boolean;
   dirty: boolean;
-  onChange: (draft: AutomationDraft) => void;
+  onChange: (draft: FormDraft) => void;
   onClose: () => void;
   onSubmit: (event: FormEvent) => void;
   onRun?: () => void;
@@ -915,6 +1117,25 @@ function AutomationEditor({
   onOpenSession: (sessionId: string) => void | Promise<void>;
 }) {
   const [tab, setTab] = useState<"settings" | "history">("settings");
+  const machine = theirTask && machineTask(theirTask.id)?.environmentId;
+  const kept = useKeptTask(theirTask?.id, `${theirTask?.updatedAt} ${blocked}`);
+  // Not known while the machine is away, unless something else tells.
+  const lasting = kept
+    ? !!kept.sessionId
+    : theirTask && (theirTask.ifBusy || botAt(theirTask.cwd))
+      ? true
+      : undefined;
+  const there = useMachineModels(
+    machine ? knownRemoteMachine(machine) : undefined,
+    machine ? remoteProjectFor(draft.cwd)?.projectId : undefined,
+  );
+  const ownSource = useModelSource();
+  const enabled = theirTask?.enabled ?? draft.enabled;
+  // On a machine, one that runs once has no other times.
+  const full =
+    draft.triggers.length >= 20 ||
+    (!!theirTask &&
+      draft.triggers.some((trigger) => trigger.scheduleKind === "once"));
   const settingsTabId = useId();
   const historyTabId = useId();
   const tabPanelId = useId();
@@ -985,7 +1206,8 @@ function AutomationEditor({
     draft.name.trim().length > 0 &&
     draft.prompt.trim().length > 0 &&
     looksLikeProject(draft.cwd) &&
-    draft.model.length > 0;
+    draft.model.length > 0 &&
+    (!theirTask || (draft.triggers.length > 0 && !blocked));
   const [sessionFolders, setSessionFolders] = useState(() =>
     loadSessionFolders(draft.cwd),
   );
@@ -1016,18 +1238,20 @@ function AutomationEditor({
     }
     return options;
   }, [draft.sessionFolderId, sessionFolders]);
-  const update = <K extends keyof AutomationDraft>(
+  const update = <K extends keyof FormDraft>(
     key: K,
-    value: AutomationDraft[K],
+    value: FormDraft[K],
   ) => onChange({ ...draft, [key]: value });
   const triggerCategories = useMemo(
     () =>
-      TRIGGER_CATEGORIES.filter((option) =>
-        option.label
-          .toLocaleLowerCase()
-          .includes(triggerQuery.toLocaleLowerCase()),
+      TRIGGER_CATEGORIES.filter(
+        (option) =>
+          (!machine || option.value === "time") &&
+          option.label
+            .toLocaleLowerCase()
+            .includes(triggerQuery.toLocaleLowerCase()),
       ),
-    [triggerQuery],
+    [machine, triggerQuery],
   );
   useEffect(() => {
     if (
@@ -1037,10 +1261,16 @@ function AutomationEditor({
       setTriggerCategory(null);
     }
   }, [triggerCategories, triggerCategory]);
+  const triggerEvents = (
+    triggerCategory ? TRIGGER_EVENTS[triggerCategory] : []
+  ).filter(
+    ({ value }) =>
+      !theirTask || value !== "once" || draft.triggers.length === 0,
+  );
   const setTriggers = (triggers: AutomationTrigger[]) =>
     onChange(applyTriggers(draft, triggers));
   const selectTrigger = (kind: AutomationTriggerKind, event: TriggerEvent) => {
-    if (draft.triggers.length >= 20 || !triggerReady(kind)) {
+    if (full || !triggerReady(kind)) {
       setTriggerCategory(null);
       setTriggerOpen(false);
       return;
@@ -1072,6 +1302,7 @@ function AutomationEditor({
                 autoFocus
                 aria-label="Automation name"
                 value={draft.name}
+                maxLength={theirTask ? 200 : undefined}
                 onChange={(event) => update("name", event.target.value)}
                 placeholder="Untitled"
                 className="min-w-0 flex-1 bg-transparent text-[20px] font-semibold leading-tight text-content outline-none placeholder:text-content/35"
@@ -1115,25 +1346,31 @@ function AutomationEditor({
             </div>
             <div className="flex min-w-0 items-center gap-2 overflow-hidden whitespace-nowrap text-[12px] text-content/50">
               <ToggleSwitch
-                label={draft.enabled ? "Pause automation" : "Enable automation"}
-                on={draft.enabled}
-                onChange={(enabled) => update("enabled", enabled)}
+                label={enabled ? "Pause automation" : "Enable automation"}
+                on={enabled}
+                onChange={(on) => (theirTask ? onToggle(on) : update("enabled", on))}
                 compact
               />
               <span className="shrink-0">
-                {draft.enabled ? "Active" : "Inactive"}
+                {enabled ? "Active" : "Inactive"}
               </span>
               <span
                 aria-hidden
                 className="h-3 ml-2 w-px shrink-0 bg-content/15"
               />
-              <SearchableProjectPicker
-                cwd={draft.cwd}
-                recents={recents}
-                onSelectProject={(cwd) =>
-                  onChange({ ...draft, cwd, sessionFolderId: "" })
-                }
-              />
+              {machine ? (
+                <span title={folderOf(draft.cwd)} className="min-w-0 truncate">
+                  {folderOf(draft.cwd)} on {machineName(machine)}
+                </span>
+              ) : (
+                <SearchableProjectPicker
+                  cwd={draft.cwd}
+                  recents={recents}
+                  onSelectProject={(cwd) =>
+                    onChange({ ...draft, cwd, sessionFolderId: "" })
+                  }
+                />
+              )}
               {onDelete ? (
                 <>
                   <span
@@ -1259,7 +1496,7 @@ function AutomationEditor({
                   type="button"
                   aria-haspopup="menu"
                   aria-expanded={triggerOpen}
-                  disabled={draft.triggers.length >= 20}
+                  disabled={full}
                   onClick={() => {
                     setTriggerQuery("");
                     setTriggerCategory(null);
@@ -1273,6 +1510,14 @@ function AutomationEditor({
                   Add Trigger
                 </button>
               </div>
+              {kept &&
+              kept.timeZone !==
+                Intl.DateTimeFormat().resolvedOptions().timeZone ? (
+                <p className="mt-2 px-1 text-[11px] text-content/35">
+                  These times are on the clock of {kept.timeZone}. If you
+                  change them, they go by this computer's clock.
+                </p>
+              ) : null}
               {triggerOpen ? (
                 <Popover
                   anchor={triggerButton}
@@ -1393,7 +1638,7 @@ function AutomationEditor({
                   }}
                   className="overflow-y-auto p-1"
                 >
-                  {TRIGGER_EVENTS[triggerCategory].map((event) => (
+                  {triggerEvents.map((event) => (
                     <button
                       key={event.value}
                       type="button"
@@ -1419,43 +1664,63 @@ function AutomationEditor({
                 <div className="flex items-center gap-1 px-2 pb-2">
                   <div className="flex min-w-0 flex-1 items-center overflow-x-auto">
                     <div className="flex shrink-0 items-center gap-1">
-                      <ModelPicker
-                        harness={draft.harness}
-                        model={draft.model}
-                        values={modelSettingsOnly(draft.modelSettings)}
-                        project={draft.cwd}
-                        hideSettings={controlsBeside}
-                        onChange={(harness, model) =>
-                          onChange({ ...draft, harness, model })
-                        }
-                        onSettingsChange={(modelSettings) =>
-                          update(
-                              "modelSettings",
-                              withTaskOwnChrome(modelSettings, taskOwnChrome(draft.modelSettings)),
-                            )
-                        }
-                      />
-                      {controlsBeside ? (
-                        <ModelControlPills
+                      <ModelSourceContext.Provider
+                        value={there.source ?? ownSource}
+                      >
+                        <ModelPicker
                           harness={draft.harness}
                           model={draft.model}
                           values={modelSettingsOnly(draft.modelSettings)}
+                          project={draft.cwd}
+                          hideSettings={controlsBeside}
+                          allowedHarnesses={
+                            theirTask ? there.harnesses : undefined
+                          }
+                          onChange={(harness, model) =>
+                            onChange({
+                              ...draft,
+                              harness,
+                              model,
+                              // Its settings there belong to the model before.
+                              ...(theirTask && model !== draft.model
+                                ? { modelSettings: {} }
+                                : {}),
+                            })
+                          }
                           onSettingsChange={(modelSettings) =>
                             update(
-                              "modelSettings",
-                              withTaskOwnChrome(modelSettings, taskOwnChrome(draft.modelSettings)),
-                            )
+                                "modelSettings",
+                                withTaskOwnChrome(modelSettings, taskOwnChrome(draft.modelSettings)),
+                              )
                           }
                         />
-                      ) : null}
+                        {controlsBeside ? (
+                          <ModelControlPills
+                            harness={draft.harness}
+                            model={draft.model}
+                            values={modelSettingsOnly(draft.modelSettings)}
+                            onSettingsChange={(modelSettings) =>
+                              update(
+                                "modelSettings",
+                                withTaskOwnChrome(modelSettings, taskOwnChrome(draft.modelSettings)),
+                              )
+                            }
+                          />
+                        ) : null}
+                      </ModelSourceContext.Provider>
                       {draft.harness !== "fx" ? (
-                        <AccessPicker
-                          value={draft.runtimeMode}
-                          agentAsks={draft.harness === "acp"}
-                          onChange={(runtimeMode) =>
-                            update("runtimeMode", runtimeMode)
-                          }
-                        />
+                        <fieldset
+                          disabled={!!theirTask}
+                          className={theirTask ? "opacity-50" : "contents"}
+                        >
+                          <AccessPicker
+                            value={theirTask?.runtimeMode ?? draft.runtimeMode}
+                            agentAsks={draft.harness === "acp"}
+                            onChange={(runtimeMode) =>
+                              update("runtimeMode", runtimeMode)
+                            }
+                          />
+                        </fieldset>
                       ) : null}
                     </div>
                   </div>
@@ -1474,8 +1739,9 @@ function AutomationEditor({
                 >
                   <SettingsSelect
                     label="Working copy"
+                    disabled={!!theirTask}
                     value={
-                      draft.workspaceMode === "worktree"
+                      (theirTask ?? draft).workspaceMode === "worktree"
                         ? "worktree"
                         : "current"
                     }
@@ -1492,19 +1758,35 @@ function AutomationEditor({
                 </SettingsRow>
                 <SettingsRow
                   label="Conversation"
-                  hint="New chat, or continue the last run"
+                  hint={
+                    theirTask
+                      ? "A new chat for each run, or one that lasts"
+                      : "New chat, or continue the last run"
+                  }
                 >
                   <SettingsSelect
                     label="Conversation"
-                    value={draft.reuseSession ? "reuse" : "fresh"}
-                    disabled={draft.workspaceMode === "worktree"}
-                    options={CONVERSATION_OPTIONS}
+                    value={
+                      theirTask
+                        ? lasting === undefined
+                          ? ""
+                          : lasting
+                            ? "lasting"
+                            : "fresh"
+                        : draft.reuseSession
+                          ? "reuse"
+                          : "fresh"
+                    }
+                    disabled={!!theirTask || draft.workspaceMode === "worktree"}
+                    options={
+                      theirTask ? THEIR_CONVERSATION_OPTIONS : CONVERSATION_OPTIONS
+                    }
                     onChange={(value) =>
                       update("reuseSession", value === "reuse")
                     }
                   />
                 </SettingsRow>
-                {draft.reuseSession || botAt(draft.cwd) ? (
+                {(theirTask ? lasting : draft.reuseSession || botAt(draft.cwd)) ? (
                   <SettingsRow
                     label="If that chat is busy"
                     hint="Skip when two at once would get in each other's way"
@@ -1547,63 +1829,84 @@ function AutomationEditor({
                     />
                   </SettingsRow>
                 ) : null}
-                <SettingsRow
-                  label="Session folder"
-                  hint="Where runs appear in the sidebar"
-                >
-                  <SearchableSelect
-                    variant="pill"
-                    searchable={folderOptions.length > 6}
-                    align="end"
-                    label="Session folder"
-                    value={draft.sessionFolderId}
-                    options={folderOptions}
-                    onChange={(value) => update("sessionFolderId", value)}
-                  />
-                </SettingsRow>
-              </div>
-            </section>
-            <details className="rounded-md border border-content/10">
-              <summary className="flex min-h-14 cursor-default list-none items-center justify-between gap-3 px-4 active:opacity-75">
-                <span>
-                  <span className="block text-[13px] font-medium text-content/75">
-                    Advanced
-                  </span>
-                  <span className="mt-0.5 block text-[11px] text-content/40">
-                    Catch-up window for missed runs
-                    {IS_MAC ? ", keep awake" : ""}
-                  </span>
-                </span>
-                <ChevronDown className="size-3.5 text-content/40" />
-              </summary>
-              <div className="divide-y divide-content/7 border-t border-content/8">
-                {IS_MAC ? (
+                {theirTask ? (
                   <SettingsRow
-                    label="Keep the Mac awake"
-                    hint="While a run of this automation is active"
+                    label="Go on by itself"
+                    hint={
+                      lasting
+                        ? "After a usage limit or a restart, in the new chats it starts. Its lasting chat has its own switch"
+                        : "After a usage limit or a restart"
+                    }
                   >
                     <ToggleSwitch
-                      label="Keep the Mac awake"
-                      on={draft.keepAwake}
-                      onChange={(on) => update("keepAwake", on)}
+                      label="Go on by itself"
+                      on={goesOn(draft)}
+                      onChange={(on) =>
+                        update("byItself", { ...draft.byItself, limit: on, restart: on })
+                      }
                     />
                   </SettingsRow>
-                ) : null}
-                <SettingsRow
-                  label="Missed-run grace"
-                  hint="Catch up if a scheduled run was missed"
-                >
-                  <SettingsSelect
-                    label="Missed-run grace"
-                    value={String(draft.missedRunGraceMinutes)}
-                    options={GRACE_OPTIONS}
-                    onChange={(value) =>
-                      update("missedRunGraceMinutes", Number(value))
-                    }
-                  />
-                </SettingsRow>
+                ) : (
+                  <SettingsRow
+                    label="Session folder"
+                    hint="Where runs appear in the sidebar"
+                  >
+                    <SearchableSelect
+                      variant="pill"
+                      searchable={folderOptions.length > 6}
+                      align="end"
+                      label="Session folder"
+                      value={draft.sessionFolderId}
+                      options={folderOptions}
+                      onChange={(value) => update("sessionFolderId", value)}
+                    />
+                  </SettingsRow>
+                )}
               </div>
-            </details>
+            </section>
+            {theirTask ? null : (
+              <details className="rounded-md border border-content/10">
+                <summary className="flex min-h-14 cursor-default list-none items-center justify-between gap-3 px-4 active:opacity-75">
+                  <span>
+                    <span className="block text-[13px] font-medium text-content/75">
+                      Advanced
+                    </span>
+                    <span className="mt-0.5 block text-[11px] text-content/40">
+                      Catch-up window for missed runs
+                      {IS_MAC ? ", keep awake" : ""}
+                    </span>
+                  </span>
+                  <ChevronDown className="size-3.5 text-content/40" />
+                </summary>
+                <div className="divide-y divide-content/7 border-t border-content/8">
+                  {IS_MAC ? (
+                    <SettingsRow
+                      label="Keep the Mac awake"
+                      hint="While a run of this automation is active"
+                    >
+                      <ToggleSwitch
+                        label="Keep the Mac awake"
+                        on={draft.keepAwake}
+                        onChange={(on) => update("keepAwake", on)}
+                      />
+                    </SettingsRow>
+                  ) : null}
+                  <SettingsRow
+                    label="Missed-run grace"
+                    hint="Catch up if a scheduled run was missed"
+                  >
+                    <SettingsSelect
+                      label="Missed-run grace"
+                      value={String(draft.missedRunGraceMinutes)}
+                      options={GRACE_OPTIONS}
+                      onChange={(value) =>
+                        update("missedRunGraceMinutes", Number(value))
+                      }
+                    />
+                  </SettingsRow>
+                </div>
+              </details>
+            )}
           </div>
         ) : (
           <section className="mx-auto w-full max-w-5xl px-8 py-5 pb-10">
@@ -1792,6 +2095,12 @@ const WORKSPACE_OPTIONS = [
 const CONVERSATION_OPTIONS = [
   { value: "fresh", label: "Start fresh" },
   { value: "reuse", label: "Continue last" },
+] as const;
+
+const THEIR_CONVERSATION_OPTIONS = [
+  { value: "", label: "Not known now" },
+  { value: "fresh", label: "Start fresh" },
+  { value: "lasting", label: "One lasting chat" },
 ] as const;
 
 const BUSY_OPTIONS = [

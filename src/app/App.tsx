@@ -14434,7 +14434,11 @@ sidebarOpener
                         onLaunch={(automation, run) =>
                           launchAutomation(automation, run, true)
                         }
-                        onOpenSession={onOpenAutomationSession}
+                        onOpenSession={async (id) =>
+                          machineChat(id)
+                            ? scheduleProps.onOpenChat(id)
+                            : onOpenAutomationSession(id)
+                        }
                       />
                     </AppViewSurface>
                   ) : null}

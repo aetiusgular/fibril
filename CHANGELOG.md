@@ -11,6 +11,9 @@ Much of this follows [T3 Code](https://github.com/pingdotgg/t3code), which does 
 
 ### Added
 
+- `fibril-host chat send <chat>` on a machine, with the text on stdin, so that a script there can write to a chat. It shows as an automatic message, waits in line while the chat is busy, and answers no question and no approval.
+- The Scheduled page shows first which tasks need you: one whose chat waits for your answer, or whose last run failed. A click on that line opens the chat. Then come the active and the paused ones.
+- Tasks that a machine runs are in "Examples and events" too, with the same form as the others.
 - One model plans, another builds. Name a model with @ in a message, such as "plan it, then @Mistral-5-Nano builds it": the chat's agent does its own part, hands the rest to that model in a chat of its own, gets a message when it is done, and checks the result.
 - `/compare @Haiku-4.5 @Mistral-5-Nano fix the login` sends one message to two to five models, each in its own chat and, in a git project, its own worktree. The worktrees start from the last commit, so commit first what they should see.
 - Point at something in a browser tab, say what to change, and it goes to the chat with the element's place, code and look. What was typed into the page's fields is left out.
@@ -35,6 +38,7 @@ Much of this follows [T3 Code](https://github.com/pingdotgg/t3code), which does 
 
 ### Fixed
 
+- Changing a task that runs on a machine keeps its machine, folder, agent, model, access and chat. Before, a task whose folder was not the open project could move to the first project in the list. If its folder is not among your projects, Fibril says so and changes nothing.
 - Usage counted what Codex read from its cache as new input, so its numbers were too high.
 
 ## [0.1.3] - 2026-12-29

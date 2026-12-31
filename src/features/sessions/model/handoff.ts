@@ -370,7 +370,7 @@ function handoffParts(
       : users;
   // The new request is sent separately and must not erase the prior turn's CI data.
   const ciContext = priorAll[priorAll.length - 1]?.ciContext ?? "";
-  const priorTexts = priorAll.map((block) => block.text.trim()).filter(Boolean);
+  const priorTexts = priorAll.filter((block) => block.text.trim());
   const omitted = Math.max(0, priorTexts.length - MAX_PRIOR_USERS);
   const prior = priorTexts.slice(-MAX_PRIOR_USERS);
 
@@ -379,7 +379,7 @@ function handoffParts(
     const lines = [
       omitted > 0 ? `(${omitted} earlier messages omitted)` : "",
       ...prior.map(
-        (text) => `User: ${oneLine(limitSection(text, USER_LINE_LIMIT))}`,
+        ({ text, automatic }) => `${automatic ? "Automatic message" : "User"}: ${oneLine(limitSection(text.trim(), USER_LINE_LIMIT))}`,
       ),
       lastAssistant
         ? `Assistant: ${oneLine(limitSection(lastAssistant, ASSISTANT_LIMIT))}`

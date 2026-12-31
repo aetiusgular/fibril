@@ -171,7 +171,7 @@ export async function moveMachineTasks(cwd: string, sessionId: string): Promise<
   const project = remoteProjectFor(cwd);
   if (!project) return;
   await refreshMachineTasks(project.environmentId);
-  for (const { id, projectId, cwd: _cwd, nextRunAt: _next, createdAt: _made, updatedAt: _changed, timeZone: _zone, trigger, ...task } of kept.get(project.environmentId)?.tasks ?? [])
+  for (const { id, projectId, cwd: _cwd, nextRunAt: _next, createdAt: _made, updatedAt: _changed, trigger, ...task } of kept.get(project.environmentId)?.tasks ?? [])
     if (projectId === project.projectId) await saveMachineTask({ ...task, triggers: task.triggers ?? [trigger], id: idOf(project.environmentId, id), cwd, sessionId });
 }
 
@@ -208,6 +208,10 @@ export async function saveMachineTask(task: {
   byItself?: ByItself;
   /** On, unless it was paused. */
   enabled?: boolean;
+  /** The clock its times are meant on. This computer's, unless they stay as they were. */
+  timeZone?: string;
+  /** The state it was changed from. The machine refuses it when there is a newer one. */
+  madeFrom?: number;
 }): Promise<void> {
   const project = remoteProjectFor(task.cwd);
   if (!project) throw new Error("This project’s machine details are missing.");
@@ -217,17 +221,41 @@ export async function saveMachineTask(task: {
   const preamble = await machinePreamble(
     { id: crypto.randomUUID(), cwd: task.cwd, harness: task.harness, model: task.model, blocks: [] },
     project.key,
-  ).catch(() => undefined);
+    // A change must not take its instructions away.
+    !!id,
+  ).catch((reason) => {
+    if (id) throw new Error(`The instructions for this task can't be read now, so nothing was saved: ${reason instanceof Error ? reason.message : String(reason)}`);
+    return undefined;
+  });
   await tell<HostTask>(project.environmentId, "tasks.save", {
     ...rest,
     trigger: triggers[0],
     ...(triggers.length > 1 ? { triggers } : {}),
     ...(id ? { id: machineTask(id)?.id } : {}),
     projectId: project.projectId,
-    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    timeZone: task.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
     enabled: task.enabled ?? true,
     ...(preamble ? { preamble } : {}),
   });
+}
+
+/**
+ * Changes a task and leaves the rest of it as its machine has it now: folder,
+ * chat, agent, access, what it does when its chat is busy, and whether it is
+ * on. Times that stay the same stay on the clock they were meant on. `change` gets the task as it is there and gives what is to be different.
+ * Nothing is saved when the machine does not answer or has the task no more.
+ */
+export async function changeMachineTask(id: string, change: (task: HostTask) => Partial<Pick<HostTask, "name" | "prompt" | "line" | "model" | "modelSettings" | "ifBusy" | "onlyIf" | "byItself">> & { harness?: HarnessId; triggers?: AutomationTrigger[] }): Promise<void> {
+  const at = machineTask(id);
+  if (!at) throw new Error("This task is not on a machine.");
+  const { tasks } = await tell<HostTaskList>(at.environmentId, "tasks.list", {});
+  const task = tasks.find((entry) => entry.id === at.id);
+  if (!task) throw new Error("This task is not on the machine any more.");
+  const { projectId: _project, cwd, trigger, nextRunAt: _next, createdAt: _made, updatedAt, timeZone, ...rest } = task;
+  const triggers = task.triggers ?? [trigger];
+  const changes = change(task);
+  const sameTimes = !changes.triggers || JSON.stringify(changes.triggers) === JSON.stringify(triggers);
+  await saveMachineTask({ ...rest, triggers, ...changes, ...(sameTimes ? { timeZone } : {}), madeFrom: updatedAt, id, cwd: remotePath(at.environmentId, cwd) });
 }
 
 export const enableMachineTask = (id: string, enabled: boolean) => onItsMachine<HostTask>(id, "tasks.enable", { enabled });

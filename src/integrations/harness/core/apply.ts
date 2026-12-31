@@ -79,6 +79,7 @@ export function applyHarnessEvent(
       return appendSteerUser(finishRole(rest, "assistant"), message.text, displayAttachments(message.attachments), {
         ...(message.noteCard ? { noteCard: noteCard as NoteCardMeta } : {}),
         ...(message.appRequestId ? { appRequestId: message.appRequestId } : {}),
+        ...(message.automatic ? { automatic: true } : {}),
       }, message.id);
     }
     case "image.generated":
@@ -539,6 +540,7 @@ type UserTurnExtra = {
   fibril?: boolean;
   intent?: Block["intent"];
   appRequestId?: string;
+  automatic?: boolean;
 };
 
 function userTurnFields(extra?: UserTurnExtra) {
@@ -550,6 +552,7 @@ function userTurnFields(extra?: UserTurnExtra) {
     ...(extra?.fibril ? { fibril: true } : {}),
     ...(extra?.intent ? { intent: extra.intent } : {}),
     ...(extra?.appRequestId ? { appRequestId: extra.appRequestId } : {}),
+    ...(extra?.automatic ? { automatic: true } : {}),
   };
 }
 

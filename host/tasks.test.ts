@@ -220,6 +220,20 @@ it("starts nothing for a task that was deleted while its worktree was being made
   }
 });
 
+it("refuses a change that was made from an older state of the task, and takes one that doesn't say", async () => {
+  const saved = await task();
+  vi.spyOn(Date, "now").mockReturnValue(saved.updatedAt + 5);
+  try {
+    tasks.setEnabled(saved.id, false);
+    await expect(task({ id: saved.id, name: "Other", madeFrom: saved.updatedAt })).rejects.toThrow("changed meanwhile");
+    expect(tasks.list()[0]).toMatchObject({ name: "Check main", enabled: false });
+    expect(await task({ id: saved.id, name: "Other", enabled: false, madeFrom: tasks.list()[0].updatedAt })).toMatchObject({ name: "Other", enabled: false });
+    expect(await task({ id: saved.id, name: "From an older app" })).toMatchObject({ name: "From an older app" });
+  } finally {
+    vi.mocked(Date.now).mockRestore();
+  }
+});
+
 it("keeps a project that has a task", async () => {
   const saved = await task();
   expect(() => store.removeProject(saved.projectId)).not.toThrow();
