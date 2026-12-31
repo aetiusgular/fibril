@@ -40,6 +40,15 @@ export function modelsIn(text: string, models: readonly NamedModel[]): NamedMode
   return [...found];
 }
 
+/** The names of models in what the person typed. They go along with the message: later its text may hold somebody else's words too. */
+export const typedNames = (text: string): string[] => modelsIn(text, namedModels()).map(({ handle }) => handle);
+/** The same for a message the person changed. A name that stood there before counts only if it was theirs then. */
+export const editedNames = (text: string, was: { text: string; names?: readonly string[] }): string[] => {
+  const before = typedNames(was.text);
+  return typedNames(text).filter((name) => was.names?.includes(name) || !before.includes(name));
+};
+export const modelsOf = (names: readonly string[] | undefined): NamedModel[] => (names?.length ? namedModels().filter(({ handle }) => names.includes(handle)) : []);
+
 /** The text without the names of these models, for what is sent to each of them. */
 export const withoutModels = (text: string, models: readonly NamedModel[]): string =>
   text.replace(NAMED, (whole, before: string, word: string, at: number) => {

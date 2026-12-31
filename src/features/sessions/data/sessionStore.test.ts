@@ -533,11 +533,11 @@ describe("sanitizeSessionForPersist", () => {
   });
 
   it("keeps who wrote a message, sent or in line, over a restart", () => {
-    const session = appendUser(newSession("codex", "/repo"), "Issue", [], { othersWords: true });
-    session.queuedMessages = [{ id: "report-a-1", appRequestId: "report-a-1", othersWords: true, text: "Done", attachments: [] }];
+    const session = appendUser(newSession("codex", "/repo"), "Issue", [], { names: ["Opus-5.6"] });
+    session.queuedMessages = [{ id: "report-a-1", appRequestId: "report-a-1", names: ["Opus-5.6"], text: "Done", attachments: [] }];
     const kept = sanitizeSessionForPersist(session);
-    expect(kept.blocks[0]).toMatchObject({ othersWords: true });
-    expect(kept.queuedMessages?.[0]).toMatchObject({ appRequestId: "report-a-1", othersWords: true });
+    expect(kept.blocks[0]).toMatchObject({ names: ["Opus-5.6"] });
+    expect(kept.queuedMessages?.[0]).toMatchObject({ appRequestId: "report-a-1", names: ["Opus-5.6"] });
   });
 
   it("persists the request ID on an unsent agent-created draft", () => {

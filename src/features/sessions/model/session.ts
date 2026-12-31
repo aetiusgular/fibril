@@ -94,6 +94,10 @@ export type ComposerTurnOptions = {
   draftBlockId?: string;
   /** Send this message as research: the harness gets research instructions. */
   research?: ResearchRequest;
+  /** The models that the person named. Without it none is named, whatever the text says. */
+  names?: string[];
+  /** The box as the person left it, to give back when the message is refused. */
+  typed?: string;
 };
 
 export type PlanStatus = "streaming" | "ready" | "building" | "built";
@@ -304,7 +308,7 @@ export type QueuedMessage = {
   /** The phone or app request that sent it. */
   appRequestId?: string;
   /** As on a block. */
-  othersWords?: boolean;
+  names?: string[];
 };
 
 export type MessageQueueStatus = "active" | "paused" | "resuming";
@@ -366,8 +370,8 @@ export type Block = {
   automatic?: boolean;
   /** On a user turn that a schedule or the chat itself began: the person said nothing with it. */
   unasked?: boolean;
-  /** Holds what somebody else wrote too, such as an issue: a name in it is not the person's word. */
-  othersWords?: boolean;
+  /** The models that the person named in it. Its text may name others: an issue's, a report's. */
+  names?: string[];
   /**
    * A user message: whether Link previews was on when it was sent. Only then
    * is its link's preview fetched, even after the switch is turned on (5.9).

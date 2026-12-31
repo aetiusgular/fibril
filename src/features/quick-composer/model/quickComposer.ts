@@ -58,6 +58,8 @@ export type QuickLaunch = {
   /** Keeps the session out of the sidebar. */
   sidebarHidden?: boolean;
   prompt: string;
+  /** The models that the person named in it. */
+  names?: string[];
   /** Create an unsent user draft instead of starting an agent turn. */
   draft?: boolean;
   /** Turn mode picked with a leading composer command. */

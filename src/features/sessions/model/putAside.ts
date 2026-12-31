@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { storeQuickAttachments } from "../../quick-composer/model/quickAttachments";
 import type { Attachment } from "./session";
 
 /**
@@ -49,6 +50,12 @@ export function putAside(text: string, files: readonly Attachment[]): string | n
   if (save([{ id, text, files: files.flatMap((file) => (file.path ? [file.path] : [])), at: Date.now() }, ...all])) return null;
   held.delete(id);
   return "There is no room left to keep it, so it stays here.";
+}
+
+/** Puts a refused message aside, with pasted pictures written to disk first if that works. False when there is no room. */
+export async function keepAside(text: string, files: readonly Attachment[]): Promise<boolean> {
+  const kept = asideMessages().flatMap((one) => one.files);
+  return !putAside(text, await storeQuickAttachments([...files], kept).catch(() => files));
 }
 
 export const dropAside = (id: string) => void save(asideMessages().filter((one) => one.id !== id));

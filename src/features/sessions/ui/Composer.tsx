@@ -284,9 +284,9 @@ import { PickUpMenuItem } from "../../session-import/ui/PickUpMenuItem";
 import { PickUpSessionPopover } from "../../session-import/ui/PickUpSessionPopover";
 import { harnessOffersPickUp, type PickUpTarget } from "../../session-import/model/pickUp";
 import { MOD } from "../../../platform/tauri/platform";
-import { COMPARE_COMMAND, consumeCompareCommand, isModelMention, modelsAsFiles, namedModels, type NamedModel, rankModels } from "../../model-handoff/model/modelMentions";
+import { COMPARE_COMMAND, consumeCompareCommand, isModelMention, typedNames, modelsAsFiles, namedModels, type NamedModel, rankModels } from "../../model-handoff/model/modelMentions";
 import { subscribeModels } from "../model/models";
-import { asideFiles, asideMessages, type Aside, dropAside, putAside } from "../model/putAside";
+import { asideFiles, asideMessages, type Aside, dropAside, keepAside, putAside } from "../model/putAside";
 import { detectPastedSecrets } from "../../private-keys/pastedSecret";
 import { type HeldKeys, PastedKeys } from "../../private-keys/PastedKeys";
 import { AsideMessages } from "./AsideMessages";
@@ -1858,12 +1858,18 @@ export function Composer({
       files,
       {
         intent,
+        names: typedNames(value),
+        typed: value,
         ...(researchSend.request ? { research: researchSend.request } : {}),
         ...(resendEdited
           ? {
               resendEdited: true,
               onResendRejected: ({ providerRewound }) => {
-                if (draftRevisionRef.current !== resendDraftRevision) return;
+                if (draftRevisionRef.current !== resendDraftRevision) {
+                  // Something new stands in the box.
+                  void keepAside(value, files);
+                  return;
+                }
                 restoreDraft(text, files, resendBorrowedAttachmentIds);
                 setSelectedMcp(resendSelectedMcp);
                 setResendEdited(!providerRewound);
@@ -2244,7 +2250,7 @@ export function Composer({
     if (attachmentsRef.current.some((file) => !file.path)) {
       // Another window, and this one after a restart, know a file only by its path.
       const generation = pasteGenerationRef.current;
-      const writing = storeQuickAttachments(attachmentsRef.current, asideMessages().flatMap((one) => one.files));
+      const writing = storeQuickAttachments(attachmentsRef.current, [...asideMessages().flatMap((one) => one.files), ...attachmentsRef.current.flatMap((file) => file.path ?? [])]);
       rememberAttachmentRead(writing.then(() => undefined));
       const flight = pasteFlightRef.current;
       try {

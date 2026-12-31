@@ -42,15 +42,15 @@ export const endsStep = (event: HarnessEvent) =>
   event.type === "tool.updated" && /^(completed|failed|error|cancelled)/.test(event.status ?? "");
 
 /** What the person does to a waiting message: null takes it out, `hold` keeps it back while it is edited. */
-export type WaitingEdit = { text?: string; hold?: boolean } | null;
+export type WaitingEdit = { text?: string; names?: string[]; hold?: boolean } | null;
 
 export function editWaiting(session: Session, messageId: string, edit: WaitingEdit): Session {
   if (!edit) return dequeueQueuedMessage(session, messageId);
-  const { text, hold } = edit;
+  const { text, names, hold } = edit;
   // Written anew by the person, it is the person's.
   const anew = text !== undefined && text !== session.queuedMessages?.find(({ id }) => id === messageId)?.text;
   return {
-    ...change(messageId, { ...(text === undefined ? {} : { text }), ...(anew ? { automatic: undefined } : {}), handed: undefined, error: undefined })(session),
+    ...change(messageId, { ...(text === undefined ? {} : { text, names }), ...(anew ? { automatic: undefined } : {}), handed: undefined, error: undefined })(session),
     editingQueuedMessageId: hold
       ? messageId
       : session.editingQueuedMessageId === messageId

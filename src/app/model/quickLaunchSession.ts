@@ -41,7 +41,7 @@ export async function acceptQuickLaunch(
       sessionId: string,
       text: string,
       attachments: Attachment[],
-      options?: { intent: "plan" | "orchestrate" },
+      options?: { intent?: "plan" | "orchestrate"; names?: string[] },
     ) => SubmissionAcceptance;
     saveDraft?: (
       sessionId: string,
@@ -120,7 +120,7 @@ export async function acceptQuickLaunch(
       session.id,
       launch.prompt,
       attachments,
-      ...(launch.intent ? [{ intent: launch.intent }] : []),
+      ...(launch.intent || launch.names?.length ? [{ ...(launch.intent ? { intent: launch.intent } : {}), ...(launch.names?.length ? { names: launch.names } : {}) }] : []),
     ))
   ) {
     throw new Error("The workspace could not accept the queued session yet.");

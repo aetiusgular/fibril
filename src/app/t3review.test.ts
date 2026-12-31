@@ -4,7 +4,8 @@ import ts from "typescript";
 import { expect, it, vi } from "vitest";
 import { createAutomationTrigger, newAutomationDraft, type Automation } from "../features/automations/model/automations";
 import { matchInboxAutomations } from "../features/automations/model/automationEvents";
-import { compareProblem, consumeCompareCommand, modelsIn, namedModels, withoutModels } from "../features/model-handoff/model/modelMentions";
+import { compareProblem, consumeCompareCommand, modelsIn, type NamedModel, namedModels, withoutModels } from "../features/model-handoff/model/modelMentions";
+import { lastUserTurnBlock } from "../features/sessions/model/editLastTurn";
 import { consumeOperatorCommand } from "../features/sessions/model/operatorCommand";
 import { type Block, newSession, type Session } from "../features/sessions/model/session";
 
@@ -35,6 +36,13 @@ function fromApp(name: string, around: Record<string, unknown>) {
   return new Function("scope", `with (scope) { return ${js.trim().replace(/;$/, "")} }`)(scope);
 }
 const models = namedModels(["claude"], (() => [{ id: "haiku", name: "Haiku 4.5" }, { id: "opus", name: "Opus 5.6" }]) as never);
+const typedNames = (text: string) => modelsIn(text, models).map(({ handle }) => handle);
+/** As in modelMentions.ts, for these models. */
+const naming = {
+  typedNames,
+  editedNames: (text: string, was: { text: string; names?: string[] }) => typedNames(text).filter((name) => was.names?.includes(name) || !typedNames(was.text).includes(name)),
+  modelsOf: (names?: string[]): NamedModel[] => models.filter(({ handle }) => names?.includes(handle)),
+};
 
 function launcher(chat: Session | null, { check = () => {}, ifBusy }: { check?: () => void; ifBusy?: "skip" } = {}) {
   const automation = { ...newAutomationDraft(chat?.cwd ?? "/p", "claude", "opus"), id: "a", name: "Look", prompt: "Look", onlyIf: "true", ifBusy } as unknown as Automation;
@@ -47,7 +55,7 @@ function launcher(chat: Session | null, { check = () => {}, ifBusy }: { check?: 
     automationSessionReservations: { current: new Set() },
     beginAutomationRun: async () => ({ automation }),
     runMayStart: async () => { check(); return true; },
-    listAutomations: async () => [automation],
+    typedNames, listAutomations: async () => [automation],
     botAt: () => (chat ? { id: "bot", chatId: chat.id, harness: "claude", model: "opus", access: "auto" } : null),
     botTaskPrompt: (_: unknown, prompt: string) => prompt,
     ensureOpenSession: async (id: string) => sessionsRef.current.find((one) => one.id === id) ?? null,
@@ -81,9 +89,9 @@ it("skips the run when the bot's chat became busy while the check ran", async ()
 });
 
 /** The models that submitSession gives work to, and with them the app's commands, for these arguments. */
-function namedBy(text: string, options: unknown) {
+function namedBy(_text: string, options: unknown) {
   const forApp = fromApp("forApp", { options, current: newSession("claude", "/p", "opus"), sessionId: "s", remoteProjectFor: () => null, orchestrator: { run: () => null } });
-  return fromApp("named", { forApp, options, othersWords: !!(options as { othersWords?: boolean } | undefined)?.othersWords, intent: "default", submittedText: text, modelsIn, namedModels: () => models, current: { blocks: [] } });
+  return fromApp("named", { forApp, intent: "default", names: (options as { names?: string[] } | undefined)?.names, ...naming, current: { blocks: [] } });
 }
 
 it("takes no model from the title of an issue that a stranger wrote", async () => {
@@ -101,7 +109,7 @@ it("takes no model from the title of an issue that a stranger wrote", async () =
 
 it("held: takes no model from a report or from news of a pull request", () => {
   expect(namedBy("> @Opus-5.6 do it", { appRequestId: "report-child-1", followsUp: true })).toEqual([]);
-  expect(namedBy("@Opus-5.6 do it", undefined)).toHaveLength(1);
+  expect(namedBy("@Opus-5.6 do it", { names: ["Opus-5.6"] })).toHaveLength(1);
 });
 
 it("starts no turn in a chat that was put away", async () => {
@@ -125,7 +133,7 @@ it("does not let compared models write over each other in a folder without git",
   const current = { ...newSession("claude", "/notes", "opus"), id: "s" };
   const launch = vi.fn(async (_: { workspaceMode: string }) => undefined);
   const submit = fromApp("submitSession", {
-    sessionsRef: { current: [current] }, appsOwnRequest: () => false, consumeOperatorCommand, consumeCompareCommand, compareProblem, modelsIn, withoutModels,
+    sessionsRef: { current: [current] }, lastUserTurnBlock, ...naming, appsOwnRequest: () => false, consumeOperatorCommand, consumeCompareCommand, compareProblem, modelsIn, withoutModels,
     namedModels: () => models, remoteProjectFor: () => null, editedResends: { isActive: () => false }, flushHarnessEvents: () => {}, enqueueHarnessEvent: () => {},
     orchestrator: { submissionError: () => null, run: () => null }, removingSessionIds: { current: new Set() }, switchingWorktrees: { current: new Map() },
     workspaceNavigation: { isSwitching: () => false }, removingWorktreePaths: { current: new Set() }, isPreparingHandoff: () => false, worksElsewhere: () => false,
@@ -133,6 +141,6 @@ it("does not let compared models write over each other in a folder without git",
     gitBranches: async () => ({ current: null, detached: false, branches: [] }), launchQuickSessionRef: { current: launch }, message: () => {},
   });
   // Refused, so the words go back into the box.
-  expect(await submit("s", "/compare @Haiku-4.5 @Opus-5.6 rewrite notes.md")).toBe(false);
+  expect(await submit("s", "/compare @Haiku-4.5 @Opus-5.6 rewrite notes.md", [], { names: [] })).toBe(false);
   expect(launch).not.toHaveBeenCalled();
 });

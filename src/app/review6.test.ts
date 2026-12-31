@@ -9,14 +9,14 @@ vi.mock("@tauri-apps/api/webview", () => ({ getCurrentWebview: () => ({ onDragDr
 vi.mock("../features/sessions/hooks/useFileDrop", () => ({ useFileDrop: () => false }));
 vi.mock("../features/sessions/ui/AgentTranscript", () => ({ AgentTranscript: () => null }));
 import { composeInboxMessage, inboxComposerCard, type InboxItem } from "../features/inbox/model/githubTasks";
-import { compareProblem, consumeCompareCommand, modelsIn, namedModels, withoutModels } from "../features/model-handoff/model/modelMentions";
+import { compareProblem, consumeCompareCommand, modelsIn, type NamedModel, namedModels, withoutModels } from "../features/model-handoff/model/modelMentions";
 import { composeNoteMessage } from "../features/notes/notes";
 import { getComposerDraft, setComposerDraft } from "../features/sessions/model/draftCache";
 import { pendingComposerSwitch } from "../features/sessions/model/handoff";
 import { queuedMessageForSubmit } from "../features/sessions/model/messageQueue";
 import { openApproval } from "../features/sessions/model/openApproval";
 import { consumeOperatorCommand, operatorEnabledInThread } from "../features/sessions/model/operatorCommand";
-import { createEditedResendAttempt, lastTurnRecall } from "../features/sessions/model/editLastTurn";
+import { createEditedResendAttempt, lastTurnRecall, lastUserTurnBlock } from "../features/sessions/model/editLastTurn";
 import { dequeueQueuedMessage, newSession, type Session } from "../features/sessions/model/session";
 import { SessionPane, type SessionPaneProps } from "../features/sessions/ui/SessionPane";
 import { isNativeCommandPrompt } from "../features/skills/model/skills";
@@ -49,14 +49,21 @@ function fromApp(name: string, around: Record<string, unknown>) {
   return new Function("scope", `with (scope) { return ${js.trim().replace(/;$/, "")} }`)(scope);
 }
 const models = namedModels(["claude"], (() => [{ id: "haiku", name: "Haiku 4.5" }, { id: "opus", name: "Opus 5.6" }]) as never);
+const typedNames = (text: string) => modelsIn(text, models).map(({ handle }) => handle);
+/** As in modelMentions.ts, for these models. */
+const naming = {
+  typedNames,
+  editedNames: (text: string, was: { text: string; names?: string[] }) => typedNames(text).filter((name) => was.names?.includes(name) || !typedNames(was.text).includes(name)),
+  modelsOf: (names?: string[]): NamedModel[] => models.filter(({ handle }) => names?.includes(handle)),
+};
 
 
 /** submitSession of the app, up to where a turn would start. */
 function submitter(current: Session, more: Record<string, unknown> = {}) {
   const sessionsRef = { current: [current] };
   const submit = fromApp("submitSession", {
-    sessionsRef, consumeOperatorCommand, consumeCompareCommand, compareProblem, modelsIn, withoutModels, namedModels: () => models,
-    pendingComposerSwitch, appsOwnRequest, ownWords: () => "", openApproval, operatorEnabledInThread, isNativeCommandPrompt, composeNoteMessage, updateSessionState,
+    sessionsRef, lastUserTurnBlock, ...naming, consumeOperatorCommand, consumeCompareCommand, compareProblem, modelsIn, withoutModels, namedModels: () => models,
+    pendingComposerSwitch, appsOwnRequest, openApproval, operatorEnabledInThread, isNativeCommandPrompt, composeNoteMessage, updateSessionState,
     remoteProjectFor: () => null, editedResends: { isActive: () => false }, flushHarnessEvents: () => {}, enqueueHarnessEvent: () => {},
     orchestrator: { submissionError: () => null, run: () => null }, removingSessionIds: { current: new Set() }, switchingWorktrees: { current: new Map() },
     workspaceNavigation: { isSwitching: () => false }, removingWorktreePaths: { current: new Set() }, isPreparingHandoff: () => false, worksElsewhere: () => false,
@@ -97,8 +104,8 @@ async function draw(session: Session, onSubmit: (...args: never[]) => unknown) {
 /** What submitSession takes for models that the message names, up to where the turn would start. */
 function namedBy(current: Session, more: Scope = {}) {
   const found: string[][] = [];
-  const spy = (...args: Parameters<typeof modelsIn>) => { const all = modelsIn(...args); found.push(all.map(({ handle }) => handle)); return all; };
-  const { submit, sessionsRef } = submitter(current, { modelsIn: spy, createEditedResendAttempt, ...more });
+  const spy = (names?: string[]) => { const all = naming.modelsOf(names); found.push(all.map(({ handle }) => handle)); return all; };
+  const { submit, sessionsRef } = submitter(current, { modelsOf: spy, createEditedResendAttempt, ...more });
   return { found, sessionsRef, submit: (...args: unknown[]) => { try { return submit(...args); } catch (error) { if (!/Not given/.test(String(error))) throw error; return true; } } };
 }
 
@@ -110,7 +117,7 @@ it.each([
   setComposerDraft("s", words);
   const { submit: submitSession, sessionsRef } = submitter(chat(), NO_GIT);
   const onSubmit = fromApp("onSubmit", { submitSession, workspaceNavigation: { isSwitching: () => false }, bringBackRef: { current: () => {} } });
-  const view = await draw(chat(), page ? fromApp("submitProjectDraft", { sessionsRef, onSubmit, showProjectDraft: () => {} }) : onSubmit);
+  const view = await draw(chat(), page ? fromApp("submitProjectDraft", { sessionsRef, onSubmit, onProjectDraftSending: () => (ok: boolean) => ok, showProjectDraft: () => {} }) : onSubmit);
   await view.enter();
   view.close();
   expect(getComposerDraft("s")).toBe(words);
@@ -126,7 +133,7 @@ it("gives back only the person's words of a refused message about an issue, and 
   await view.enter();
   view.close();
   const run = namedBy(session);
-  expect(run.submit("s", onSubmit.mock.calls[1][1], [], { intent: "default" })).toBe(true);
+  expect(run.submit("s", onSubmit.mock.calls[1][1], [], onSubmit.mock.calls[1][3])).toBe(true);
   expect({ box, named: run.found.flat() }).toEqual({ box: "Fix it", named: [] });
 });
 
@@ -134,7 +141,7 @@ it.each([
   ["held: takes the model that the person names when the message is sent again", "Give it to @Opus-5.6", false, ["Opus-5.6"]],
   ["takes no model from an issue when its message is sent again with Retry", composeInboxMessage(inboxCard, "Fix it"), true, []],
 ])("%s", (_, text, othersWords, expected) => {
-  const session = chat({ blocks: [{ id: "u", role: "user", text, providerTurnId: "t", ...(othersWords ? { othersWords } : {}) }, { id: "a", role: "assistant", text: "Done." }] });
+  const session = chat({ blocks: [{ id: "u", role: "user", text, providerTurnId: "t", ...(othersWords ? {} : { names: ["Opus-5.6"] }) }, { id: "a", role: "assistant", text: "Done." }] });
   const recall = lastTurnRecall(session)!;
   const run = namedBy(session);
   // As useRetryLastTurn sends it.
@@ -157,13 +164,13 @@ it("hands the words back when an edited message is refused as /compare", async (
   const back = vi.fn();
   const session = chat({ blocks: [{ id: "u", role: "user", text: "Fix it", providerTurnId: "t" }, { id: "a", role: "assistant", text: "Done." }] });
   const { submit } = submitter(session, { ...NO_GIT, createEditedResendAttempt });
-  expect(await submit("s", "/compare @Haiku-4.5 @Opus-5.6 fix it", [], { intent: "default", resendEdited: true, onResendRejected: back })).toBe(false);
+  expect(await submit("s", "/compare @Haiku-4.5 @Opus-5.6 fix it", [], { names: [], intent: "default", resendEdited: true, onResendRejected: back })).toBe(false);
   expect(back).toHaveBeenCalled();
 });
 
 it("does not count /compare as sent when no model could start", async () => {
   const { submit } = submitter(chat(), { launchQuickSessionRef: { current: async () => { throw new Error("The file is gone"); } } });
-  expect(await submit("s", "/compare @Haiku-4.5 @Opus-5.6 a long message")).toBe(false);
+  expect(await submit("s", "/compare @Haiku-4.5 @Opus-5.6 a long message", [], { names: [] })).toBe(false);
 });
 
 it("leaves the note at the box alone when a key answer that waited goes out", () => {

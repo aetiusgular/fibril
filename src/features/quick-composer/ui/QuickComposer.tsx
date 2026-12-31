@@ -51,6 +51,7 @@ import { AttachmentChip } from "../../sessions/ui/AttachmentChip";
 import { quickLaunchAttachments } from "../model/quickAttachments";
 import { useQuickAttachments } from "./useQuickAttachments";
 import { useQuickWork } from "../../app-update/quickWork";
+import { typedNames } from "../../model-handoff/model/modelMentions";
 import { KeyGuard } from "../../private-keys/KeyGuard";
 import { isRemoteProjectPath } from "../../projects/model/recents";
 import { HarnessIcon } from "../../sessions/ui/HarnessIcon";
@@ -448,6 +449,7 @@ export function QuickComposer({ onShown }: { onShown: () => void }) {
     try {
       const request: QuickLaunch = {
         prompt: text,
+        names: typedNames(text),
         ...(launchMode.mode === DRAFT_COMMAND.name ? { draft: true } : {}),
         ...(launchMode.mode === PLAN_COMMAND.name
           ? { intent: "plan" as const }

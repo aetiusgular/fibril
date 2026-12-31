@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useRef,
   useState,
   type Dispatch,
   type RefObject,
@@ -30,8 +31,16 @@ export function useProjectDraft({
   setSessions: Dispatch<SetStateAction<Session[]>>;
   held: RefObject<Set<string>>;
   create: (path: string) => Session;
-}): { draft: Session | undefined; onSent: (id: string) => void } {
+}): {
+  draft: Session | undefined;
+  onSent: (id: string) => void;
+  /** Its message is on its way. The answer goes to what this gives, which says whether the chat needs a tab. */
+  onSending: (id: string) => (accepted: boolean) => boolean;
+} {
   const [id, setId] = useState<string | null>(null);
+  const shown = useRef(id);
+  shown.current = id;
+  const sending = useRef(new Set<string>());
   const draft = path
     ? sessions.find(
         (session) =>
@@ -44,10 +53,11 @@ export function useProjectDraft({
   useEffect(() => {
     if (!missing || !path) return;
     const session = create(path);
-    if (id) held.current.delete(id);
+    const old = id && !sending.current.has(id) ? id : null;
+    if (old) held.current.delete(old);
     held.current.add(session.id);
     setSessions((prev) => [
-      ...prev.filter((entry) => entry.id !== id || !isBlankSession(entry)),
+      ...prev.filter((entry) => entry.id !== old || !isBlankSession(entry)),
       session,
     ]);
     setId(session.id);
@@ -60,5 +70,13 @@ export function useProjectDraft({
     },
     [held],
   );
-  return { draft, onSent };
+  const onSending = useCallback((sent: string) => {
+    sending.current.add(sent);
+    return (accepted: boolean) => {
+      sending.current.delete(sent);
+      // Refused after another page opened, its words are in a chat that no page shows.
+      return accepted || shown.current !== sent;
+    };
+  }, []);
+  return { draft, onSent, onSending };
 }

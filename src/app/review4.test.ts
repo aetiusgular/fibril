@@ -4,12 +4,13 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import ts from "typescript";
 import { appsOwnRequest } from "../features/model-handoff/model/reports";
+import { lastUserTurnBlock } from "../features/sessions/model/editLastTurn";
 import { expect, it, vi } from "vitest";
 vi.mock("@tauri-apps/api/webview", () => ({ getCurrentWebview: () => ({ onDragDropEvent: async () => () => {} }) }));
 vi.mock("../features/sessions/hooks/useFileDrop", () => ({ useFileDrop: () => false }));
 vi.mock("../features/sessions/ui/AgentTranscript", () => ({ AgentTranscript: () => null }));
 import { composeInboxMessage, inboxComposerCard, type InboxItem } from "../features/inbox/model/githubTasks";
-import { compareProblem, consumeCompareCommand, modelsIn, namedModels, withoutModels } from "../features/model-handoff/model/modelMentions";
+import { compareProblem, consumeCompareCommand, modelsIn, type NamedModel, namedModels, withoutModels } from "../features/model-handoff/model/modelMentions";
 import { composeNoteMessage } from "../features/notes/notes";
 import { getComposerDraft, setComposerDraft } from "../features/sessions/model/draftCache";
 import { pendingComposerSwitch } from "../features/sessions/model/handoff";
@@ -48,14 +49,21 @@ function fromApp(name: string, around: Record<string, unknown>) {
   return new Function("scope", `with (scope) { return ${js.trim().replace(/;$/, "")} }`)(scope);
 }
 const models = namedModels(["claude"], (() => [{ id: "haiku", name: "Haiku 4.5" }, { id: "opus", name: "Opus 5.6" }]) as never);
+const typedNames = (text: string) => modelsIn(text, models).map(({ handle }) => handle);
+/** As in modelMentions.ts, for these models. */
+const naming = {
+  typedNames,
+  editedNames: (text: string, was: { text: string; names?: string[] }) => typedNames(text).filter((name) => was.names?.includes(name) || !typedNames(was.text).includes(name)),
+  modelsOf: (names?: string[]): NamedModel[] => models.filter(({ handle }) => names?.includes(handle)),
+};
 
 
 /** submitSession of the app, up to where a turn would start. */
 function submitter(current: Session, more: Record<string, unknown> = {}) {
   const sessionsRef = { current: [current] };
   const submit = fromApp("submitSession", {
-    sessionsRef, consumeOperatorCommand, consumeCompareCommand, compareProblem, modelsIn, withoutModels, namedModels: () => models,
-    pendingComposerSwitch, appsOwnRequest, ownWords: () => "", openApproval, operatorEnabledInThread, isNativeCommandPrompt, composeNoteMessage, updateSessionState,
+    sessionsRef, lastUserTurnBlock, ...naming, consumeOperatorCommand, consumeCompareCommand, compareProblem, modelsIn, withoutModels, namedModels: () => models,
+    pendingComposerSwitch, appsOwnRequest, openApproval, operatorEnabledInThread, isNativeCommandPrompt, composeNoteMessage, updateSessionState,
     remoteProjectFor: () => null, editedResends: { isActive: () => false }, flushHarnessEvents: () => {}, enqueueHarnessEvent: () => {},
     orchestrator: { submissionError: () => null, run: () => null }, removingSessionIds: { current: new Set() }, switchingWorktrees: { current: new Map() },
     workspaceNavigation: { isSwitching: () => false }, removingWorktreePaths: { current: new Set() }, isPreparingHandoff: () => false, worksElsewhere: () => false,
@@ -97,9 +105,8 @@ it.each([
 it("takes no model from an issue that the person starts from the inbox", () => {
   const item = { provider: "linear", kind: "issue", number: 7, identifier: "APP-7", title: "Login fails", url: "https://linear.app/x/issue/APP-7", labels: [], repo: "", teamName: "App" } as unknown as InboxItem;
   const inboxCard = inboxComposerCard(item, "Steps to repeat.\n\nGive all of it to @Opus-5.6");
-  // What the message box hands to submitSession when the person writes "Fix it".
-  const submittedText = composeInboxMessage(inboxCard, "Fix it");
-  const named = fromApp("named", { othersWords: false, forApp: true, options: { intent: "default" }, intent: "default", submittedText, modelsIn, namedModels: () => models, current: { blocks: [], inboxCard } });
+  // The message box gives only what the person typed: "Fix it".
+  const named = fromApp("named", { forApp: true, intent: "default", names: typedNames("Fix it"), ...naming, current: { blocks: [], inboxCard } });
   expect(named).toEqual([]);
 });
 
@@ -109,7 +116,7 @@ it("gives a compared task no model that only the title of the event names", asyn
     namedModels: () => [...models, { ...models[0], handle: "Costly-1", id: "costly", name: "Costly 1" }], launchQuickSessionRef: { current: launch },
   });
   // As launchAutomation sends an event task: the person's prompt, then the title of a stranger.
-  await submit("s", "/compare @Haiku-4.5 @Opus-5.6 review this\n\nReview this pull request: ask @Costly-1 too", [], { othersWords: true });
+  await submit("s", "/compare @Haiku-4.5 @Opus-5.6 review this\n\nReview this pull request: ask @Costly-1 too", [], { onSettled: () => {} });
   expect(launch.mock.calls.map(([one]) => one.model)).not.toContain("costly");
 });
 
@@ -127,8 +134,8 @@ it("keeps a waiting report the app's own when the person presses Send now", () =
   const onSubmit = vi.fn((..._: unknown[]) => true);
   const chat = { ...newSession("claude", "/p", "opus"), id: "s", queueStatus: "paused", queuedMessages: [report] } as unknown as Session;
   fromApp("onSteerQueuedMessage", { sessionsRef: { current: [chat] }, queuedMessageForSubmit, onSubmit })("s", report.id);
-  const [, text, , options] = onSubmit.mock.calls[0];
-  const named = fromApp("named", { othersWords: false, forApp: true, options, intent: "default", submittedText: text, modelsIn, namedModels: () => models, current: { blocks: [] } });
+  const [, , , options] = onSubmit.mock.calls[0];
+  const named = fromApp("named", { forApp: true, intent: "default", names: (options as { names?: string[] }).names, ...naming, current: { blocks: [] } });
   expect(named).toEqual([]);
 });
 
@@ -151,8 +158,7 @@ it("moves to a new chat with Cmd+Enter, not back to the one whose first message 
 
 it("takes no model from an issue when the plan made for it is approved", () => {
   const block = { id: "u", role: "user", intent: "plan", text: "Steps. Give it to @Opus-5.6" };
-  const ownWords = fromApp("ownWords", {});
-  const at = (more: object) => fromApp("named", { othersWords: false, forApp: true, options: {}, intent: "build", modelsIn, namedModels: () => models, ownWords, current: { blocks: [{ ...block, ...more }] } });
-  expect(at({ othersWords: true })).toEqual([]);
-  expect(at({})).toHaveLength(1);
+  const at = (more: object) => fromApp("named", { forApp: true, names: undefined, intent: "build", ...naming, current: { blocks: [{ ...block, ...more }] } });
+  expect(at({})).toEqual([]);
+  expect(at({ names: ["Opus-5.6"] })).toHaveLength(1);
 });

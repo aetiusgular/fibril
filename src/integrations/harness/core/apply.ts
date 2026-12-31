@@ -80,6 +80,7 @@ export function applyHarnessEvent(
         ...(message.noteCard ? { noteCard: noteCard as NoteCardMeta } : {}),
         ...(message.appRequestId ? { appRequestId: message.appRequestId } : {}),
         ...(message.automatic ? { automatic: true } : {}),
+        ...(message.names ? { names: message.names } : {}),
       }, message.id);
     }
     case "image.generated":
@@ -541,7 +542,7 @@ type UserTurnExtra = {
   intent?: Block["intent"];
   appRequestId?: string;
   automatic?: boolean;
-  othersWords?: boolean;
+  names?: string[];
 };
 
 function userTurnFields(extra?: UserTurnExtra) {
@@ -554,7 +555,7 @@ function userTurnFields(extra?: UserTurnExtra) {
     ...(extra?.intent ? { intent: extra.intent } : {}),
     ...(extra?.appRequestId ? { appRequestId: extra.appRequestId } : {}),
     ...(extra?.automatic ? { automatic: true } : {}),
-    ...(extra?.othersWords ? { othersWords: true } : {}),
+    ...(extra?.names?.length ? { names: extra.names } : {}),
   };
 }
 

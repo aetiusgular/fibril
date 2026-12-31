@@ -212,6 +212,11 @@ function persistableMeta(
 }
 
 /** Pending images need their bytes until delivery; object URLs never survive reloads. */
+function keptNames(names: unknown): { names?: string[] } {
+  const kept = (Array.isArray(names) ? names : []).filter((name): name is string => typeof name === "string" && name.length < 200).slice(0, 20);
+  return kept.length ? { names: kept } : {};
+}
+
 function sanitizeQueuedMessages(value: unknown): QueuedMessage[] {
   if (!Array.isArray(value)) return [];
   const seen = new Set<string>();
@@ -290,8 +295,8 @@ function sanitizeQueuedMessages(value: unknown): QueuedMessage[] {
           : {}),
         ...(research ? { research } : {}),
         ...(message.automatic === true ? { automatic: true } : {}),
-        // Without these two a report or an issue would count as the person's word after a restart.
-        ...(message.othersWords === true ? { othersWords: true } : {}),
+        ...keptNames(message.names),
+        // Without it a report would count as the person's message after a restart.
         ...(typeof message.appRequestId === "string" && /^[A-Za-z0-9_-]{1,512}$/.test(message.appRequestId)
           ? { appRequestId: message.appRequestId }
           : {}),
@@ -1005,7 +1010,7 @@ function sanitizeBlock(
   if (block.role === "user" && block.aside === true) next.aside = true;
   if (block.role === "user" && block.automatic === true) next.automatic = true;
   if (block.role === "user" && block.unasked === true) next.unasked = true;
-  if (block.role === "user" && block.othersWords === true) next.othersWords = true;
+  if (block.role === "user") Object.assign(next, keptNames(block.names));
   const turnModel = sanitizeTurnModel(block.turnModel);
   if (block.role === "user" && turnModel) next.turnModel = turnModel;
   if (block.role === "user" && block.draft) next.draft = true;

@@ -372,6 +372,7 @@ import {
   createEditedResendAttempt,
   createEditedResendCoordinator,
   truncateBeforeLastUserTurn,
+  lastUserTurnBlock,
 } from "../features/sessions/model/editLastTurn";
 import {
   beginSessionTurn,
@@ -521,7 +522,7 @@ import {
 } from "../features/sessions/model/quoteDraft";
 import { createSessionRemover } from "../features/sessions/model/sessionRemoval";
 import { setUpWorktree } from "../features/project-commands/model/runCommands";
-import { compareProblem, consumeCompareCommand, handoffNote, modelsIn, namedModels, planNote, withoutModels } from "../features/model-handoff/model/modelMentions";
+import { compareProblem, consumeCompareCommand, editedNames, handoffNote, modelsIn, modelsOf, namedModels, planNote, typedNames, withoutModels } from "../features/model-handoff/model/modelMentions";
 import { useHandoffReports } from "../features/model-handoff/hooks/useHandoffReports";
 import { appsOwnRequest, forgetHanded } from "../features/model-handoff/model/reports";
 import { prWatches, unwatchPr } from "../features/pr-watch/prWatch";
@@ -1055,8 +1056,6 @@ type SubmitOptions = ComposerTurnOptions & {
   appRequestId?: string;
   /** An app request that may arrive mid-turn, steering or queuing as one typed here would. */
   followsUp?: boolean;
-  /** Holds what somebody else wrote, such as an issue's title: a name in it gives no model any work. */
-  othersWords?: boolean;
   /** Says how a key card was answered, and answers nothing else that is open. */
   keyAnswer?: true;
   onSettled?: (outcome: ControlOutcome) => void;
@@ -1109,9 +1108,6 @@ function setsEqual<T>(a: Set<T>, b: Set<T>): boolean {
   }
   return true;
 }
-
-/** What the person wrote in a message that may hold somebody else's words too. */
-const ownWords = (block?: Block) => (block && !block.othersWords ? block.text : "");
 
 function userTurnCards(
   noteCard: NoteComposerCard | undefined,
@@ -6739,10 +6735,9 @@ function Workspace({
       let current = options?.buildTarget
         ? withPlanBuildTarget(draftCleared, options.buildTarget)
         : draftCleared;
-      // Sent again, a message holds the same words of somebody else.
-      const othersWords =
-        !!options?.othersWords ||
-        (!!options?.resendEdited && !!current.blocks.filter((block) => block.role === "user").pop()?.othersWords);
+      // The models that the person named. Retry sends the text as it was, and the pencil a changed one.
+      const before = options?.resendEdited ? lastUserTurnBlock(current.blocks) : undefined;
+      const names = !before ? options?.names : options?.names ? editedNames(text, before) : before.names;
       const editedResend = options?.resendEdited
         ? createEditedResendAttempt(current, options.onResendRejected)
         : undefined;
@@ -6838,9 +6833,9 @@ function Workspace({
         !current.inboxAsk &&
         !remoteProjectFor(current.cwd) &&
         !orchestrator.run(sessionId);
-      const compare = forApp && intent === "default" && !options?.appRequestId ? consumeCompareCommand(submittedText) : null;
-      // A task has nobody who would look at the answers, and an event's text names no models.
-      if (compare?.matched && (options?.onSettled || othersWords)) {
+      const compare = forApp && intent === "default" && (options?.names || options?.onSettled) ? consumeCompareCommand(submittedText) : null;
+      // A task has nobody who would look at the answers.
+      if (compare?.matched && options?.onSettled) {
         enqueueHarnessEvent(sessionId, { type: "status", text: "/compare works in a chat, not in a scheduled task." });
         flushHarnessEvents();
         return false;
@@ -6880,15 +6875,9 @@ function Workspace({
       }
       // Other models this message gives work to. An approved plan has them in the request it was made for.
       const named =
-        !forApp || intent === "orchestrate" || options?.appRequestId || othersWords
+        !forApp || intent === "orchestrate"
           ? []
-          : modelsIn(
-              intent === "build"
-                ? ownWords(current.blocks.filter((block) => block.role === "user" && block.intent === "plan").pop())
-                : // An issue from the inbox stands before what the person wrote.
-                  submittedText.replace(current.inboxCard?.prompt.trim() || " ", " "),
-              namedModels(),
-            );
+          : modelsOf(intent === "build" ? current.blocks.filter((block) => block.role === "user" && block.intent === "plan").pop()?.names : names);
       const handsOver = named.length > 0 && intent !== "plan";
       if (
         operatorCommand.matched &&
@@ -6975,7 +6964,7 @@ function Workspace({
                       handoffCard,
                       intent,
                       research: options?.research,
-                      ...(othersWords || current.inboxCard ? { othersWords: true } : {}),
+                      ...(names?.length ? { names } : {}),
                       ...(soon ? { soon } : {}),
                       ...(options?.appRequestId
                         ? { appRequestId: options.appRequestId }
@@ -7107,7 +7096,7 @@ function Workspace({
         ...(ciContext ? { ciContext } : {}),
         ...(operatorCommand.matched || handsOver ? { fibril: true } : {}),
         ...(options?.stopped ? { aside: true } : {}),
-        ...(othersWords || current.inboxCard ? { othersWords: true } : {}),
+        ...(names?.length ? { names } : {}),
         ...(intent === "plan" || intent === "orchestrate" ? { intent } : {}),
         ...(options?.research && !rawCommand
           ? { research: true }
@@ -8258,7 +8247,8 @@ function Workspace({
           submit: (onSettled) =>
             submitSession(session.id, prompt, [], {
               refreshTitle: eventRun,
-              othersWords: eventRun,
+              // An event's prompt holds a stranger's words, and its agent gets no other models.
+              ...(eventRun ? {} : { names: typedNames(automation.prompt) }),
               onSettled,
             }),
           rejectionMessage:
@@ -8425,7 +8415,7 @@ function Workspace({
         if (!existing) session.title = HARNESS_LABEL[session.harness];
         if (!sessionsRef.current.some(current => current.id === id))
           updateSessionState(sessionsRef, setSessions, (current) => [...current, session]);
-        if (!submitSessionRef.current(session.id, text, attachments, { appRequestId: commandId }))
+        if (!submitSessionRef.current(session.id, text, attachments, { appRequestId: commandId, names: typedNames(text) }))
           throw new Error("Desktop could not start this session");
         await upsertSession(sessionsRef.current.find((current) => current.id === session.id) ?? session);
         return { sessionId: session.id };
@@ -8509,7 +8499,7 @@ function Workspace({
         return { sessionId: session.id };
       const attachments = await mobileAttachments(params.attachments);
       // Mid-turn it steers or queues, as a message typed in the composer would.
-      if (!submitSessionRef.current(session.id, text, attachments, { appRequestId: commandId, followsUp: true }))
+      if (!submitSessionRef.current(session.id, text, attachments, { appRequestId: commandId, followsUp: true, names: typedNames(text) }))
         throw new Error("Desktop could not accept the message. Wait for the current turn to finish and try again.");
       await upsertSession(sessionsRef.current.find(current => current.id === session.id) ?? session);
       return { sessionId: session.id };
@@ -8742,7 +8732,7 @@ function Workspace({
                 research: head.research,
                 stopped: head.stopped,
                 appRequestId: head.appRequestId,
-                othersWords: head.othersWords,
+                names: head.names,
               },
             );
             if (accepted || steering)
@@ -8807,8 +8797,10 @@ function Workspace({
     [changeWaiting],
   );
   const onEditQueuedMessage = useCallback(
-    (sessionId: string, messageId: string, text: string) =>
-      changeWaiting(sessionId, messageId, { text }),
+    (sessionId: string, messageId: string, text: string) => {
+      const was = sessionsRef.current.find((one) => one.id === sessionId)?.queuedMessages?.find((one) => one.id === messageId);
+      return changeWaiting(sessionId, messageId, { text, names: was ? editedNames(text, was) : typedNames(text) });
+    },
     [changeWaiting],
   );
 
@@ -8839,7 +8831,7 @@ function Workspace({
         followUpBehavior: "steer",
         queuedMessageId: message.id,
         ...(message.appRequestId ? { appRequestId: message.appRequestId, followsUp: true } : {}),
-        othersWords: message.othersWords,
+        names: message.names,
         noteCard: message.noteCard,
         handoffCard: message.handoffCard,
         intent: message.intent,
@@ -13407,7 +13399,7 @@ function Workspace({
   );
   const projectPagePath =
     shellPage?.kind === "project" ? shellPage.path : undefined;
-  const { draft: projectDraft, onSent: onProjectDraftSent } = useProjectDraft({
+  const { draft: projectDraft, onSent: onProjectDraftSent, onSending: onProjectDraftSending } = useProjectDraft({
     path: projectPagePath,
     sessions,
     setSessions,
@@ -13432,14 +13424,15 @@ function Workspace({
       const session = sessionsRef.current.find((entry) => entry.id === args[0]);
       if (!session) return false;
       const sent = onSubmit(...args);
+      const needsTab = onProjectDraftSending(session.id);
       const show = (ok: boolean) => {
-        if (ok) showProjectDraft(session.id);
+        if (needsTab(ok)) showProjectDraft(session.id);
         return ok;
       };
       // Until the answer is there the words are only in this page's box.
       return typeof sent === "boolean" ? show(sent) : sent.then(show);
     },
-    [onSubmit, showProjectDraft],
+    [onSubmit, showProjectDraft, onProjectDraftSending],
   );
   const shellActions = useMemo(
     () => ({
