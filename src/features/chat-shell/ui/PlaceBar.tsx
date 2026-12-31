@@ -98,7 +98,7 @@ export function PanelBranch({ branch, chat }: { branch: string; chat: BranchChat
   return (
     <>
       <button
-        ref={button} type="button" className={`${PILL} -ml-2 font-mono`} aria-haspopup="listbox" aria-expanded={open} data-panel-branch
+        ref={button} type="button" className={`${PILL.replace("h-7", "h-6")} -ml-2 font-mono`} aria-haspopup="listbox" aria-expanded={open} data-panel-branch
         title="Change the branch or worktree, or make a new one"
         onClick={() => setOpen(!open)}
       >
