@@ -30,6 +30,9 @@ Much of this follows [T3 Code](https://github.com/pingdotgg/t3code), which does 
 - Phone, tablet and laptop sizes for a browser tab.
 - Cmd+Enter (Ctrl+Enter) on the first message of a chat starts it and leaves you in the next new one.
 - Keep the Mac awake while an agent works, under Settings, General, off at first.
+- **All of this works in chats on another machine too**, and goes on there while Fibril is closed: models named with @, `/compare`, Orchestrator, key cards, news of pull requests, project commands, old worktrees, the next message and usage. What does not work there is in `docs/remote-access.md`. With one computer nothing changes, and Fibril says nothing of machines.
+- A scheduled task that ran late or was skipped because the computer was asleep says so on the Scheduled page.
+- **Resume** and **Stop** on Orchestrator's card.
 - `report: true` for `sessions.start` in the app's command line: the calling chat hears when the other one is done.
 
 ### Changed
@@ -40,6 +43,9 @@ Much of this follows [T3 Code](https://github.com/pingdotgg/t3code), which does 
 ### Fixed
 
 - Changing a task that runs on a machine keeps its machine, folder, agent, model, access and chat. Before, a task whose folder was not the open project could move to the first project in the list. If its folder is not among your projects, Fibril says so and changes nothing.
+- A click on a scheduled task opens that task. Before, it often opened the examples.
+- Orchestrator can bring in the work of a worker again, and keeps a worker's folder when a file that git ignores is only there.
+- Pi can write again after a plan. Since Pi 1.3.0 it kept only the tools for reading.
 - Usage counted what Codex read from its cache as new input, so its numbers were too high.
 
 ## [0.1.3] - 2026-12-29
