@@ -18,6 +18,9 @@ import { storeCatalog, storedCatalog } from "../model/machineModels";
 import { uploadRemoteAttachments } from "../model/remoteAttachments";
 import { temporaryWorktreeBranchName } from "../../source-control/model/worktrees";
 import type { AgentModel } from "../../sessions/model/models";
+import { HARNESSES } from "../../sessions/model/session";
+import { consumeOperatorCommand } from "../../sessions/model/operatorCommand";
+import { compareProblem, consumeCompareCommand, editedNames, modelsIn, type NamedModel, namedModels, typedNames, withoutModels } from "../../model-handoff/model/modelMentions";
 import { failedMessage } from "../../sessions/model/sessionDone";
 import {
   ModelSourceContext,
@@ -37,6 +40,7 @@ import {
   pendingRemoteFollowup,
   rememberRemotePendingWorktree,
   rememberRemoteSession,
+  refreshRemoteProjectSessions,
   REMOTE_HISTORY_CHANGE,
   remoteRequest,
   remoteMachineTrouble,
@@ -62,8 +66,10 @@ import {
   requireHostDescriptor,
   type CommandReceipt,
   type HostCommand,
+  type HostCompare,
   type HostDescriptor,
   type HostModelCatalog,
+  type HostPreamble,
   type HostSession,
   type HostWorktree,
   type RemoteAttachment,
@@ -101,6 +107,7 @@ type OptimisticTurn = {
   draft?: boolean;
   draftBlockId?: string;
   planBlockId?: string;
+  names?: string[];
   startedAt: number;
   turnModel: NonNullable<Block["turnModel"]>;
 };
@@ -110,6 +117,9 @@ type DistributiveOmit<T, K extends PropertyKey> = T extends unknown
   ? Omit<T, K>
   : never;
 const DESCRIBE_AGAIN_MS = 60_000;
+/** The machine goes on with `/compare` when its answer gets lost, so it is asked again. */
+const COMPARE_TRIES = 4;
+const COMPARE_AGAIN_MS = 2_000;
 const plainReason = (reason: unknown) =>
   String(reason).replace(/^(Error: )?(Host rejected request: )?/, "");
 const cachedSessionSnapshots = new Map<string, HostSession>();
@@ -543,6 +553,17 @@ function ConnectedRemoteSession({
     () => (descriptor?.providers ?? []).filter(isRemoteProvider),
     [descriptor],
   );
+  /** The models there by name, in the order the machine has them. Undefined where it takes no names. */
+  const named = useMemo(
+    () =>
+      descriptor?.capabilities.includes("sessions.names")
+        ? namedModels(
+            HARNESSES.filter((harness) => providers.includes(harness as RemoteProvider)),
+            (harness) => catalog?.models[harness as RemoteProvider] ?? [],
+          )
+        : undefined,
+    [descriptor, providers, catalog],
+  );
   // A new session starts with a model that the machine has. Settings follow the
   // host's entry: the same id can differ between machines, such as
   // `claude:opus` offering a 1M context only on an account that has it.
@@ -605,6 +626,7 @@ function ConnectedRemoteSession({
     draft = false,
     draftBlockId?: string,
     planBlockId?: string,
+    names?: string[],
   ): OptimisticTurn => ({
     commandId: crypto.randomUUID(),
     text,
@@ -613,6 +635,7 @@ function ConnectedRemoteSession({
     draft,
     draftBlockId,
     planBlockId,
+    names,
     startedAt: Date.now(),
     turnModel: selectedTurnModel(),
   });
@@ -823,6 +846,7 @@ function ConnectedRemoteSession({
             turn.intent,
             turn.draftBlockId,
             turn.planBlockId,
+            turn.names,
           ),
       turn,
     );
@@ -885,7 +909,7 @@ function ConnectedRemoteSession({
       }
       const followup: Exclude<HostCommand, { type: "create" }> = turn.draft
         ? { type: "draft", commandId: turn.commandId, sessionId: "", text: turn.text, attachments: uploaded }
-        : message("", turn.text, turn.commandId, uploaded, turn.intent, turn.draftBlockId, turn.planBlockId);
+        : message("", turn.text, turn.commandId, uploaded, turn.intent, turn.draftBlockId, turn.planBlockId, turn.names);
       const told = await machinePreamble(
         { ...shell, harness: begin.harness, model: begin.model },
         project.key,
@@ -932,6 +956,7 @@ function ConnectedRemoteSession({
     intent: "default" | "plan" | "build" = "default",
     draftBlockId?: string,
     planBlockId?: string,
+    names?: string[],
   ): Extract<HostCommand, { type: "send" | "compact" }> =>
     text.trim().toLowerCase() === "/compact" &&
     !attachments.length &&
@@ -947,6 +972,7 @@ function ConnectedRemoteSession({
           intent,
           ...(draftBlockId ? { draftBlockId } : {}),
           ...(planBlockId ? { planBlockId } : {}),
+          ...(names?.length ? { names } : {}),
         };
 
   /** A message while a turn runs waits on the machine, or joins that turn. */
@@ -955,6 +981,7 @@ function ConnectedRemoteSession({
     attachments: Attachment[],
     options: ComposerTurnOptions | undefined,
     id: string,
+    names?: string[],
     again?: string,
   ): boolean => {
     const message: QueuedMessage = {
@@ -962,6 +989,7 @@ function ConnectedRemoteSession({
       text,
       attachments,
       ...(options?.intent === "plan" ? { intent: "plan" as const } : {}),
+      ...(names?.length ? { names } : {}),
     };
     const show = (error?: string) =>
       alive.current &&
@@ -979,6 +1007,7 @@ function ConnectedRemoteSession({
           text,
           attachments: uploaded,
           ...(message.intent ? { intent: "plan" } : {}),
+          ...(message.names ? { names: message.names } : {}),
           ...(loadFollowUpBehavior() === "steer" ? { steer: true } : {}),
         } satisfies HostCommand),
       )
@@ -1006,19 +1035,79 @@ function ConnectedRemoteSession({
     );
   };
 
+  /** One whose answer never came, to send it with the same ID again. */
+  const lostCompare = useRef<{ key: string; command: HostCompare }>(undefined);
+  const compare = async (text: string, attachments: Attachment[], models: readonly NamedModel[]): Promise<boolean> => {
+    const key = JSON.stringify([text, configuration.mode, attachments.map(({ id }) => id)]);
+    try {
+      let command = lostCompare.current?.key === key ? lostCompare.current.command : undefined;
+      if (!command) {
+        const uploaded = await uploadRemoteAttachments(machine.id, attachments);
+        const preambles: Partial<Record<RemoteProvider, HostPreamble>> = {};
+        for (const { harness, id } of models) {
+          if (!isRemoteProvider(harness) || preambles[harness]) continue;
+          const told = await machinePreamble({ ...shell, harness, model: id }, project.key).catch(() => undefined);
+          if (told) preambles[harness] = told;
+        }
+        command = { type: "compare", commandId: crypto.randomUUID(), projectId: project.projectId, text, names: models.map(({ handle }) => handle), attachments: uploaded, runtimeMode: configuration.mode, preambles };
+      }
+      lostCompare.current = { key, command };
+      for (let tries = 1; ; tries += 1) {
+        try {
+          const { failed } = await remoteRequest<CommandReceipt>(machine.id, "commands.dispatch", command);
+          lostCompare.current = undefined;
+          setError(failed?.join("\n") ?? "");
+          refreshRemoteProjectSessions();
+          return true;
+        } catch (reason) {
+          const refused = String(reason).includes("Host rejected request:");
+          if (refused) lostCompare.current = undefined;
+          if (refused || tries >= COMPARE_TRIES) throw reason;
+          await new Promise((resolve) => setTimeout(resolve, COMPARE_AGAIN_MS));
+        }
+      }
+    } catch (reason) {
+      setError(plainReason(reason));
+      return false;
+    }
+  };
+
   const submit = (
     text: string,
     attachments: Attachment[] = [],
     options?: ComposerTurnOptions,
     asDraft = false,
     planBlockId?: string,
-  ): boolean => {
+  ): boolean | Promise<boolean> => {
     if (!text.trim() && !attachments.length) return false;
     // While the first answer is on its way a message simply waits for it.
     if (remoteMachineTrouble(machine.id) || (!online && sessionId && !hostSession)) {
       setTried(true);
       return false;
     }
+    const refuse = (why: string) => {
+      setError(why);
+      return false;
+    };
+    const comparing = !asDraft && options?.names && (options.intent ?? "default") === "default" ? consumeCompareCommand(text) : undefined;
+    const operator = !asDraft && !planBlockId && consumeOperatorCommand(text).matched;
+    if (comparing?.matched || operator) {
+      if (!descriptor) {
+        setTried(true);
+        return false;
+      }
+      const known = descriptor.capabilities.includes(operator ? "sessions.names" : "sessions.compare");
+      if (!known) return refuse(`The program on ${machine.name} is from an earlier Fibril and does not know ${operator ? "/operator" : "/compare"} yet. Update it under Settings, Machines.`);
+      if (operator && options?.intent && options.intent !== "default") return refuse("Use /operator in a normal message, not for a plan.");
+    }
+    if (comparing?.matched) {
+      const models = modelsIn(comparing.text, named ?? []);
+      const problem = compareProblem(models, withoutModels(comparing.text, models));
+      if (problem) return refuse(problem);
+      return compare(comparing.text, attachments, models);
+    }
+    // Only what the person typed names a model, not an issue or a page that goes with it.
+    const names = named && options?.names ? typedNames(options.typed ?? text, named) : undefined;
     if (
       online &&
       hostSession?.busy &&
@@ -1026,7 +1115,7 @@ function ConnectedRemoteSession({
       !planBlockId &&
       options?.intent !== "build"
     )
-      return queue(text, attachments, options, hostSession.id);
+      return queue(text, attachments, options, hostSession.id, names);
     if (
       sending ||
       preparingRef.current ||
@@ -1045,6 +1134,7 @@ function ConnectedRemoteSession({
       asDraft,
       options?.draftBlockId,
       planBlockId,
+      names,
     );
     preparingRef.current = true;
     setStarting(turn);
@@ -1372,7 +1462,7 @@ function ConnectedRemoteSession({
       });
   };
   const saveDraft = (text: string, attachments: Attachment[]) =>
-    submit(text, attachments, undefined, true);
+    submit(text, attachments, undefined, true) !== false;
   useEffect(
     () => registerRemoteSessionActions(shell.id, {
       buildPlan,
@@ -1423,6 +1513,8 @@ function ConnectedRemoteSession({
       rules:
         !!sessionId && !!descriptor?.capabilities.includes("sessions.rules"),
       byItself: descriptor?.capabilities.includes("sessions.lookAgain") ? AND_LATER_THERE : descriptor?.capabilities.includes("sessions.byItself") ? BY_ITSELF_THERE : undefined,
+      names: named,
+      compare: !!descriptor?.capabilities.includes("sessions.compare"),
     },
     remoteSessionLoading: !!sessionId && !hostSession && !session.blocks.length,
     remoteSessionStarted: !!sessionId,
@@ -1501,12 +1593,16 @@ function ConnectedRemoteSession({
         onQueue({ type: "queueEdit", messageId });
     },
     onEditQueuedMessage: (_, messageId, text) => {
-      if (hostSession?.queuedMessages?.some(({ id }) => id === messageId))
-        return onQueue({ type: "queueEdit", messageId, text });
+      const namesNow = (was: QueuedMessage) => (named ? editedNames(text, was, named) : []);
+      const there = hostSession?.queuedMessages?.find(({ id }) => id === messageId);
+      if (there) {
+        const names = namesNow(there);
+        return onQueue({ type: "queueEdit", messageId, text, ...(names.length ? { names } : {}) });
+      }
       // It never reached the machine, so it is sent again as it now reads.
       const failed = queuing.find(({ id }) => id === messageId);
       if (failed && hostSession)
-        queue(text, failed.attachments, undefined, hostSession.id, messageId);
+        queue(text, failed.attachments, undefined, hostSession.id, namesNow(failed), messageId);
     },
     onQueuedMessageEditingChange: (_, messageId, editing) => {
       const message = hostSession?.queuedMessages?.find(({ id }) => id === messageId);
@@ -1517,8 +1613,8 @@ function ConnectedRemoteSession({
       onQueue({ type: "queueSteer", messageId }),
     onResumeQueue: () => {
       if (hostSession)
-        for (const { id, text, attachments, error } of queuing)
-          if (error) queue(text, attachments, undefined, hostSession.id, id);
+        for (const { id, text, attachments, error, names } of queuing)
+          if (error) queue(text, attachments, undefined, hostSession.id, names, id);
       if (hostSession?.queuedMessages?.length)
         onQueue({ type: "queueResume" });
     },

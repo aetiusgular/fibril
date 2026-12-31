@@ -1480,3 +1480,120 @@ it("lets a first message wait until the machine has said which models it has", a
   await settle();
   expect(created().model).toBe("pi:rig/mistral");
 });
+
+const haiku: AgentModel = { id: "claude:haiku", harness: "claude", name: "Haiku 4.5", nativeId: "haiku", settings: [] };
+/** A machine with two agents, whose program knows names and /compare. */
+function newer(...capabilities: string[]) {
+  for (const one of capabilities) hostCan(one);
+  providers = ["codex", "claude"];
+  catalog = { models: { codex: [gpt], claude: [haiku] }, errors: {} };
+}
+/** What the machine answers to /compare, one after the other. */
+function compares(...answers: (object | string)[]) {
+  const before = vi.mocked(invoke).getMockImplementation()!;
+  const sent: { commandId: string }[] = [];
+  vi.mocked(invoke).mockImplementation(async (command, input) => {
+    const params = (input as { params?: { type?: string; commandId: string } } | undefined)?.params;
+    if (params?.type !== "compare") return before(command, input);
+    sent.push(params);
+    const answer = answers.shift()!;
+    if (typeof answer === "string") throw answer;
+    return answer;
+  });
+  return sent;
+}
+const box = () => container.querySelector("textarea")!.value;
+
+it("lists the models of the machine at @ and sends the names that were typed", async () => {
+  newer("sessions.names");
+  await render();
+  await type("@hai");
+  await settle();
+  expect(document.body.textContent).toContain("Haiku 4.5 · Claude");
+  await send("@Haiku-4.5 builds it, @Nobody does not");
+  expect(commands.at(-1)).toMatchObject({ type: "send", names: ["Haiku-4.5"] });
+  await send("thanks");
+  expect(commands.at(-1)).toMatchObject({ type: "send", text: "thanks" });
+  expect(commands.at(-1)).not.toHaveProperty("names");
+});
+
+it("keeps the names of a message that waits, also when it is changed", async () => {
+  newer("sessions.names");
+  await working();
+  await send("@Haiku-4.5 checks");
+  expect(commands.at(-1)).toMatchObject({ type: "queue", names: ["Haiku-4.5"] });
+  host = { ...host!, revision: host!.revision + 1, session: { ...host!.session, queuedMessages: [{ id: "q1", text: "Later", attachments: [] }] } };
+  await vi.waitFor(() => expect(queued()?.textContent).toContain("Later"), { timeout: 4_000 });
+  await press("Edit waiting message");
+  const field = queued()!.querySelector("textarea")!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, "@Haiku-4.5 later");
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await press("Save");
+  expect(commands.at(-1)).toMatchObject({ type: "queueEdit", text: "@Haiku-4.5 later", names: ["Haiku-4.5"] });
+}, 15_000);
+
+it.each(["/compare @Haiku-4.5 @GPT-Test write", "/operator go"])("says that an older host does not know this, and keeps the words: %s", async (words) => {
+  newer();
+  await render();
+  await type("@hai");
+  await settle();
+  expect(document.body.textContent).not.toContain("Haiku 4.5 · Claude");
+  await send(words);
+  expect(commands).toEqual([]);
+  expect(box()).toBe(words);
+  expect(container.textContent).toContain("Update it under Settings, Machines");
+});
+
+it("sends one message to several models of the machine", async () => {
+  newer("sessions.names", "sessions.compare");
+  const sent = compares({ commandId: "c", sessionId: "x", revision: 1 });
+  await render();
+  await send("/compare @Haiku-4.5 @GPT-Test write a poem");
+  expect(sent).toHaveLength(1);
+  expect(sent[0]).toMatchObject({ type: "compare", projectId: "project", text: "@Haiku-4.5 @GPT-Test write a poem", names: ["Haiku-4.5", "GPT-Test"], runtimeMode: "supervised" });
+  expect(commands).toEqual([]);
+  expect(box()).toBe("");
+});
+
+it("gives the words back when /compare is refused, here or by the machine", async () => {
+  newer("sessions.names", "sessions.compare");
+  const sent = compares("Host rejected request: This folder has no commit yet.");
+  await render();
+  await send("/compare @Haiku-4.5 write");
+  expect(sent).toHaveLength(0);
+  expect(box()).toBe("/compare @Haiku-4.5 write");
+  expect(container.textContent).toContain("Name two or more models");
+  await send("/compare @Haiku-4.5 @GPT-Test write");
+  expect(sent).toHaveLength(1);
+  await vi.waitFor(() => expect(box()).toBe("/compare @Haiku-4.5 @GPT-Test write"));
+  expect(container.textContent).toContain("This folder has no commit yet.");
+});
+
+it("asks again with the same ID when the answer to /compare was lost", async () => {
+  newer("sessions.names", "sessions.compare");
+  const sent = compares("timed out", { commandId: "c", sessionId: "x", revision: 1, failed: ["GPT Test could not start: full"] });
+  await render();
+  await send("/compare @Haiku-4.5 @GPT-Test write");
+  await vi.waitFor(() => expect(sent).toHaveLength(2), { timeout: 8_000 });
+  expect(sent[1].commandId).toBe(sent[0].commandId);
+  await vi.waitFor(() => expect(container.textContent).toContain("GPT Test could not start: full"));
+  expect(box()).toBe("");
+}, 15_000);
+
+it("offers Operator and /compare where the machine knows them", async () => {
+  newer("sessions.names", "sessions.compare");
+  await render();
+  await type("/");
+  await settle();
+  for (const name of ["operator", "compare"]) expect(document.body.textContent).toContain(name);
+  await type("");
+  await act(async () => byLabel("Add files or choose a mode")!.click());
+  await openMore();
+  expect(document.body.textContent).toContain("Operator");
+  expect(document.body.textContent).not.toContain("Orchestrator");
+  await type("/operator look around");
+  await send("/operator look around");
+  expect(commands.at(-1)).toMatchObject({ type: "send", text: "/operator look around" });
+});

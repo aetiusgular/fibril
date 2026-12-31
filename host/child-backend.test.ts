@@ -278,3 +278,25 @@ setInterval(() => {}, 1000);
     });
   }
 }, 10_000);
+
+it("gives an agent the token of its own chat, and none the host was started with", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "fibril-environment-test-"));
+  const file = join(directory, "provider.cjs");
+  writeFileSync(file, "console.log(JSON.stringify(Object.keys(process.env).filter((name) => /^FIBRIL_(APP|CONTROL)/.test(name)).map((name) => [name, process.env[name]])))");
+  vi.stubEnv("FIBRIL_APP_TOKEN", "another chat's");
+  vi.stubEnv("FIBRIL_CONTROL_TOKEN", "another chat's");
+  const backend = new HostChildBackend({ codex: file });
+  backend.environment = (id): Record<string, string> => (id === "named" ? { FIBRIL_APP_TOKEN: "own" } : {});
+  const lines = new Map<string, string>();
+  await backend.listen<{ sessionId: string; line: string }>("harness-stdout", ({ payload }) => void lines.set(payload.sessionId, payload.line));
+  try {
+    for (const sessionId of ["named", "plain"]) await backend.invoke("harness_spawn", { sessionId, command: file, args: [], cwd: directory });
+    await vi.waitFor(() => expect(lines.size).toBe(2), { timeout: 5_000 });
+    expect(JSON.parse(lines.get("named")!)).toEqual([["FIBRIL_APP_TOKEN", "own"]]);
+    expect(JSON.parse(lines.get("plain")!)).toEqual([]);
+  } finally {
+    vi.unstubAllEnvs();
+    await backend.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

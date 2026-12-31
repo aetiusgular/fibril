@@ -36,11 +36,12 @@ import {
   type ArtifactUpsert,
 } from "../../artifacts/artifacts";
 import type { QuickLaunch } from "../../quick-composer/model/quickComposer";
-import type { Worktree, Worktrees } from "../../source-control/model/worktrees";
+import type { Worktree } from "../../source-control/model/worktrees";
 import { pathKey } from "../../../shared/lib/paths";
 import type { SplitDir } from "../../workspace/model/layout";
 import { consumeOperatorCommand } from "../../sessions/model/operatorCommand";
 import { rememberHanded } from "../../model-handoff/model/reports";
+import type { AutomationActionDeps } from "../../automations/model/agentAutomations";
 import { sessionConversationPage, type SessionReadOptions } from "./sessionConversation";
 
 export type AppSessionListing = {
@@ -79,13 +80,13 @@ export type AgentAppHost = {
   ): Promise<{ alreadySaved: boolean; draft: boolean }>;
   stop(id: string): Promise<void>;
   remove(id: string, mode: "archive" | "delete"): Promise<void>;
-  worktrees(cwd: string): Promise<Worktrees>;
+  worktrees(cwd: string): Promise<{ worktrees: Pick<Worktree, "path" | "missing">[] }>;
   createWorktree(
     cwd: string,
     branch: string,
     base: string,
     existing: boolean,
-  ): Promise<Worktree>;
+  ): Promise<Pick<Worktree, "path" | "missing">>;
   notes(): Promise<Note[]>;
   note(id: string): Promise<Note | null>;
   saveNote(note: NoteUpsert): Promise<Note>;
@@ -97,6 +98,10 @@ export type AgentAppHost = {
   now?(): Date;
   /** #39: start a manual run of a saved automation now. */
   runAutomation?(automationId: string): Promise<void>;
+  /** Where the saved automations are, when not in this app. */
+  automations?: AutomationActionDeps;
+  /** Keeps that `from` wants to hear of `to`, when not in this app. */
+  hand?(to: string, from: string): void;
 };
 
 const FIELDS = new Map<string, readonly string[]>([
@@ -484,7 +489,7 @@ export async function handleAgentApp(
   if (action.startsWith("automations."))
     return (
       await import("../../automations/model/agentAutomations")
-    ).handleAutomationAction(source, action, input, host);
+    ).handleAutomationAction(source, action, input, host, host.automations);
   // #37. A dynamic import keeps the file's import block untouched.
   if (action.startsWith("preview."))
     return (
@@ -620,7 +625,7 @@ export async function handleAgentApp(
       if (lowered) launch.runtimeMode = source.runtimeMode;
       const id = `app-${source.id}-${requestId}`;
       // Before it starts: it could end sooner than this call does.
-      if (report) rememberHanded(id, source.id);
+      if (report) (host.hand ?? rememberHanded)(id, source.id);
       if (besideSessionId)
         await host.start(
           launch,

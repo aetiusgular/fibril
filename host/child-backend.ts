@@ -109,12 +109,17 @@ function askFirstPath(): string {
     : fileURLToPath(new URL("../src-tauri/resources/pi/ask-first.ts", import.meta.url));
 }
 
+/** The host's own, without a token of the chat it may have been started from. */
+const ownEnvironment = () => Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^FIBRIL_(APP|CONTROL)_(ENDPOINT|TOKEN)$/i.test(name)));
+
 /** Runs the agents for the host, as the desktop app does for local chats. */
 export class HostChildBackend implements ChildBackend {
   private events = new EventEmitter();
   private children = new Map<string, ChildProcessWithoutNullStreams>();
   private streams = new Map<string, AbortController>();
   private closing = false;
+  /** What the process of one chat's agent gets beside the rest. */
+  environment?: (sessionId: string) => Record<string, string>;
 
   constructor(
     private readonly binaries: Partial<Record<RemoteProvider, string>> = {},
@@ -377,7 +382,7 @@ export class HostChildBackend implements ChildBackend {
         stdio: ["pipe", "pipe", "pipe", "pipe"],
         detached: process.platform !== "win32",
         windowsHide: true,
-        env: { ...process.env, FIBRIL_HOST: "1" },
+        env: { ...ownEnvironment(), FIBRIL_HOST: "1", ...this.environment?.(id) },
       },
     );
     this.children.set(id, child);

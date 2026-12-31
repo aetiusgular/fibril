@@ -13,6 +13,7 @@ import type {
 import type { UserQuestionReply } from "../../sessions/model/userQuestion";
 import type { AgentModel } from "../../sessions/model/models";
 import type { LinkedWorkItem } from "../../sessions/model/session";
+import type { NamedModel } from "../../model-handoff/model/modelMentions";
 
 export const HOST_PROTOCOL_VERSION = 1;
 /** What a chat box offers for a chat on another machine. */
@@ -24,6 +25,10 @@ export type RemoteFeatures = {
   rules?: boolean;
   /** What a chat there may do with nobody there. */
   byItself?: readonly (keyof ByItself)[];
+  /** The models there that a message can name with `@`. Without it, that host takes no names. */
+  names?: readonly NamedModel[];
+  /** It takes `/compare`. */
+  compare?: boolean;
 };
 export const REMOTE_PROVIDERS = [
   "codex",
@@ -104,6 +109,8 @@ export type HostSession = {
   blockRevisions?: Record<string, number>;
   /** Host-only: a system prompt file is kept beside the database. */
   preamble?: Omit<HostPreamble, "file">;
+  /** Host-only: the conversation that was told of its app access. */
+  appTold?: string;
 };
 export type HostSessionSummary = Omit<
   HostSession,
@@ -314,6 +321,8 @@ export type HostCommand =
       queuedMessageId?: string;
       /** Sends this message again in place of its failure, whatever `text` says. */
       retryBlockId?: string;
+      /** The models the person named with `@` when they typed it. Only those get work. */
+      names?: string[];
     }
   | {
       /** A message for when the running turn ends, or for that turn itself. */
@@ -325,6 +334,8 @@ export type HostCommand =
       intent?: "default" | "plan";
       /** For the running turn, where the agent takes one mid-turn. */
       steer?: boolean;
+      /** As on `send`. */
+      names?: string[];
     }
   /** "Send now": the agent reads it at once. An older host gives it to the running turn. */
   | { type: "queueSteer"; commandId: string; sessionId: string; messageId: string }
@@ -335,6 +346,8 @@ export type HostCommand =
       messageId: string;
       /** Without a text the message is taken out. */
       text?: string;
+      /** As on `send`, for the text as it is now. */
+      names?: string[];
       /** Keeps it back while the person edits it. An older host leaves this out. */
       hold?: boolean;
     }
@@ -369,10 +382,25 @@ export type HostCommand =
       requestId: number;
       reply: UserQuestionReply;
     };
+/** One message to several models, each in a chat and a worktree of its own. */
+export type HostCompare = {
+  type: "compare";
+  commandId: string;
+  projectId: string;
+  /** What stands after `/compare`, with the names in it. */
+  text: string;
+  names: string[];
+  attachments?: RemoteAttachment[];
+  runtimeMode: RuntimeMode;
+  /** What a new chat of each agent is told. */
+  preambles?: Partial<Record<RemoteProvider, HostPreamble>>;
+};
 export type CommandReceipt = {
   commandId: string;
   sessionId: string;
   revision: number;
+  /** The models of a `compare` that could not start, and why. */
+  failed?: string[];
 };
 
 /** Credentials never leave the desktop's native connection store. */

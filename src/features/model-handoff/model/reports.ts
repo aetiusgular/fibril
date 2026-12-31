@@ -11,50 +11,62 @@ const MOST = 100;
 export const MOST_REPORTS = 12;
 const MOST_CHARS = 6_000;
 
-export function handedWork(): Handed[] {
-  try {
-    const all: unknown = JSON.parse(localStorage.getItem(KEY) ?? "[]");
-    return (Array.isArray(all) ? all : []).filter((one): one is Handed => typeof one?.to === "string" && typeof one.from === "string" && Number.isInteger(one.times));
-  } catch {
-    return [];
-  }
-}
-const save = (all: readonly Handed[]) => { try { localStorage.setItem(KEY, JSON.stringify(all.slice(-MOST))); } catch { /* then nobody is told */ } };
-export function rememberHanded(to: string, from: string) {
-  const all = handedWork();
-  if (!all.some((one) => one.to === to)) save([...all, { to, from, times: 0 }]);
-}
-export const forgetHanded = (gone: (one: Handed) => boolean) => save(handedWork().filter((one) => !gone(one)));
-
 /** The reports each chat got since the person last wrote there, so that new sessions do not start the count again. */
 type Told = { chat: string; word?: string; reports: string[] };
 const TOLD_KEY = "fibril.handed.told";
-function allTold(): Told[] {
-  try {
-    const all: unknown = JSON.parse(localStorage.getItem(TOLD_KEY) ?? "[]");
-    return (Array.isArray(all) ? all : []).filter((one): one is Told => typeof one?.chat === "string" && Array.isArray(one.reports));
-  } catch {
-    return [];
+
+/** Where the list is kept: in the app's window, or in the store of a machine. */
+export type HandedKeep = { read(key: string): string | null | undefined; write(key: string, text: string): void };
+
+export class HandedWork {
+  constructor(private readonly keep: HandedKeep) {}
+
+  private list(key: string): unknown[] {
+    try {
+      const all: unknown = JSON.parse(this.keep.read(key) ?? "[]");
+      return Array.isArray(all) ? all : [];
+    } catch {
+      return [];
+    }
   }
+  private save(key: string, all: readonly unknown[]) {
+    try { this.keep.write(key, JSON.stringify(all.slice(-MOST))); } catch { /* then nobody is told, or it is not counted */ }
+  }
+
+  all = (): Handed[] => (this.list(KEY) as Handed[]).filter((one) => typeof one?.to === "string" && typeof one.from === "string" && Number.isInteger(one.times));
+  remember = (to: string, from: string) => {
+    const all = this.all();
+    if (!all.some((one) => one.to === to)) this.save(KEY, [...all, { to, from, times: 0 }]);
+  };
+  forget = (gone: (one: Handed) => boolean) => this.save(KEY, this.all().filter((one) => !gone(one)));
+  heard = (to: string, turn: string) => this.save(KEY, this.all().map((one) => (one.to === to ? { ...one, heard: turn, times: one.times + 1 } : one)));
+
+  private allTold = (): Told[] => (this.list(TOLD_KEY) as Told[]).filter((one) => typeof one?.chat === "string" && Array.isArray(one.reports));
+  private saveTold = (told: Told) => this.save(TOLD_KEY, [...this.allTold().filter((one) => one.chat !== told.chat), told]);
+  /** `word` is the person's last message in that chat, when it is open. A new one starts the count again. */
+  toldSince = (chat: string, word?: string): string[] => {
+    const told = this.allTold().find((one) => one.chat === chat);
+    if (!told || !word || told.word === word) return told?.reports ?? [];
+    const reports = told.word ? [] : told.reports;
+    this.saveTold({ chat, word, reports });
+    return reports;
+  };
+  /** Counted before it is sent, so that two at once do not pass the limit. The same report counts once. */
+  countTold = (chat: string, report: string, word?: string) =>
+    this.saveTold({ chat, word: word ?? this.allTold().find((one) => one.chat === chat)?.word, reports: [...new Set([...this.toldSince(chat, word), report])] });
+  uncountTold = (chat: string, report: string) => {
+    const told = this.allTold().find((one) => one.chat === chat);
+    if (told) this.saveTold({ ...told, reports: told.reports.filter((one) => one !== report) });
+  };
 }
-const saveTold = (told: Told) => { try { localStorage.setItem(TOLD_KEY, JSON.stringify([...allTold().filter((one) => one.chat !== told.chat), told].slice(-MOST))); } catch { /* not counted */ } };
-/** `word` is the person's last message in that chat, when it is open. A new one starts the count again. */
-export function toldSince(chat: string, word?: string): string[] {
-  const told = allTold().find((one) => one.chat === chat);
-  if (!told || !word || told.word === word) return told?.reports ?? [];
-  const reports = told.word ? [] : told.reports;
-  saveTold({ chat, word, reports });
-  return reports;
-}
-/** Counted before it is sent, so that two at once do not pass the limit. The same report counts once. */
-export const countTold = (chat: string, report: string, word?: string) => saveTold({ chat, word: word ?? allTold().find((one) => one.chat === chat)?.word, reports: [...new Set([...toldSince(chat, word), report])] });
-export const uncountTold = (chat: string, report: string) => { const told = allTold().find((one) => one.chat === chat); if (told) saveTold({ ...told, reports: told.reports.filter((one) => one !== report) }); };
+
+/** The list of this app. */
+export const appsWork = new HandedWork({ read: (key) => localStorage.getItem(key), write: (key, text) => localStorage.setItem(key, text) });
+export const { all: handedWork, remember: rememberHanded, forget: forgetHanded, heard: heardOf, toldSince, countTold, uncountTold } = appsWork;
 /** Written by the app or an agent. A message from the phone has a request ID too, and is the person's. */
 export const appsOwnRequest = (id?: string): boolean => !!id && /^(app|report|pr)-/.test(id);
 export const lastWord = ({ blocks }: Pick<Session, "blocks">): string | undefined =>
   blocks.filter((block) => block.role === "user" && !block.draft && !appsOwnRequest(block.appRequestId) && !block.automatic && !block.unasked).pop()?.id;
-
-export const heardOf = (to: string, turn: string) => save(handedWork().map((one) => (one.to === to ? { ...one, heard: turn, times: one.times + 1 } : one)));
 
 /** Where the last turn that the lead gave begins, or -1. The first one of a session it started has no request ID of its own. */
 function leadTurn({ id, blocks }: Pick<Session, "id" | "blocks">, from: string): number {
@@ -79,8 +91,8 @@ export function endedTurn(session: Pick<Session, "id" | "blocks" | "busy" | "que
   const at = leadTurn(session, from);
   const turn = session.blocks[at];
   if (!turn || turn.id === heard) return null;
-  // What the person writes there after it is between the two of them.
-  const next = session.blocks.findIndex((block, i) => i > at && begins(block));
+  // What the person writes there after it is between the two of them. What the chat did by itself belongs to the work.
+  const next = session.blocks.findIndex((block, i) => i > at && begins(block) && !block.unasked);
   const after = session.blocks.slice(at + 1, next < 0 ? undefined : next);
   if (!after.length && next < 0) return null;
   const last = after.filter((block) => (block.role === "assistant" || block.role === "system") && block.text.trim()).pop();

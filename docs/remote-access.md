@@ -61,6 +61,18 @@ Name the chat by its whole name or by its ID. The command says `Sent`, or `Waits
 
 Fibril 0.1.3 and older on your computer show such a message like one of yours, so update the app first.
 
+## Several models in one task
+
+What the app offers for chats on this computer works in a chat on a machine too, and goes on there while Fibril is closed:
+
+- **Name a model with @**, such as "plan it, @Haiku-4.5 builds it". The list has the models of that machine. The chat's agent can then start other chats there and give them work. Each stands in the sidebar with the other chats of the machine. When one ends, the agent that started it gets a message with its last answer, also after a restart of the machine. After 12 such messages you have to write to it before there are more.
+- **/operator** lets the agent list, read, start and stop chats of its own project, and make worktrees.
+- **/compare @Haiku-4.5 @GPT-5 write a poem** sends one message to several models. Each works in a chat and a worktree of its own, so the project has to be a git repository with a commit.
+
+The agent calls `fibril-host app` for this. It can do so only while its turn runs, and only for its own project. Notes, artifacts, memory, session folders and the preview are not there on a machine, and scheduled tasks can be listed and started but not changed. A message that names a model or begins with /operator gets a turn of its own: sent while the agent works, it waits for the end, or stops the work if you press Send now.
+
+If the machine has an earlier host program, Fibril says so. Update it under **Settings → Machines**.
+
 ## Going on by itself
 
 Under **By itself** in the plus menu of a chat on a machine, each off until you switch it on:
@@ -103,6 +115,7 @@ If SSH wants you to open a page first, as Tailscale does in check mode, Reconnec
 - Scheduled tasks that start on an event, such as a new pull request. Those that start at a time do.
 - Connectors added in Fibril, and agents added by their command.
 - Editing your last message.
+- Models named with @ in scheduled tasks.
 - Standing rules for git commands and package scripts. Those always ask, unless the chat is set to Never ask.
 
 ## Take it off again

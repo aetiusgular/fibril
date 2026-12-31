@@ -25,6 +25,7 @@ import { HostGoOn } from "./go-on";
 import { HostPhone } from "./phone";
 import { HostTasks } from "./tasks";
 import { hostProviders } from "./providers";
+import { runAppCli } from "./app-access-cli";
 import { createHostServer } from "./server";
 import {
   REMOTE_PROVIDERS,
@@ -100,6 +101,10 @@ async function readText(stream: AsyncIterable<unknown>, most: number): Promise<s
 }
 
 async function main() {
+  if (command === "app" || command === "control") {
+    process.exitCode = await runAppCli(args.slice(1), command === "app");
+    return;
+  }
   if (command === "--version") {
     console.log(version);
     return;
@@ -122,6 +127,8 @@ async function main() {
   chat send <name|id>   Send the text on stdin to a chat, marked as automatic. It
                         waits in line while the chat is busy, and answers no
                         question and no approval
+  app ACTION            For an agent whose turn runs: see app --help
+  control ACTION        For the lead agent of an orchestration: see control --help
   program               Print which build this is
   stop                  Stop the host and interrupt its running turns
   pair --name <device>  Issue a device credential (shown once)
@@ -324,6 +331,7 @@ Connect another computer using an SSH forward to the loopback port.`);
       return found.flat();
     };
     const engine = new HostEngine(store, hostProviders);
+    backend.environment = (id) => engine.access?.environment(id) ?? {};
     const tasks = new HostTasks(store, engine);
     const goOn = new HostGoOn(store, engine);
     const phone = new HostPhone(store, engine);

@@ -828,10 +828,13 @@ export function Composer({
         ? [
             ...(remoteFeatures?.plan ? [PLAN_COMMAND] : []),
             COMPACT_COMMAND,
+            ...(remoteFeatures?.names ? [OPERATOR_COMMAND] : []),
+            ...(remoteFeatures?.compare && !hideTopBar ? [COMPARE_COMMAND] : []),
             ...skills.filter(
               ({ kind, name }) =>
-                kind === "native" ||
-                (name !== PLAN_COMMAND.name && name !== COMPACT_COMMAND.name),
+                !(remoteFeatures?.names && [OPERATOR_COMMAND.name, "fibril"].includes(name)) &&
+                (kind === "native" ||
+                  (name !== PLAN_COMMAND.name && name !== COMPACT_COMMAND.name && !(remoteFeatures?.compare && name === COMPARE_COMMAND.name))),
             ),
           ]
         : [
@@ -866,6 +869,8 @@ export function Composer({
       skillsOff,
       remote,
       remoteFeatures?.plan,
+      remoteFeatures?.names,
+      remoteFeatures?.compare,
       hideTopBar,
       canSaveDraft,
       onSaveDraft,
@@ -937,13 +942,14 @@ export function Composer({
   }, [modeIndent]);
   /** Models a message can hand work to. Read when one may be named. */
   const [models, setModels] = useState<readonly NamedModel[]>([]);
-  const mayNameModels = !remote && enabled && !hideTopBar && (mentionOpen || draft.includes("@"));
+  const modelsThere = remoteFeatures?.names;
+  const mayNameModels = (!remote || !!modelsThere) && enabled && !hideTopBar && (mentionOpen || draft.includes("@"));
   useEffect(() => {
     if (!mayNameModels) return;
-    const read = () => setModels((now) => { const next = namedModels(); return next.length === now.length && next.every((one, at) => one.handle === now[at].handle && one.id === now[at].id) ? now : next; });
+    const read = () => setModels((now) => { const next = modelsThere ?? namedModels(); return next.length === now.length && next.every((one, at) => one.handle === now[at].handle && one.id === now[at].id) ? now : next; });
     read();
     return subscribeModels(read);
-  }, [mayNameModels]);
+  }, [mayNameModels, modelsThere]);
   const mentionIndex = useMemo(
     () =>
       sharedMentionIndex(files, [
@@ -1714,7 +1720,7 @@ export function Composer({
   /** The models in the box that the person named, not those in words that were put there. */
   const namesIn = (value: string) => {
     const given = sessionId ? getGiven(sessionId) : undefined;
-    return given ? editedNames(value, given) : typedNames(value);
+    return given ? editedNames(value, given, modelsThere) : typedNames(value, modelsThere);
   };
 
   const submit = (value: string) => {
@@ -3213,7 +3219,7 @@ export function Composer({
                         disabled={navigationEmpty}
                         onClick={() => { closePlus(); void setAside(); }}
                       />,
-                      !remote ? (
+                      !remote || modelsThere ? (
                         <PlusRow
                           key="operator"
                           icon={<CursorMagicSelection className="text-sky-300/80" />}

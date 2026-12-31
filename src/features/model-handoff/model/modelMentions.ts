@@ -41,12 +41,12 @@ export function modelsIn(text: string, models: readonly NamedModel[]): NamedMode
 }
 
 /** The names of models in what the person typed. They go along with the message: later its text may hold somebody else's words too. */
-export const typedNames = (text: string): string[] => modelsIn(text, namedModels()).map(({ handle }) => handle);
+export const typedNames = (text: string, models: readonly NamedModel[] = namedModels()): string[] => modelsIn(text, models).map(({ handle }) => handle);
 /** The same for a message the person changed. A name that stood there before counts only if it was theirs then. */
-export const editedNames = (text: string, was: NamedText): string[] => {
+export const editedNames = (text: string, was: NamedText, models: readonly NamedModel[] = namedModels()): string[] => {
   const count = (where: string, name: string) => withoutCode(where).toLowerCase().split(`@${name.toLowerCase()}`).length - 1;
   // Where both name the same model, fewer than before means the person took theirs out.
-  return typedNames(text).filter((name) => {
+  return typedNames(text, models).filter((name) => {
     const more = count(text, name) - count(was.text, name);
     return was.names?.includes(name) ? more >= 0 : more > 0;
   });
@@ -63,7 +63,7 @@ export function planNames(blocks: readonly { id: string; role: string; intent?: 
   }
   return undefined;
 }
-export const modelsOf = (names: readonly string[] | undefined): NamedModel[] => (names?.length ? namedModels().filter(({ handle }) => names.includes(handle)) : []);
+export const modelsOf = (names: readonly string[] | undefined, models?: readonly NamedModel[]): NamedModel[] => (names?.length ? (models ?? namedModels()).filter(({ handle }) => names.includes(handle)) : []);
 
 /** The text without the names of these models, for what is sent to each of them. */
 export const withoutModels = (text: string, models: readonly NamedModel[]): string =>
@@ -122,6 +122,7 @@ export function consumeCompareCommand(text: string): { matched: boolean; text: s
 }
 /** More at once would hardly be read, and each costs. */
 export const MOST_COMPARED = 5;
+export const COMPARE_NEEDS_GIT = "Comparing needs git: each model works in a copy of the folder, and this folder is no repository, or has no commit yet. Nothing was started.";
 /** Why a comparison cannot be sent as it is, or null. */
 export function compareProblem(models: readonly NamedModel[], prompt: string): string | null {
   if (models.length < 2) return "Name two or more models with @ after /compare, such as @Haiku-4.5.";

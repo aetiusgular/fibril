@@ -20,13 +20,14 @@ import {
 import { HostEngine } from "./engine";
 import { HostPhone } from "./phone";
 import { HostTasks } from "./tasks";
+import { type HostControl, HostAppAccess } from "./app-access";
+import { HostCompares } from "./app-access-compare";
 import { program } from "./program";
 import { writeAttachmentChunk, readAttachmentChunk } from "./attachments";
 import type { LinkedWorkItem } from "../src/features/sessions/model/session";
 import { parseGithubWorkItemUrl } from "../src/features/sessions/model/sessionWorkItem";
 import { isEqualOrInside } from "../src/shared/lib/paths";
 import { SyncTransfers } from "./sync-transfer";
-import { forgetPreamble } from "./preamble";
 import { browseHostDirectories } from "./browse";
 import { searchChats } from "./search";
 import { chatFolder, cloneRepo, projectFolder, runDiskCommand } from "./disk";
@@ -150,6 +151,8 @@ export function createHostServer(
   lifecycle?: (request: IncomingMessage, response: ServerResponse) => void,
   tasks = new HostTasks(engine.store, engine),
   phone = new HostPhone(engine.store, engine),
+  /** Answers `fibril-host control` for the leads of orchestrations. */
+  control?: HostControl,
 ) {
   const installed = async () =>
     typeof providers === "function" ? await providers() : providers;
@@ -213,6 +216,18 @@ export function createHostServer(
     }
     return catalog;
   };
+  const treesChanged = () => workspace.invalidateRoots();
+  const access = new HostAppAccess(engine, tasks, {
+    endpoint: () => {
+      const address = server.address();
+      return `127.0.0.1:${address && typeof address === "object" ? address.port : ""}`;
+    },
+    catalog: models,
+    treesChanged,
+    control,
+  });
+  engine.access = access;
+  const compares = new HostCompares(engine, (projectId) => access.models(projectId), treesChanged);
   const server = createServer(
     { requestTimeout: 20_000, headersTimeout: 10_000, maxHeaderSize: 8192 },
     async (request, response) => {
@@ -229,7 +244,7 @@ export function createHostServer(
         if (
           request.headers.origin ||
           request.method !== "POST" ||
-          request.url !== "/rpc"
+          (request.url !== "/rpc" && request.url !== "/app")
         ) {
           response
             .writeHead(403)
@@ -241,6 +256,11 @@ export function createHostServer(
         const token = request.headers.authorization?.match(
           /^Bearer ([A-Za-z0-9_-]{43})$/,
         )?.[1];
+        // The agent of a running turn, with that turn's own token.
+        if (request.url === "/app") {
+          response.end(JSON.stringify(await access.answer(token, () => body(request))));
+          return;
+        }
         if (!token || !engine.store.authenticated(token)) {
           response.writeHead(401).end(
             JSON.stringify({
@@ -325,6 +345,8 @@ export function createHostServer(
                 "sessions.byItself",
                 "sessions.lookAgain",
                 "sessions.retry",
+                "sessions.names",
+                "sessions.compare",
                 "phone",
                 "tasks",
                 "tasks.chat",
@@ -470,9 +492,7 @@ export function createHostServer(
             const current = engine.store.session(sessionId);
             if (current.projectId !== params.projectId)
               throw new Error("Session does not belong to this project");
-            engine.store.deleteSession(sessionId);
-            forgetPreamble(engine.store, sessionId);
-            await engine.turns.forget(sessionId);
+            await engine.deleteSession(sessionId);
             result = { deleted: true };
             break;
           }
@@ -511,7 +531,7 @@ export function createHostServer(
             break;
           }
           case "commands.dispatch":
-            result = engine.command(params);
+            result = params.type === "compare" ? await compares.run(params) : engine.command(params);
             break;
           case "attachments.upload":
             result = writeAttachmentChunk(engine.store, params);
@@ -755,6 +775,7 @@ export function createHostServer(
       }
     },
   );
+  server.once("listening", () => access.start());
   server.once("close", () => tasks.close());
   return server;
 }

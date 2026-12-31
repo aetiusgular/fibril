@@ -183,7 +183,7 @@ export class HostStore {
 
   sync(id: string, revision?: number): SessionSync {
     const value = this.session(id);
-    const { blockRevisions, preamble: _told, ...snapshot } = value;
+    const { blockRevisions, preamble: _told, appTold: _note, ...snapshot } = value;
     if (revision === value.revision) return { kind: "unchanged", revision };
     if (revision === undefined || revision > value.revision || !blockRevisions)
       return { kind: "snapshot", value: snapshot };

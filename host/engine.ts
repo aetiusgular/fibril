@@ -52,7 +52,7 @@ import { sanitizeByItself } from "../src/features/by-itself/model/byItself";
 import type { HostProvider } from "./providers";
 import { HostStore } from "./store";
 import { parseRemoteAttachments, resolveAttachments } from "./attachments";
-import { keepPreamble, preambleFile } from "./preamble";
+import { forgetPreamble, keepPreamble, preambleFile } from "./preamble";
 import { Turns } from "./turns";
 import { indexHostFiles } from "./workspace";
 import { applyFileMentionsToTurn } from "../src/features/files/model/fileMentions";
@@ -68,6 +68,8 @@ import {
 } from "../src/features/tool-access/model/toolAccess";
 import { conversationRecap } from "../src/features/conversation-export/model/exportMarkdown";
 import { truncateBeforeLastUserTurn } from "../src/features/sessions/model/editLastTurn";
+import { consumeOperatorCommand } from "../src/features/sessions/model/operatorCommand";
+import { withoutFence } from "../src/integrations/harness/core/noteFence";
 import { withPreambleBlock } from "../src/features/session-preamble/model/preamble";
 
 // Streamed output is written in batches. Anything a user may need to act on
@@ -82,6 +84,9 @@ const BATCHED = new Set<string>([
 ]);
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+/** A chat that an agent started. Its preamble is a file of this name. */
+export const APP_CHAT = /^app-[A-Za-z0-9_-]{1,236}$/;
 
 const text = (value: unknown, label: string, max = 128): string => {
   if (
@@ -113,7 +118,19 @@ function modelSettings(value: unknown): Record<string, string> {
   return Object.fromEntries(entries) as Record<string, string>;
 }
 
-function preamble(value: unknown): HostPreamble {
+/** Names stand in a note to the agent, so nothing else may come with them. */
+export function parseNames(value: unknown): { names?: string[] } {
+  if (value === undefined) return {};
+  if (
+    !Array.isArray(value) ||
+    value.length > 50 ||
+    value.some((name) => typeof name !== "string" || name.length > 200 || !/^[\p{L}\p{N}][\p{L}\p{N}.-]*$/u.test(name))
+  )
+    throw new Error("Invalid model names");
+  return value.length ? { names: [...new Set<string>(value)] } : {};
+}
+
+export function parsePreamble(value: unknown): HostPreamble {
   if (!value || typeof value !== "object" || Array.isArray(value))
     throw new Error("Invalid instructions");
   const out: HostPreamble = {};
@@ -151,7 +168,7 @@ export function parseCommand(input: unknown): HostCommand {
         !/^fibril\/[a-z0-9]{8}$/.test(v.autoWorktreeBranch))
     )
       throw new Error("Invalid automatically created worktree branch");
-    if (v.sessionId !== undefined && !UUID.test(String(v.sessionId)))
+    if (v.sessionId !== undefined && !UUID.test(String(v.sessionId)) && !APP_CHAT.test(String(v.sessionId)))
       throw new Error("Invalid session ID");
     return {
       type: "create",
@@ -170,11 +187,11 @@ export function parseCommand(input: unknown): HostCommand {
         ? { modelSettings: modelSettings(v.modelSettings) }
         : {}),
       runtimeMode: v.runtimeMode as Session["runtimeMode"],
-      ...(v.preamble !== undefined ? { preamble: preamble(v.preamble) } : {}),
+      ...(v.preamble !== undefined ? { preamble: parsePreamble(v.preamble) } : {}),
       ...(sanitizeByItself(v.byItself) ? { byItself: sanitizeByItself(v.byItself) } : {}),
     };
   }
-  const sessionId = text(v.sessionId, "session ID");
+  const sessionId = text(v.sessionId, "session ID", 256);
   if (v.type === "configure") {
     if (!RUNTIME_MODES.includes(v.runtimeMode as never))
       throw new Error("Invalid permission mode");
@@ -211,6 +228,7 @@ export function parseCommand(input: unknown): HostCommand {
       sessionId,
       messageId,
       ...(typeof v.text === "string" ? { text: v.text } : {}),
+      ...parseNames(v.names),
       ...(v.hold === true ? { hold: true } : {}),
     };
   }
@@ -231,6 +249,7 @@ export function parseCommand(input: unknown): HostCommand {
       ...(attachments.length ? { attachments } : {}),
       ...(v.intent === "plan" ? { intent: "plan" as const } : {}),
       ...(v.steer === true ? { steer: true } : {}),
+      ...parseNames(v.names),
     };
   }
   if (v.type === "send" || v.type === "draft") {
@@ -285,6 +304,7 @@ export function parseCommand(input: unknown): HostCommand {
       ...(v.retryBlockId !== undefined
         ? { retryBlockId: text(v.retryBlockId, "message ID") }
         : {}),
+      ...parseNames(v.names),
     };
   }
   if (v.type === "removeDraft")
@@ -373,6 +393,10 @@ const queued = (session: Session, id: string): QueuedMessage => {
   return message;
 };
 
+/** One that hands work over or asks for the app's commands: only a turn's start can give the agent a token. */
+const ownTurn = ({ text, names, intent, automatic }: QueuedMessage): boolean =>
+  !automatic && ((!!names?.length && intent !== "plan") || consumeOperatorCommand(text).matched);
+
 /** What waits does not follow a turn that failed or was stopped, until the person says so. */
 const held = (session: Session): Session =>
   session.queuedMessages?.length
@@ -393,10 +417,10 @@ const withPictures = (files: Attachment[]): Attachment[] =>
  */
 async function forAgent(
   { id, harness, cwd }: Session,
-  { text: written, automatic }: { text: string; automatic?: boolean },
+  { text: written, automatic, fibril }: { text: string; automatic?: boolean; fibril?: boolean },
 ): Promise<string> {
   const text = automatic ? automaticPrompt(written) : written;
-  if (isNativeCommandPrompt(text, harness))
+  if (!fibril && isNativeCommandPrompt(text, harness))
     return nativeCommandPrompt(harness, text);
   const named = await applyFileMentionsToTurn(text, cwd, async () =>
     (await indexHostFiles(cwd)).map((relative) => ({
@@ -415,7 +439,19 @@ const NOT_SAVED =
 export const LONGEST_MESSAGE = 256_000;
 /** A program that calls in a circle must not fill a chat. */
 const MOST_AUTOMATIC = 20;
+const NO_OPERATOR = "Use /operator from a regular session turn, outside an orchestration run.";
 type TurnEnd = { error?: string; cancelled: boolean };
+
+/** Fibril's own commands for the agent of a running turn. See `app-access.ts`. */
+export type TurnAccess = {
+  /** Lets the turn's agent in, if it may. `before` and `after` go around the message, and `told` is kept once it got there. */
+  begin(value: HostSession): Promise<{ kind?: "app" | "control"; mark?: string; before?: string; after?: string; told?: (session: Session) => string | undefined } | undefined>;
+  end(sessionId: string): void;
+  /** What the process of its agent gets with it. */
+  environment(sessionId: string): Record<string, string>;
+  /** A chat is not at work, and something about it changed. */
+  rested(value: HostSession): void;
+};
 
 export class HostEngine {
   private switchingProjects = new Set<string>();
@@ -459,14 +495,17 @@ export class HostEngine {
       const { steer, withdraw, hurry } = this.provider(harness);
       return steer && { steer, withdraw, hurry };
     },
-    prepare: async (session, message) => ({
-      sessionId: session.id,
-      cwd: session.cwd,
-      model: session.model,
-      modelSettings: session.modelSettings,
-      text: await forAgent(session, message),
-      attachments: withPictures(message.attachments),
-    }),
+    prepare: async (session, message) => {
+      if (ownTurn(message)) throw new Error("It gets a turn of its own");
+      return {
+        sessionId: session.id,
+        cwd: session.cwd,
+        model: session.model,
+        modelSettings: session.modelSettings,
+        text: await forAgent(session, message),
+        attachments: withPictures(message.attachments),
+      };
+    },
     read: (id, messageId) => {
       const live = this.live.get(id);
       if (live) this.event(id, live.value.runId!, { type: "message.read", messageId });
@@ -481,6 +520,7 @@ export class HostEngine {
   onAtRest?: (value: HostSession) => void;
   /** Told what a person who is away would want to know. */
   onNews?: (value: HostSession, what: "finished" | "failed" | "needs" | "limit" | "gaveUp") => void;
+  access?: TurnAccess;
   /** What the latest turn of each chat changed. */
   readonly turns: Turns;
 
@@ -567,6 +607,22 @@ export class HostEngine {
     );
   }
 
+  async deleteSession(id: string): Promise<void> {
+    this.store.deleteSession(id);
+    forgetPreamble(this.store, id);
+    await this.turns.forget(id);
+  }
+
+  /** Its turn, if one runs, has ended and is saved. */
+  async ended(id: string): Promise<void> {
+    await this.running.get(id)?.done;
+  }
+
+  private rest(value: HostSession): void {
+    this.onAtRest?.(value);
+    this.access?.rested(value);
+  }
+
   updateSession(id: string, patch: Parameters<HostStore["updateSession"]>[1]) {
     this.flush(id);
     const summary = this.store.updateSession(id, patch);
@@ -639,6 +695,7 @@ export class HostEngine {
           }
           this.live.delete(id);
           this.running.delete(id);
+          this.access?.rested(this.store.session(id));
           if (latest.session.providerSessionId)
             provider.bind(
               id,
@@ -701,10 +758,12 @@ export class HostEngine {
       },
       { type: "gaveUp" },
     );
+    this.access?.rested(saved);
     this.news(saved, "gaveUp");
   }
 
-  command(raw: unknown, unasked?: "cutOff" | "lookAgain" | "automatic" | "scheduled"): CommandReceipt {
+  /** `appRequestId`: an agent or the program itself asks, under this ID. */
+  command(raw: unknown, unasked?: "cutOff" | "lookAgain" | "automatic" | "scheduled", appRequestId?: string): CommandReceipt {
     if (this.closing) throw new Error("Host is stopping");
     const command = parseCommand(raw);
     const signature = createHash("sha256")
@@ -826,6 +885,7 @@ export class HostEngine {
                   role: "user",
                   text: command.text,
                   ...(attachments.length ? { attachments } : {}),
+                  ...(appRequestId ? { appRequestId } : {}),
                   draft: true,
                 },
               ],
@@ -852,20 +912,23 @@ export class HostEngine {
           );
           const { session } = value;
           const failed = failedMessage(session.blocks);
+          const message: QueuedMessage = {
+            id: command.commandId,
+            text: command.text,
+            attachments,
+            ...(command.intent ? { intent: command.intent } : {}),
+            ...(command.names ? { names: command.names } : {}),
+            ...(unasked === "automatic" ? { automatic: true } : {}),
+            ...(appRequestId ? { appRequestId } : {}),
+          };
+          if (command.intent && ownTurn(message)) throw new Error(NO_OPERATOR);
           value = {
             ...value,
             session: {
               ...session,
               queuedMessages: [
                 ...(session.queuedMessages ?? []),
-                {
-                  id: command.commandId,
-                  text: command.text,
-                  attachments,
-                  ...(command.intent ? { intent: command.intent } : {}),
-                  ...(command.steer && !command.intent ? { soon: true } : {}),
-                  ...(unasked === "automatic" ? { automatic: true } : {}),
-                },
+                command.steer && !command.intent && !ownTurn(message) ? { ...message, soon: true } : message,
               ],
               // The person's message that did not get through can still be sent again.
               queueStatus:
@@ -878,10 +941,21 @@ export class HostEngine {
               : this.sendQueued(command.sessionId);
         } else if (command.type === "queueSteer") {
           const message = queued(value.session, command.messageId);
-          if (value.status !== "running")
+          const alone = value.status === "running" && ownTurn(message);
+          if (alone)
+            value = {
+              ...value,
+              session: {
+                ...editWaiting(value.session, message.id, {}),
+                queueStatus: "active",
+                queuedMessages: [{ ...message, stopped: true, error: undefined }, ...value.session.queuedMessages!.filter((entry) => entry !== message)],
+              },
+            };
+          else if (value.status !== "running")
             value = { ...value, session: editWaiting(value.session, message.id, {}) };
           effect = () => {
             if (!this.running.has(command.sessionId)) return this.sendQueued(command.sessionId, message.id);
+            if (alone) return this.cancel(command.sessionId, true);
             void this.waiting
               .sendNow(command.sessionId, message.id)
               .catch((reason) => console.error("Sending a waiting message now failed:", reason));
@@ -890,7 +964,9 @@ export class HostEngine {
           const message = queued(value.session, command.messageId);
           if (command.text !== undefined && !command.text.trim() && !message.attachments.length)
             throw new Error("Invalid prompt");
-          const edit = command.text === undefined ? null : { text: command.text, hold: command.hold };
+          // Held back and put down as it was, it still names whom it named.
+          const names = command.names ?? (command.text === message.text ? message.names : undefined);
+          const edit = command.text === undefined ? null : { text: command.text, names, hold: command.hold };
           // One the agent has is taken back first. One it reads meanwhile stands in the chat.
           if (message.handed)
             effect = () => {
@@ -941,12 +1017,16 @@ export class HostEngine {
             throw new Error(
               "This message cannot be sent again: the agent had begun on it",
             );
-          const prompt =
-            command.type === "compact"
-              ? "/compact"
-              : (waiting?.text ?? again?.text ?? command.text);
           const planned = waiting ?? again;
           const automatic = planned?.automatic;
+          const written = command.type === "compact" ? "/compact" : (planned?.text ?? command.text);
+          // Only the person turns the app's commands on, also in a task they saved.
+          const operator = command.type === "send" && !automatic && !appRequestId && (!unasked || unasked === "scheduled")
+            ? consumeOperatorCommand(written)
+            : { matched: false, text: written };
+          const prompt = operator.matched
+            ? operator.text.trim() || "Explain what you can do in Fibril with the app CLI."
+            : written;
           const goesOn = unasked === "cutOff" || unasked === "lookAgain";
           const intent =
             command.type === "send"
@@ -956,6 +1036,15 @@ export class HostEngine {
                   : undefined
                 : command.intent
               : undefined;
+          if (operator.matched && (intent === "plan" || intent === "build")) throw new Error(NO_OPERATOR);
+          // An approved plan has them in the request it was made for.
+          const names = command.type !== "send"
+            ? undefined
+            : intent === "build"
+              ? blocks.findLast((block) => block.role === "user" && block.intent === "plan")?.names
+              : planned
+                ? planned.names
+                : command.names;
           if (command.type === "compact" && !provider.compact)
             throw new Error(
               "Context compaction is unavailable for this provider",
@@ -993,6 +1082,7 @@ export class HostEngine {
                 resolveAttachments(this.store, command.attachments ?? []))
               : [];
           const runId = randomUUID();
+          const from = appRequestId ?? planned?.appRequestId ?? draft?.appRequestId;
           const earlier = again
             ? blocks.slice(0, blocks.indexOf(again))
             : blocks;
@@ -1061,6 +1151,9 @@ export class HostEngine {
                   text: prompt,
                   ...(attachments.length ? { attachments } : {}),
                   ...(intent === "plan" ? { intent } : {}),
+                  ...(names ? { names } : {}),
+                  ...(operator.matched || (names && intent !== "plan") || again?.fibril ? { fibril: true } : {}),
+                  ...(from ? { appRequestId: from } : {}),
                   ...(waiting?.stopped ? { aside: true } : {}),
                   ...(automatic ? { automatic } : {}),
                   ...(unasked || again?.unasked ? { unasked: true } : {}),
@@ -1157,7 +1250,7 @@ export class HostEngine {
     if (live) live.value = saved;
     // A receipt means durable host acceptance, not provider completion.
     effect?.(saved);
-    if (saved.status !== "running") this.onAtRest?.(saved);
+    if (saved.status !== "running") this.rest(saved);
     return receipt;
   }
 
@@ -1209,6 +1302,7 @@ export class HostEngine {
       active.goesOn = goesOn && (active.goesOn || !active.cancelled);
       active.cancelled = true;
     }
+    this.access?.end(id);
     const provider = this.provider(this.store.session(id).session.harness);
     void provider.cancel(id).catch(() => provider.stop(id));
   }
@@ -1297,10 +1391,12 @@ export class HostEngine {
     active.done = Promise.resolve()
       .then(async () => {
         let error: string | undefined;
+        let told: ((session: Session) => string | undefined) | undefined;
         try {
           await this.turns
             .begin(session.id, session.cwd)
             .catch((reason) => console.debug("[fibril] files before the turn", reason));
+          const access = prompt === null || this.closing || active.cancelled ? undefined : await this.access?.begin(value);
           if (!this.closing && !active.cancelled) {
             const input: HarnessSessionInput = {
               sessionId: session.id,
@@ -1317,17 +1413,19 @@ export class HostEngine {
             };
             if (prompt === null) await provider.compact!(input);
             else {
-              const given = withLookAgainHint(session, await forAgent(session, { text: prompt, automatic: session.blocks.findLast((block) => block.role === "user" && !block.draft)?.automatic }));
+              const asked = session.blocks.findLast((block) => block.role === "user" && !block.draft);
+              const written = await forAgent(session, { text: prompt, automatic: asked?.automatic, fibril: asked?.fibril });
+              // What Fibril did not write cannot pass as the note that comes with the access.
+              const given = withLookAgainHint(session, access ? withoutFence(written, access.mark) : written);
+              const commandFirst = prompt.startsWith("/") && !asked?.fibril;
+              const noted = withPreambleBlock(access?.after ? `${given}\n\n${access.after}` : given, access?.before ?? "", commandFirst);
               await provider.send({
                 ...input,
+                ...(access?.kind ? { controlsAgents: true, appAccess: access.kind === "app" } : {}),
                 text:
                   value.preamble?.message && !session.providerSessionId
-                    ? withPreambleBlock(
-                        given,
-                        value.preamble.message,
-                        prompt.startsWith("/"),
-                      )
-                    : given,
+                    ? withPreambleBlock(noted, value.preamble.message, commandFirst)
+                    : noted,
                 attachments: attachments && withPictures(attachments),
                 // Asked for only when the agent has lost the conversation.
                 recap: () =>
@@ -1336,11 +1434,13 @@ export class HostEngine {
                     blocks: truncateBeforeLastUserTurn(session.blocks),
                   }),
               });
+              told = access?.told;
             }
           }
         } catch (reason) {
           error = reason instanceof Error ? reason.message : String(reason);
         }
+        this.access?.end(session.id);
         // Keep the session running until the old process has stopped. Otherwise
         // a follow-up can race cleanup and have its newly spawned child killed.
         await provider.stop(session.id);
@@ -1367,6 +1467,7 @@ export class HostEngine {
             ...(finished ? { session: takeLookAgain(ended.session) } : {}),
             ...(this.closing ? { cutOff: true } : {}),
             unattended: finished ? undefined : ended.unattended,
+            ...(told && finished ? { appTold: told(ended.session) } : {}),
           };
           this.save(
             message || (active.cancelled && !active.goesOn) ? { ...next, session: held(next.session) } : next,
@@ -1386,7 +1487,7 @@ export class HostEngine {
         this.sendQueued(session.id);
         if (this.closing || this.running.has(session.id)) return;
         const rested = this.store.session(session.id);
-        this.onAtRest?.(rested);
+        this.rest(rested);
         if (active.cancelled) return;
         this.news(rested, rested.session.usageLimit ? "limit" : error || lastTurnError(rested.session.blocks) ? "failed" : "finished");
       })
