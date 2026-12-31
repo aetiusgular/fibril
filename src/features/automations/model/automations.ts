@@ -70,6 +70,8 @@ export type Automation = {
   reuseSession: boolean;
   /** Without it, the run starts another chat. */
   ifBusy?: IfBusy;
+  /** A command. A run by the clock or an event starts its agent only when this exits with 0. */
+  onlyIf?: string;
   /** On a machine: what the chats of its runs may do with nobody there. */
   byItself?: ByItself;
   runtimeMode: RuntimeMode;
@@ -173,6 +175,8 @@ export type AutomationDraft = {
   sessionFolderId: string;
   reuseSession: boolean;
   ifBusy?: IfBusy;
+  /** A command. A run by the clock or an event starts its agent only when this exits with 0. */
+  onlyIf?: string;
   runtimeMode: RuntimeMode;
   triggerKind: AutomationTriggerKind;
   triggerEvent: string;
@@ -462,6 +466,7 @@ export function draftFromAutomation(automation: Automation): AutomationDraft {
     sessionFolderId: automation.sessionFolderId ?? "",
     reuseSession: automation.reuseSession,
     ...(automation.ifBusy ? { ifBusy: automation.ifBusy } : {}),
+    ...(automation.onlyIf ? { onlyIf: automation.onlyIf } : {}),
     runtimeMode: automation.runtimeMode,
     triggerKind: automation.triggerKind,
     triggerEvent: automation.triggerEvent,
@@ -543,6 +548,15 @@ export async function beginAutomationRun(
   });
   emitLocalChange();
   return begun;
+}
+
+/** What a run reads when its check said no. */
+export const CHECK_SAID_NO = "Its check found nothing to do.";
+
+/** Whether the task's own check lets this run start. "Run now" is the person's word, and asks nobody. */
+export async function runMayStart(automation: Automation, run: AutomationRun): Promise<boolean> {
+  if (!automation.onlyIf || run.trigger === "manual") return true;
+  return invoke<boolean>("automation_run_check", { runId: run.id });
 }
 
 /**

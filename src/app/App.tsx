@@ -681,6 +681,8 @@ import { confirmDeleteChats } from "../features/sessions/model/deleteConfirm";
 import {
   automationRunSettlement,
   beginAutomationRun,
+  CHECK_SAID_NO,
+  runMayStart,
   evaluateAutomationSchedule,
   listAutomations,
   recoverAutomationRuns,
@@ -7959,6 +7961,11 @@ function Workspace({
         const lasting = botChat || reused;
         if (automation.ifBusy === "skip" && lasting && (lasting.busy || automationSessionReservations.current.has(lasting.id))) {
           await updateAutomationRun(run.id, "skipped", { error: "Its chat was busy." });
+          return;
+        }
+        // A cheap command first, so an agent is not paid to find out that nothing happened.
+        if (!(await runMayStart(automation, run))) {
+          await updateAutomationRun(run.id, "skipped", { error: CHECK_SAID_NO });
           return;
         }
         const free = !!botChat && !botChat.busy && !automationSessionReservations.current.has(botChat.id);

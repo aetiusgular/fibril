@@ -385,3 +385,34 @@ it("takes no chat of another project for a task", async () => {
   const chat = chatIn((await folder("other")).id);
   await expect(task({ sessionId: chat })).rejects.toThrow("another project");
 });
+
+it("asks its check first, and starts the agent only when that ends with 0", async () => {
+  const saved = await task({ onlyIf: " test -e new.txt " });
+  expect(saved.onlyIf).toBe("test -e new.txt");
+  tasks.look(saved.nextRunAt);
+  await ended("skipped");
+  expect(run().error).toBe("Its check found nothing to do.");
+  expect(turns).toHaveLength(0);
+  writeFileSync(join(directory, "kit", "new.txt"), "x");
+  tasks.look(tasks.list()[0].nextRunAt);
+  await begun();
+  turns[0].finish();
+  await ended("succeeded");
+});
+
+it("lets the person start it whatever its check says, and tells of a check that hangs", async () => {
+  tasks.close();
+  tasks = new HostTasks(store, engine, 300);
+  const trouble = vi.fn();
+  tasks.onTrouble = trouble;
+  const saved = await task({ onlyIf: "sleep 30" });
+  tasks.runNow(saved.id);
+  await begun();
+  turns[0].finish();
+  await ended("succeeded");
+  tasks.look(saved.nextRunAt);
+  await ended("failed");
+  expect(run().error).toContain("did not end within");
+  expect(trouble).toHaveBeenCalledWith("Check main");
+  expect(turns).toHaveLength(1);
+});

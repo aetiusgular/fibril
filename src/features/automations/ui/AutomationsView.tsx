@@ -1519,6 +1519,20 @@ function AutomationEditor({
                     />
                   </SettingsRow>
                 ) : null}
+                <SettingsRow
+                  label="Check first"
+                  hint="A command. The agent starts only when it ends with 0. Run now skips it"
+                >
+                  <input
+                    aria-label="Check before a run"
+                    value={draft.onlyIf ?? ""}
+                    spellCheck={false}
+                    maxLength={4000}
+                    placeholder={'test -n "$(git status --porcelain)"'}
+                    onChange={(event) => update("onlyIf", event.target.value || undefined)}
+                    className="h-8 w-64 rounded-md border border-line bg-transparent px-2 font-mono text-[12px] outline-none focus:border-ink/30"
+                  />
+                </SettingsRow>
                 {canUseOwnChrome(draft.harness) && !isRemoteProjectPath(draft.cwd) ? (
                   <SettingsRow
                     label="Use my Chrome"

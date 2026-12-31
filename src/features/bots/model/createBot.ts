@@ -79,11 +79,11 @@ export async function startMachineChat(bot: Bot): Promise<string> {
 }
 
 /** A task of a bot on a machine, done there in the bot's chat. */
-export async function saveMachineBotTask(bot: Bot, line: string, read: { name: string; prompt: string; triggers: AutomationTrigger[] }, id?: string, ifBusy?: IfBusy): Promise<void> {
+export async function saveMachineBotTask(bot: Bot, line: string, read: { name: string; prompt: string; triggers: AutomationTrigger[] }, id?: string, ifBusy?: IfBusy, onlyIf?: string): Promise<void> {
   const sessionId = loadBots().find((entry) => entry.id === bot.id)?.chatId ?? (await startMachineChat(bot));
   await saveMachineTask({
     id, cwd: bot.home, name: read.name, prompt: botTaskPrompt(read, read.prompt), line: line.trim(), triggers: read.triggers, sessionId,
-    harness: bot.harness, model: bot.model, modelSettings: bot.settings ?? {}, runtimeMode: bot.access, ownWorktree: false, ...(ifBusy ? { ifBusy } : {}),
+    harness: bot.harness, model: bot.model, modelSettings: bot.settings ?? {}, runtimeMode: bot.access, ownWorktree: false, ...(ifBusy ? { ifBusy } : {}), ...(onlyIf ? { onlyIf } : {}),
   });
 }
 

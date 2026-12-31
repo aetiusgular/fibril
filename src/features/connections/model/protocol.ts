@@ -156,6 +156,8 @@ export type HostTask = {
   sessionId?: string;
   /** What a run does then. Without it, it starts another chat. */
   ifBusy?: IfBusy;
+  /** A command. A run by the clock starts its agent only when this exits with 0. */
+  onlyIf?: string;
   /** What the chats its runs make may do with nobody there. A lasting chat has its own. */
   byItself?: ByItself;
   trigger: AutomationTrigger;

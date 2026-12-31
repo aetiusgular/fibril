@@ -38,6 +38,9 @@ pub struct Automation {
     /// "skip" or "another": what a run does while its chat is at work.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     if_busy: Option<String>,
+    /// A command that decides whether a scheduled run starts its agent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    only_if: Option<String>,
     runtime_mode: String,
     #[serde(default = "default_trigger_kind")]
     trigger_kind: String,
@@ -87,6 +90,8 @@ pub struct AutomationUpsert {
     reuse_session: bool,
     #[serde(default)]
     if_busy: Option<String>,
+    #[serde(default)]
+    only_if: Option<String>,
     runtime_mode: String,
     #[serde(default = "default_trigger_kind")]
     trigger_kind: String,
@@ -337,6 +342,9 @@ fn validate_upsert(input: &AutomationUpsert, now: i64) -> Result<(), String> {
     }
     if !matches!(input.if_busy.as_deref(), None | Some("skip" | "another")) {
         return Err("Unknown choice for a busy chat.".into());
+    }
+    if input.only_if.as_ref().is_some_and(|check| check.len() > 4_000) {
+        return Err("The check before a run is too long.".into());
     }
     if !(0..=43_200).contains(&input.missed_run_grace_minutes) {
         return Err("Invalid missed-run grace period.".into());
@@ -988,6 +996,10 @@ fn save_automation(
         session_folder_id: automation.session_folder_id.trim().to_string(),
         reuse_session: automation.reuse_session,
         if_busy: automation.if_busy,
+        only_if: automation
+            .only_if
+            .map(|check| check.trim().to_string())
+            .filter(|check| !check.is_empty()),
         runtime_mode: automation.runtime_mode,
         trigger_kind: automation.trigger_kind,
         trigger_event: automation.trigger_event.trim().to_string(),
@@ -1417,6 +1429,71 @@ pub fn automation_run_update(
     Ok(run)
 }
 
+const CHECK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// Whether the command's exit code lets the run start. Its words are for
+/// nobody: only the exit counts, as in `test`.
+fn check_passes(
+    check: &str,
+    folder: &std::path::Path,
+    timeout: std::time::Duration,
+) -> Result<bool, String> {
+    if !folder.is_dir() {
+        return Err("The folder for the check before a run is missing.".into());
+    }
+    #[cfg(windows)]
+    let mut command = {
+        let mut command = std::process::Command::new("cmd.exe");
+        command.args(["/d", "/s", "/c", check]);
+        command
+    };
+    #[cfg(not(windows))]
+    let mut command = {
+        let mut command = std::process::Command::new("/bin/sh");
+        command.args(["-c", check]);
+        command
+    };
+    command.current_dir(folder);
+    crate::harness::apply_gui_env(&mut command);
+    match crate::harness::command_output_with_timeout(&mut command, timeout) {
+        Ok(output) => Ok(output.status.success()),
+        Err(crate::harness::TimedRunError::TimedOut) => Err(format!(
+            "The check before the run did not end within {} seconds.",
+            timeout.as_secs()
+        )),
+        Err(crate::harness::TimedRunError::Io(error)) => Err(format!(
+            "The check before the run could not start: {error}"
+        )),
+    }
+}
+
+/// Runs the check of a run's own task. The page names the run, never a command.
+#[tauri::command(async)]
+pub fn automation_run_check(
+    store: State<'_, SessionStore>,
+    run_id: String,
+) -> Result<bool, String> {
+    let (check, folder) = {
+        let conn = store.conn.lock().map_err(|error| error.to_string())?;
+        let raw: String = conn
+            .query_row(
+                "SELECT run_json FROM automation_runs WHERE id = ?1",
+                [&run_id],
+                |row| row.get(0),
+            )
+            .map_err(|_| "Automation run not found.".to_string())?;
+        let run: AutomationRun = serde_json::from_str(&raw).map_err(|error| error.to_string())?;
+        let automation =
+            get(&conn, &run.automation_id)?.ok_or_else(|| "Automation not found.".to_string())?;
+        let Some(check) = automation.only_if else {
+            return Ok(true);
+        };
+        let folder = automation.worktree_cwd.unwrap_or(automation.cwd);
+        (check, folder)
+    };
+    check_passes(&check, std::path::Path::new(&folder), CHECK_TIMEOUT)
+}
+
 /// Keep the Mac awake while an automation run is active (#39). One
 /// `caffeinate -i -w <Fibril pid>` holds while any run that asked for it
 /// is running, so it also ends if Fibril quits. Started from an argument
@@ -1737,6 +1814,24 @@ mod tests {
         assert_eq!(holds.release("b"), awake::Change::Keep);
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_check_before_a_run_decides_by_its_exit_code_in_the_projects_folder() {
+        let folder = std::env::temp_dir().join(format!("fibril-check-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let long = std::time::Duration::from_secs(20);
+        assert!(!check_passes("test -e new.txt", &folder, long).unwrap());
+        std::fs::write(folder.join("new.txt"), "x").unwrap();
+        assert!(check_passes("test -e new.txt", &folder, long).unwrap());
+        assert!(!check_passes("no-such-program-here", &folder, long).unwrap());
+        let slow = check_passes("sleep 5", &folder, std::time::Duration::from_secs(1));
+        assert!(slow.unwrap_err().contains("did not end"));
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert!(check_passes("true", &folder, long)
+            .unwrap_err()
+            .contains("missing"));
+    }
+
     #[test]
     fn a_choice_for_a_busy_chat_is_kept_and_no_other_word_is_taken() {
         let input = |word: &str| -> AutomationUpsert {
@@ -1790,6 +1885,7 @@ mod tests {
             session_folder_id: String::new(),
             reuse_session: false,
             if_busy: None,
+            only_if: None,
             runtime_mode: "auto".into(),
             trigger_kind: "github".into(),
             trigger_event: "pull_request_opened".into(),
@@ -1841,6 +1937,7 @@ mod tests {
             session_folder_id: String::new(),
             reuse_session: false,
             if_busy: None,
+            only_if: None,
             runtime_mode: "auto".into(),
             trigger_kind: "gitlab".into(),
             trigger_event: "merge_request_opened".into(),

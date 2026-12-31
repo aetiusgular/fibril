@@ -7,6 +7,7 @@ import type {
 import type { AutomationTrigger } from "../src/features/automations/model/automations";
 import { nextTriggersRunAt } from "../src/features/automations/model/automationSchedule";
 import { firstSentence } from "../src/features/chat-shell/model/firstSentence";
+import { checkPasses } from "./check";
 import { createHostWorktree, dropUnusedWorktree } from "./git-worktrees";
 import { parseCommand, type HostEngine } from "./engine";
 import type { HostStore } from "./store";
@@ -103,6 +104,7 @@ export class HostTasks {
   constructor(
     private readonly store: HostStore,
     private readonly engine: HostEngine,
+    private readonly checkTimeout?: number,
   ) {
     engine.onSettled = (sessionId, end) => this.settled(sessionId, end);
     // A turn that was running when the program ended has been closed by the engine.
@@ -203,6 +205,7 @@ export class HostTasks {
       ...(sessionId ? { sessionId } : {}),
       ...(chat.byItself ? { byItself: chat.byItself } : {}),
       ...(input.ifBusy === "skip" ? { ifBusy: "skip" as const } : {}),
+      ...(typeof input.onlyIf === "string" && input.onlyIf.trim() ? { onlyIf: text(input.onlyIf.trim(), "check before a run", 4_000) } : {}),
       trigger,
       ...(triggers ? { triggers } : {}),
       timeZone,
@@ -316,6 +319,15 @@ export class HostTasks {
   }
 
   private async begin(task: HostTask, run: HostTaskRun): Promise<void> {
+    // A cheap command first, so an agent is not paid to find out that nothing happened.
+    if (task.onlyIf && run.trigger !== "manual") {
+      const yes = await checkPasses(task.onlyIf, this.store.project(task.projectId).cwd, this.checkTimeout);
+      if (this.closed || !this.has(task.id)) return;
+      if (!yes) {
+        this.keepRun({ ...run, status: "skipped", completedAt: Date.now(), error: "Its check found nothing to do." });
+        return;
+      }
+    }
     const lasting = task.sessionId;
     if (lasting && this.store.has(lasting) && this.store.session(lasting).status !== "running") {
       this.keepRun({ ...run, status: "running", startedAt: Date.now(), sessionId: lasting });

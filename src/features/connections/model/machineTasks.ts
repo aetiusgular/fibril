@@ -49,6 +49,7 @@ function asAutomation(environmentId: string, task: HostTaskList["tasks"][number]
     workspaceMode: task.ownWorktree ? "worktree" : "current",
     reuseSession: false,
     ...(task.ifBusy ? { ifBusy: task.ifBusy } : {}),
+    ...(task.onlyIf ? { onlyIf: task.onlyIf } : {}),
     ...(task.byItself ? { byItself: task.byItself } : {}),
     runtimeMode: task.runtimeMode,
     triggerKind: "time",
@@ -181,9 +182,9 @@ export const machineTaskLine = (id: string): string | undefined => {
 };
 
 /** An older program there would keep only the first time, and drop the rest without a word. */
-async function knowsAllOf(environmentId: string) {
+async function knowsAllOf(environmentId: string, onlyIf?: string) {
   const { capabilities } = await tell<HostDescriptor>(environmentId, "environment.describe", {});
-  if (!capabilities.includes("tasks.times"))
+  if (!capabilities.includes("tasks.times") || (onlyIf && !capabilities.includes("tasks.check")))
     throw new Error("The program on this machine is from an earlier Fibril and would keep only a part of this task. Update it under Settings, Machines.");
 }
 
@@ -203,6 +204,7 @@ export async function saveMachineTask(task: {
   /** A bot's chat, for its runs to go on in. */
   sessionId?: string;
   ifBusy?: IfBusy;
+  onlyIf?: string;
   byItself?: ByItself;
   /** On, unless it was paused. */
   enabled?: boolean;
@@ -210,7 +212,7 @@ export async function saveMachineTask(task: {
   const project = remoteProjectFor(task.cwd);
   if (!project) throw new Error("This project’s machine details are missing.");
   const { id, cwd: _cwd, triggers, ...rest } = task;
-  if (triggers.length > 1 || task.ifBusy === "skip" || task.byItself) await knowsAllOf(project.environmentId);
+  if (triggers.length > 1 || task.ifBusy === "skip" || task.byItself || task.onlyIf) await knowsAllOf(project.environmentId, task.onlyIf);
   // The machine cannot ask this app for the project's instructions later.
   const preamble = await machinePreamble(
     { id: crypto.randomUUID(), cwd: task.cwd, harness: task.harness, model: task.model, blocks: [] },

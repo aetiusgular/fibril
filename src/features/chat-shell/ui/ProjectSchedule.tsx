@@ -64,6 +64,8 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
   const [runs, setRuns] = useState<AutomationRun[]>([]);
   const [line, setLine] = useState("");
   const [ifBusy, setIfBusy] = useState<IfBusy>("another");
+  /** The command that decides whether a run starts. */
+  const [onlyIf, setOnlyIf] = useState<string>();
   /** Whether a run on a machine goes on after a usage limit and after a restart. */
   const [goesOn, setGoesOn] = useState(false);
   /** A task on a machine that is being changed in the line it was made with. */
@@ -109,7 +111,7 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
     const harness = has(usual.harness) ? usual.harness : has("pi") ? "pi" : (there.harnesses[0] ?? usual.harness);
     return { harness, model: startingModel(machine, harness, source.modelsFor(harness), usual.model)?.id ?? "", settings: undefined };
   })();
-  const stop = () => { setChanging(null); setChosen(undefined); setIfBusy("another"); setGoesOn(false); setLine(""); setError(""); };
+  const stop = () => { setChanging(null); setChosen(undefined); setIfBusy("another"); setOnlyIf(undefined); setGoesOn(false); setLine(""); setError(""); };
   // Deleted while it was being changed: saving would make it anew.
   const gone = !!changing && !theirs.tasks.some((task) => task.id === changing.id);
   useEffect(() => { if (gone) stop(); }, [gone]);
@@ -119,18 +121,18 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
     if (!choice.model) return setError(`${machine ? machineName(machine) : HARNESS_TITLE[choice.harness]} has not said yet which models it has. Try again in a moment.`);
     const access = bot?.access ?? loadShellSettings().access;
     act(async () => {
-      if (machine && bot) await saveMachineBotTask(bot, line, read, changing?.id, ifBusy);
+      if (machine && bot) await saveMachineBotTask(bot, line, read, changing?.id, ifBusy, onlyIf?.trim());
       else if (machine)
         await saveMachineTask({
           id: changing?.id, cwd: path, name: read.name, prompt: read.prompt, line: line.trim(), triggers: read.triggers,
           harness: choice.harness, model: choice.model, modelSettings: choice.settings ?? {}, runtimeMode: changing?.runtimeMode ?? access, ownWorktree: repo,
-          ...(goesOn ? { byItself: { limit: true, restart: true } } : {}),
+          ...(goesOn ? { byItself: { limit: true, restart: true } } : {}), ...(onlyIf?.trim() ? { onlyIf: onlyIf.trim() } : {}),
         });
       else
         await saveAutomation({
           ...newAutomationDraft(path, choice.harness, choice.model),
           ...(choice.settings ? { modelSettings: choice.settings } : {}),
-          name: read.name, prompt: read.prompt, triggers: read.triggers, runtimeMode: access, workspaceMode: repo ? "worktree" : "current", ...(bot ? { ifBusy } : {}),
+          name: read.name, prompt: read.prompt, triggers: read.triggers, runtimeMode: access, workspaceMode: repo ? "worktree" : "current", ...(bot ? { ifBusy } : {}), ...(onlyIf?.trim() ? { onlyIf: onlyIf.trim() } : {}),
         });
       stop();
     }, machine);
@@ -142,6 +144,7 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
     setChanging(task);
     setChosen({ of: task.cwd, harness: task.harness, model: task.model, settings: task.modelSettings });
     setIfBusy(task.ifBusy ?? "another");
+    setOnlyIf(task.onlyIf);
     setGoesOn(!!task.byItself);
     setLine(machineTaskLine(task.id) || `${labelOf(task)}, ${task.prompt}`);
     setError("");
@@ -198,7 +201,13 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
         ) : null}
         {machine && line.trim() && !bot ? <Filter label="After a usage limit or a restart" value={goesOn ? "on" : "stop"} options={[["stop", "Cut off: stop"], ["on", "Cut off: go on by itself"]]} onChange={(value) => setGoesOn(value === "on")} /> : null}
         {path && line.trim() && bot ? <Filter label={`If ${bot.name}’s chat is busy`} value={ifBusy} options={[["another", "Busy: another chat"], ["skip", "Busy: skip the run"]]} onChange={(value) => setIfBusy(value as IfBusy)} /> : null}
+        {path && line.trim() && onlyIf === undefined ? <button type="button" onClick={() => setOnlyIf("")} title="A command that runs first. The agent starts only when it ends with 0" className="h-7 shrink-0 cursor-default rounded-md px-2 text-[13px] text-cs-muted outline-none hover:bg-cs-selected hover:text-cs-text focus-visible:ring-1 focus-visible:ring-cs-local">Check first</button> : null}
       </div> : null}
+      {path && line.trim() && onlyIf !== undefined ? <label className="flex items-center gap-3 px-1 pb-4 text-[13px] leading-[19px] text-cs-muted">
+        <span className="shrink-0">Start only if this command ends with 0</span>
+        <input autoFocus={!onlyIf} value={onlyIf} onChange={(event) => setOnlyIf(event.target.value)} aria-label="Check before a run" spellCheck={false} maxLength={4000} placeholder='test -n "$(git log --since=1.day --oneline)"' className="h-8 min-w-0 flex-1 rounded-lg border border-cs-line bg-cs-raised px-2.5 font-mono text-[12px] text-cs-text outline-none placeholder:text-cs-faint focus:border-cs-local" />
+        <button type="button" onClick={() => setOnlyIf(undefined)} className="h-7 shrink-0 cursor-default rounded-md px-2 outline-none hover:text-cs-text focus-visible:ring-1 focus-visible:ring-cs-local">Remove</button>
+      </label> : null}
       <ul aria-label="Scheduled tasks" className={mine.length ? "border-t border-cs-line" : ""}>
         {mine.map((task) => (
           <li key={task.id} data-scheduled-task={task.id} className="group grid min-h-16 grid-cols-[minmax(0,1.9fr)_minmax(0,0.85fr)_minmax(0,0.6fr)_28px_32px] items-center gap-3 border-b border-cs-line py-2.5 text-[13px] leading-[19px]">
