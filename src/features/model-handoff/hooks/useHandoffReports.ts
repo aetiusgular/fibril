@@ -37,7 +37,7 @@ export function useHandoffReports({ sessions, load, tell }: {
     telling.current.add(one.to);
     const tries = again.current.get(one.to) ?? 0;
     again.current.delete(one.to);
-    const later = (tried = 1) => { if (tries + tried < MOST_TRIES) again.current.set(one.to, tries + tried); };
+    const later = (tried = 1) => again.current.set(one.to, Math.min(tries + tried, MOST_TRIES));
     try {
       const lead = now.current.sessions.find((session) => session.id === one.from);
       const word = lead && lastWord(lead);
@@ -79,13 +79,13 @@ export function useHandoffReports({ sessions, load, tell }: {
       first.current = false;
       const gone = left.current;
       left.current = new Set();
-      for (const one of handedWork()) void report.current(one, starting || gone.has(one.to), starting);
+      for (const one of handedWork()) void report.current(one, starting || gone.has(one.to) || again.current.get(one.to) === MOST_TRIES, starting);
     }, SETTLE_MS);
     return () => window.clearTimeout(timer);
   }, [state]);
   useEffect(() => {
     const timer = window.setInterval(() => {
-      for (const one of handedWork()) if (again.current.has(one.to)) void report.current(one, true);
+      for (const one of handedWork()) if ((again.current.get(one.to) ?? MOST_TRIES) < MOST_TRIES) void report.current(one, true);
     }, AGAIN_MS);
     return () => window.clearInterval(timer);
   }, []);

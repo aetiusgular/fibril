@@ -3,7 +3,7 @@ import type { ApprovalDecision, UserQuestionReply } from "../../../integrations/
 
 type RemoteActions = {
   buildPlan: (blockId: string, target?: PlanBuildTarget) => void;
-  submit: (text: string, attachments: Attachment[], options?: ComposerTurnOptions) => boolean | void;
+  submit: (text: string, attachments: Attachment[], options?: ComposerTurnOptions) => boolean | void | Promise<boolean>;
   saveDraft: (text: string, attachments: Attachment[]) => boolean | void;
   stop: () => void;
   compact: () => boolean;

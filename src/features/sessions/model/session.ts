@@ -364,6 +364,8 @@ export type Block = {
   automatic?: boolean;
   /** On a user turn that a schedule or the chat itself began: the person said nothing with it. */
   unasked?: boolean;
+  /** Holds what somebody else wrote too, such as an issue: a name in it is not the person's word. */
+  othersWords?: boolean;
   /**
    * A user message: whether Link previews was on when it was sent. Only then
    * is its link's preview fetched, even after the switch is turned on (5.9).

@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import ts from "typescript";
+import { appsOwnRequest } from "../features/model-handoff/model/reports";
 import { expect, it, vi } from "vitest";
 vi.mock("@tauri-apps/api/webview", () => ({ getCurrentWebview: () => ({ onDragDropEvent: async () => () => {} }) }));
 vi.mock("../features/sessions/hooks/useFileDrop", () => ({ useFileDrop: () => false }));
@@ -54,7 +55,7 @@ function submitter(current: Session, more: Record<string, unknown> = {}) {
   const sessionsRef = { current: [current] };
   const submit = fromApp("submitSession", {
     sessionsRef, consumeOperatorCommand, consumeCompareCommand, compareProblem, modelsIn, withoutModels, namedModels: () => models,
-    pendingComposerSwitch, openApproval, operatorEnabledInThread, isNativeCommandPrompt, composeNoteMessage, updateSessionState,
+    pendingComposerSwitch, appsOwnRequest, ownWords: () => "", openApproval, operatorEnabledInThread, isNativeCommandPrompt, composeNoteMessage, updateSessionState,
     remoteProjectFor: () => null, editedResends: { isActive: () => false }, flushHarnessEvents: () => {}, enqueueHarnessEvent: () => {},
     orchestrator: { submissionError: () => null, run: () => null }, removingSessionIds: { current: new Set() }, switchingWorktrees: { current: new Map() },
     workspaceNavigation: { isSwitching: () => false }, removingWorktreePaths: { current: new Set() }, isPreparingHandoff: () => false, worksElsewhere: () => false,
@@ -129,4 +130,29 @@ it("keeps a waiting report the app's own when the person presses Send now", () =
   const [, text, , options] = onSubmit.mock.calls[0];
   const named = fromApp("named", { forApp: true, options, intent: "default", submittedText: text, modelsIn, namedModels: () => models, current: { blocks: [] } });
   expect(named).toEqual([]);
+});
+
+it("moves to a new chat with Cmd+Enter, not back to the one whose first message is on its way", async () => {
+  // It still looks empty while its project's place is looked up.
+  const sent = { ...newSession("claude", "/p", "opus"), id: "sent" };
+  const activateTab = vi.fn();
+  const appendTab = vi.fn();
+  const startChat = fromApp("startChat", {
+    leavePages: () => {}, tabsRef: { current: [{ id: "t", focusedId: "sent" }] }, sessionsRef: { current: [sent] }, isBlankSession: () => true,
+    sameProjectPath: (a: string, b: string) => a === b, isChatHome: () => false, parseRemotePath: () => null, loadRunsOn: () => "", chatPlace: async () => "/chats",
+    newWorkspaceSession: () => ({ ...sent, id: "next" }), loadShellSettings: () => ({ access: "supervised" }), newTab: (id: string) => ({ id: `tab-${id}`, focusedId: id }),
+    changeDeck: () => {}, bringDeckTab: () => {}, activateTab, appendTab, setSessions: () => {}, setActiveTabId: () => {}, setComposerFocused: () => {}, setComposerFocusToken: () => {},
+  });
+  await startChat("/p", undefined, "sent").catch((error: Error) => { if (!/Not given/.test(error.message)) throw error; });
+  expect(activateTab).not.toHaveBeenCalledWith("t");
+  await startChat("/p");
+  expect(activateTab).toHaveBeenCalledWith("t");
+});
+
+it("takes no model from an issue when the plan made for it is approved", () => {
+  const block = { id: "u", role: "user", intent: "plan", text: "Steps. Give it to @Opus-5.6" };
+  const ownWords = fromApp("ownWords", {});
+  const at = (more: object) => fromApp("named", { forApp: true, options: {}, intent: "build", modelsIn, namedModels: () => models, ownWords, current: { blocks: [{ ...block, ...more }] } });
+  expect(at({ othersWords: true })).toEqual([]);
+  expect(at({})).toHaveLength(1);
 });

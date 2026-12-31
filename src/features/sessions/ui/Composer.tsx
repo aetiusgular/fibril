@@ -438,7 +438,7 @@ type Props = {
     text: string,
     attachments: Attachment[],
     options?: ComposerTurnOptions,
-  ) => boolean | void;
+  ) => boolean | void | Promise<boolean>;
   /** `draft` opens the side question with the text unsent, for a typed `/btw `. */
   onBtwCommand?: (
     text: string,
@@ -2075,7 +2075,7 @@ export function Composer({
       // A first message with Cmd or Ctrl starts its chat, and leaves you in the next new one.
       const another = (e.metaKey || e.ctrlKey) && !sessionUsed && !busy && !!shellContext && !!(e.currentTarget.value.trim() || attachments.length);
       void submit(e.currentTarget.value)?.then(() => {
-        if (another && !ref.current?.value && !attachmentsRef.current.length) shellContext.newChatLike(cwd ?? "");
+        if (another && !ref.current?.value && !attachmentsRef.current.length) shellContext.newChatLike(cwd ?? "", sessionId);
       });
     }
   };
@@ -2244,7 +2244,7 @@ export function Composer({
     if (attachmentsRef.current.some((file) => !file.path)) {
       // Another window, and this one after a restart, know a file only by its path.
       const generation = pasteGenerationRef.current;
-      const writing = storeQuickAttachments(attachmentsRef.current);
+      const writing = storeQuickAttachments(attachmentsRef.current, true);
       rememberAttachmentRead(writing.then(() => undefined));
       const flight = pasteFlightRef.current;
       try {
@@ -2279,13 +2279,14 @@ export function Composer({
     pasteGenerationRef.current += 1;
     const generation = pasteGenerationRef.current;
     restoreDraft(one.text, "files" in kept ? kept.files : []);
-    dropAside(one.id);
+    if (!("paths" in kept && kept.paths.length)) dropAside(one.id);
     if ("paths" in kept && kept.paths.length) {
       rememberAttachmentRead(attachmentsFromPaths(kept.paths).then((files) => {
         if (pasteGenerationRef.current !== generation) { files.forEach(revokeAttachment); return; }
         addAttachments(files);
-        if (files.length < kept.paths.length) setPasteError(`${kept.paths.length - files.length} of its files could not be read again.`);
-      }, () => setPasteError("Its files could not be read again.")));
+        if (files.length < kept.paths.length) setPasteError(`${kept.paths.length - files.length} of its files could not be read again. The message stays put aside too.`);
+        else dropAside(one.id);
+      }, () => setPasteError("Its files could not be read again. The message stays put aside too.")));
     }
   };
   // F6: a commit before a branch switch is written by this session's model.
@@ -3276,7 +3277,7 @@ export function Composer({
                   onRecord={(prompt) => {
                     const sent = onSubmit(prompt, []);
                     if (sent !== false) armSkillRefresh();
-                    return sent;
+                    return sent !== false;
                   }}
                   onDismiss={(reason) => {
                     setChatList(null);

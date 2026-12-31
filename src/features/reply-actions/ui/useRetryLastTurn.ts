@@ -27,7 +27,7 @@ type Options = {
     text: string,
     attachments: Attachment[],
     options: ComposerTurnOptions,
-  ) => boolean | void;
+  ) => boolean | void | Promise<boolean>;
   /**
    * Puts a prompt back in the composer. Called when the harness had already
    * dropped the turn and then did not take the prompt, so it is not lost.

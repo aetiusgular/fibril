@@ -107,7 +107,7 @@ type Shared = {
     text: string,
     attachments: Attachment[],
     options?: ComposerTurnOptions,
-  ) => boolean | void;
+  ) => boolean | void | Promise<boolean>;
   onSaveDraft: (
     sessionId: string,
     text: string,

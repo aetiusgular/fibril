@@ -49,8 +49,10 @@ export function toldSince(chat: string, word?: string): string[] {
 /** Counted before it is sent, so that two at once do not pass the limit. The same report counts once. */
 export const countTold = (chat: string, report: string, word?: string) => saveTold({ chat, word: word ?? allTold().find((one) => one.chat === chat)?.word, reports: [...new Set([...toldSince(chat, word), report])] });
 export const uncountTold = (chat: string, report: string) => { const told = allTold().find((one) => one.chat === chat); if (told) saveTold({ ...told, reports: told.reports.filter((one) => one !== report) }); };
+/** Written by the app or an agent. A message from the phone has a request ID too, and is the person's. */
+export const appsOwnRequest = (id?: string): boolean => !!id && /^(app|report|pr)-/.test(id);
 export const lastWord = ({ blocks }: Pick<Session, "blocks">): string | undefined =>
-  blocks.filter((block) => block.role === "user" && !block.draft && !block.appRequestId && !block.automatic && !block.unasked).pop()?.id;
+  blocks.filter((block) => block.role === "user" && !block.draft && !appsOwnRequest(block.appRequestId) && !block.automatic && !block.unasked).pop()?.id;
 
 export const heardOf = (to: string, turn: string) => save(handedWork().map((one) => (one.to === to ? { ...one, heard: turn, times: one.times + 1 } : one)));
 

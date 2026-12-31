@@ -1000,6 +1000,7 @@ function sanitizeBlock(
   if (block.role === "user" && block.aside === true) next.aside = true;
   if (block.role === "user" && block.automatic === true) next.automatic = true;
   if (block.role === "user" && block.unasked === true) next.unasked = true;
+  if (block.role === "user" && block.othersWords === true) next.othersWords = true;
   const turnModel = sanitizeTurnModel(block.turnModel);
   if (block.role === "user" && turnModel) next.turnModel = turnModel;
   if (block.role === "user" && block.draft) next.draft = true;

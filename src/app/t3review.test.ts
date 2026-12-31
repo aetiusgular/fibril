@@ -47,6 +47,7 @@ function launcher(chat: Session | null, { check = () => {}, ifBusy }: { check?: 
     automationSessionReservations: { current: new Set() },
     beginAutomationRun: async () => ({ automation }),
     runMayStart: async () => { check(); return true; },
+    listAutomations: async () => [automation],
     botAt: () => (chat ? { id: "bot", chatId: chat.id, harness: "claude", model: "opus", access: "auto" } : null),
     botTaskPrompt: (_: unknown, prompt: string) => prompt,
     ensureOpenSession: async (id: string) => sessionsRef.current.find((one) => one.id === id) ?? null,
@@ -124,7 +125,7 @@ it("does not let compared models write over each other in a folder without git",
   const current = { ...newSession("claude", "/notes", "opus"), id: "s" };
   const launch = vi.fn(async (_: { workspaceMode: string }) => undefined);
   const submit = fromApp("submitSession", {
-    sessionsRef: { current: [current] }, consumeOperatorCommand, consumeCompareCommand, compareProblem, modelsIn, withoutModels,
+    sessionsRef: { current: [current] }, appsOwnRequest: () => false, consumeOperatorCommand, consumeCompareCommand, compareProblem, modelsIn, withoutModels,
     namedModels: () => models, remoteProjectFor: () => null, editedResends: { isActive: () => false }, flushHarnessEvents: () => {}, enqueueHarnessEvent: () => {},
     orchestrator: { submissionError: () => null, run: () => null }, removingSessionIds: { current: new Set() }, switchingWorktrees: { current: new Map() },
     workspaceNavigation: { isSwitching: () => false }, removingWorktreePaths: { current: new Set() }, isPreparingHandoff: () => false, worksElsewhere: () => false,

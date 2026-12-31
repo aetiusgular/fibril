@@ -523,7 +523,7 @@ import { createSessionRemover } from "../features/sessions/model/sessionRemoval"
 import { setUpWorktree } from "../features/project-commands/model/runCommands";
 import { compareProblem, consumeCompareCommand, handoffNote, modelsIn, namedModels, planNote, withoutModels } from "../features/model-handoff/model/modelMentions";
 import { useHandoffReports } from "../features/model-handoff/hooks/useHandoffReports";
-import { forgetHanded } from "../features/model-handoff/model/reports";
+import { appsOwnRequest, forgetHanded } from "../features/model-handoff/model/reports";
 import { prWatches, unwatchPr } from "../features/pr-watch/prWatch";
 import { usePrWatches } from "../features/pr-watch/usePrWatches";
 import { askForKey } from "../features/private-keys/keyRequests";
@@ -1109,6 +1109,9 @@ function setsEqual<T>(a: Set<T>, b: Set<T>): boolean {
   }
   return true;
 }
+
+/** What the person wrote in a message that may hold somebody else's words too. */
+const ownWords = (block?: Block) => (block && !block.othersWords ? block.text : "");
 
 function userTurnCards(
   noteCard: NoteComposerCard | undefined,
@@ -6774,10 +6777,14 @@ function Workspace({
           return false;
         }
       }
-      const noteCard =
-        options && "noteCard" in options ? options.noteCard : current.noteCard;
-      const handoffCard =
-        options && "handoffCard" in options
+      // What the app writes takes nothing along that waits at the box for the person.
+      const leavesCards = !!options?.keyAnswer || appsOwnRequest(options?.appRequestId);
+      const noteCard = leavesCards
+        ? undefined
+        : options && "noteCard" in options ? options.noteCard : current.noteCard;
+      const handoffCard = leavesCards
+        ? undefined
+        : options && "handoffCard" in options
           ? options.handoffCard
           : current.handoffCard;
       if (
@@ -6825,6 +6832,12 @@ function Workspace({
         !remoteProjectFor(current.cwd) &&
         !orchestrator.run(sessionId);
       const compare = forApp && intent === "default" && !options?.appRequestId ? consumeCompareCommand(submittedText) : null;
+      // A task has nobody who would look at the answers, and an event's text names no models.
+      if (compare?.matched && (options?.onSettled || options?.othersWords)) {
+        enqueueHarnessEvent(sessionId, { type: "status", text: "/compare works in a chat, not in a scheduled task." });
+        flushHarnessEvents();
+        return false;
+      }
       if (compare?.matched) {
         const models = modelsIn(compare.text, namedModels());
         const prompt = withoutModels(compare.text, models);
@@ -6860,8 +6873,9 @@ function Workspace({
           ? []
           : modelsIn(
               intent === "build"
-                ? (current.blocks.filter((block) => block.role === "user" && block.intent === "plan").pop()?.text ?? "")
-                : submittedText,
+                ? ownWords(current.blocks.filter((block) => block.role === "user" && block.intent === "plan").pop())
+                : // An issue from the inbox stands before what the person wrote.
+                  submittedText.replace(current.inboxCard?.prompt.trim() || " ", " "),
               namedModels(),
             );
       const handsOver = named.length > 0 && intent !== "plan";
@@ -6938,9 +6952,7 @@ function Workspace({
             s.id === sessionId
               ? {
                   ...s,
-                  inboxCard: rawCommand ? s.inboxCard : undefined,
-                  noteCard: rawCommand ? s.noteCard : undefined,
-                  handoffCard: rawCommand ? s.handoffCard : undefined,
+                  ...(rawCommand || leavesCards ? {} : { inboxCard: undefined, noteCard: undefined, handoffCard: undefined }),
                   queuedMessages: [
                     ...(s.queuedMessages ?? []),
                     {
@@ -7083,6 +7095,7 @@ function Workspace({
         ...(ciContext ? { ciContext } : {}),
         ...(operatorCommand.matched || handsOver ? { fibril: true } : {}),
         ...(options?.stopped ? { aside: true } : {}),
+        ...(options?.othersWords || current.inboxCard ? { othersWords: true } : {}),
         ...(intent === "plan" || intent === "orchestrate" ? { intent } : {}),
         ...(options?.research && !rawCommand
           ? { research: true }
@@ -7127,12 +7140,7 @@ function Workspace({
               worktreePreparing: createDraftWorktree
                 ? true
                 : selected.worktreePreparing,
-              inboxCard:
-                rawCommand || options?.ciRepair ? s.inboxCard : undefined,
-              noteCard:
-                rawCommand || options?.ciRepair ? s.noteCard : undefined,
-              handoffCard:
-                rawCommand || options?.ciRepair ? s.handoffCard : undefined,
+              ...(rawCommand || options?.ciRepair || leavesCards ? {} : { inboxCard: undefined, noteCard: undefined, handoffCard: undefined }),
             };
             // A Codex chat on a local model keeps its gateway connectors off
             // from its first message on (Mac 1.3); saved with the chat.
@@ -8058,18 +8066,20 @@ function Workspace({
   };
 
   const onSubmit = useCallback(
-    (...args: Parameters<Submit>): boolean => {
+    (...args: Parameters<Submit>): SubmissionAcceptance => {
       // Reject before async preparation can make the composer clear its draft.
       if (workspaceNavigation.isSwitching(args[0])) return false;
       const result = submitSession(...args);
       if (result !== false) bringBackRef.current(args[0]);
       if (typeof result === "boolean") return result;
       // Deferred errors have already been displayed by submitAfterProjectSync.
-      void result.catch(() => undefined);
-      return true;
+      // The box gives the words back when the answer is no.
+      return result.catch(() => false);
     },
     [submitSession],
   );
+  /** For whoever has no text to give back. */
+  const sends = useCallback((...args: Parameters<Submit>): boolean => onSubmit(...args) !== false, [onSubmit]);
 
   const automationSessionReservations = useRef(new Set<string>());
   const automationRecoveryRef = useRef<Promise<void> | null>(null);
@@ -8120,6 +8130,8 @@ function Workspace({
         }
         // The check may take a minute, in which the chat went on.
         if (automation.onlyIf) {
+          const now = (await listAutomations()).find((one) => one.id === automation.id);
+          if (now) automation = now;
           if (bot?.chatId) botChat = await ensureOpenSession(bot.chatId);
           if (skipsBusy()) {
             await updateAutomationRun(run.id, "skipped", { error: "Its chat was busy." });
@@ -8813,6 +8825,7 @@ function Workspace({
       onSubmit(sessionId, message.text, message.attachments, {
         followUpBehavior: "steer",
         queuedMessageId: message.id,
+        ...(message.appRequestId ? { appRequestId: message.appRequestId, followsUp: true } : {}),
         noteCard: message.noteCard,
         handoffCard: message.handoffCard,
         intent: message.intent,
@@ -11309,7 +11322,7 @@ function Workspace({
       }
       const repairSessionId = session.id;
       trackCiRepair(cwd, request, repairSessionId, (settle) =>
-        onSubmit(repairSessionId, request.text, [], {
+        sends(repairSessionId, request.text, [], {
           ciRepair: request,
           noteCard: undefined,
           handoffCard: undefined,
@@ -12669,7 +12682,7 @@ function Workspace({
   // #38a: verify after turns that changed files while a preview runs, and
   // stop a deleted chat's preview.
   useVerifyAfterTurns(sessions, (sessionId, text) =>
-    onSubmit(sessionId, text, []),
+    sends(sessionId, text, []),
   );
   // #37: the session panel opens a chat's preview in the editor area.
   useEffect(() => {
@@ -12714,7 +12727,7 @@ function Workspace({
           return false;
         }
         trackCiRepair(session.cwd, request, sessionId, (settle) =>
-          onSubmit(sessionId, request.text, [], {
+          sends(sessionId, request.text, [], {
             ciRepair: request,
             noteCard: undefined,
             handoffCard: undefined,
@@ -13121,7 +13134,8 @@ function Workspace({
     }
   }, []);
   const startChat = useCallback(
-    async (path: string | null, branch?: string) => {
+    /** `besides` is a chat whose first message is on its way, so it only still looks empty. */
+    async (path: string | null, branch?: string, besides?: string) => {
       leavePages();
       const blank = branch
         ? undefined
@@ -13131,6 +13145,7 @@ function Workspace({
             );
             return (
               !!session &&
+              session.id !== besides &&
               isBlankSession(session) &&
               session.workspaceMode !== "worktree" &&
               (path === null
@@ -13485,7 +13500,7 @@ function Workspace({
         setComposerFocused(true);
       },
       addHarness: () => openSettings("providers"),
-      newChatLike: (cwd: string) => void startChat(isChatHome(cwd) ? null : (shellProjectOf(cwd)?.path ?? null)),
+      newChatLike: (cwd: string, besides?: string) => void startChat(isChatHome(cwd) ? null : (shellProjectOf(cwd)?.path ?? null), undefined, besides),
       openPage: (url: string) => openPageTab(url),
       handToChat: async (drop: ChatDrop) => {
         const open = lastChatRef.current;
@@ -13910,7 +13925,7 @@ sidebarOpener
           session={active ?? null}
           onSourceControl={() => showPanelTab("changes")}
           onSend={(text) =>
-            active ? onSubmit(active.id, text, []) : false
+            active ? sends(active.id, text, []) : false
           }
         />
       ) : null}

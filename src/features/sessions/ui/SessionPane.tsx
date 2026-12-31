@@ -190,7 +190,7 @@ export type SessionPaneProps = {
     attachments: Attachment[],
     /** `keyAnswer`: a key card answers the agent. The person said nothing about an open step. */
     options?: ComposerTurnOptions & { keyAnswer?: true },
-  ) => boolean | void;
+  ) => boolean | void | Promise<boolean>;
   onSaveDraft: (
     sessionId: string,
     text: string,
@@ -1266,7 +1266,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
                                   ? { appRequestId: block.appRequestId }
                                   : {}),
                               },
-                            )
+                            ) !== false
                         : undefined
                     }
                     onRemoveDraft={
@@ -1386,7 +1386,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
                           sessionId={session.id}
                           blocks={session.blocks}
                           busy={!!session.busy}
-                          onSend={(text) => onSubmit(session.id, text, [])}
+                          onSend={(text) => onSubmit(session.id, text, []) !== false}
                         />
                       )
                     }

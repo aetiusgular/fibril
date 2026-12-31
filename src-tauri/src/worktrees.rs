@@ -242,13 +242,11 @@ pub struct UnusedWorktree {
     pub keep: Option<String>,
 }
 
-/// Folders a tool makes again. Whatever else git ignores may be the only copy.
+/// Folders a tool makes again. Whatever else git ignores may be the only copy,
+/// also in a `dist`, `build` or `out`: people keep things of their own there.
 const MADE_AGAIN: &[&str] = &[
     "node_modules",
     "target",
-    "dist",
-    "build",
-    "out",
     "coverage",
     "__pycache__",
     ".venv",
@@ -264,35 +262,6 @@ const MADE_AGAIN: &[&str] = &[
     ".ruff_cache",
     ".gradle",
 ];
-
-/// Of those, the names people give to folders of their own too.
-const BUILT: &[&str] = &["dist", "build", "out"];
-/// What a project is built with.
-const BUILD_FILES: &[&str] = &[
-    "package.json",
-    "deno.json",
-    "Cargo.toml",
-    "Makefile",
-    "makefile",
-    "GNUmakefile",
-    "CMakeLists.txt",
-    "meson.build",
-    "build.gradle",
-    "build.gradle.kts",
-    "pom.xml",
-    "pyproject.toml",
-    "setup.py",
-    "justfile",
-];
-
-/// Whether a build that could make this folder again stands beside it or above.
-fn has_build(root: &Path, folder: &Path) -> bool {
-    folder
-        .ancestors()
-        .skip(1)
-        .take_while(|above| above.starts_with(root))
-        .any(|above| BUILD_FILES.iter().any(|name| above.join(name).is_file()))
-}
 
 fn modified_ms(path: &Path) -> Option<i64> {
     let time = std::fs::metadata(path).ok()?.modified().ok()?;
@@ -334,9 +303,7 @@ fn only_here(main: &Path, path: &Path) -> Option<String> {
         let here = path.join(name);
         if last == ".DS_Store"
             || (here.is_dir()
-                && (here.join("CACHEDIR.TAG").is_file()
-                    || (MADE_AGAIN.contains(&last)
-                        && (!BUILT.contains(&last) || has_build(path, &here)))))
+                && (MADE_AGAIN.contains(&last) || here.join("CACHEDIR.TAG").is_file()))
             || last.ends_with(".pyc")
         {
             continue;
@@ -2217,30 +2184,19 @@ mod tests {
     }
 
     #[test]
-    fn a_folder_named_as_a_build_needs_a_build() {
+    fn what_lies_in_a_folder_named_as_a_build_keeps_the_worktree() {
         let repo = repo();
         let root = repo.0.join("repo");
         std::fs::write(root.join(".gitignore"), "dist\nbuild\nout\n").unwrap();
-        std::fs::create_dir_all(root.join("app/src")).unwrap();
-        std::fs::write(root.join("app/package.json"), "{}").unwrap();
-        std::fs::write(root.join("app/src/a.ts"), "1").unwrap();
+        std::fs::write(root.join("package.json"), "{}").unwrap();
         commit_all(&root, "app");
-        for (folder, stays) in [
-            ("dist", true),
-            ("build", true),
-            ("app/out", false),
-            ("app/src/dist", false),
-        ] {
-            let name = folder.replace('/', "-");
-            let tree = create(&root, &name, "main", false, None).unwrap();
+        for folder in ["dist", "build", "out"] {
+            let tree = create(&root, folder, "main", false, None).unwrap();
             let path = Path::new(&tree.path);
             std::fs::create_dir_all(path.join(folder)).unwrap();
             std::fs::write(path.join(folder).join("notes.md"), "mine").unwrap();
-            assert_eq!(only_here(&root, path).is_some(), stays, "{folder}");
+            assert!(only_here(&root, path).unwrap().contains(folder));
         }
-        // A build above the worktree is not the project's.
-        std::fs::write(repo.0.join("package.json"), "{}").unwrap();
-        assert!(!has_build(&root, &root.join("dist")));
     }
 
     #[test]
