@@ -275,12 +275,14 @@ function BranchMenu({ anchor, sessionId, cwd, current, started, onClose }: {
       const on = mine.filter((chat) => chat.branch === entry.name);
       const needs = on.some((chat) => shell.stateOf(chat.id) === "needs");
       const tree = trees.find((item) => item.branch === entry.name && !item.missing);
+      // A machine's list of chats does not name their branches. Its worktrees name their chats.
+      const inTree = tree?.sessionIds?.length ?? 0;
       const last = Math.max(0, ...on.map((chat) => chat.updatedAt));
       const count = on.length === 1 ? "1 chat" : `${on.length} chats`;
       const age = shortAge(last, now);
       return {
         kind: "branch", name: entry.name, current: entry.name === current, needs,
-        note: tree && !tree.isMain ? `worktree, ${needs ? `${count}, needs you` : on.length ? `${count}, ${age === "now" ? "now" : `${age} ago`}` : "no chats"}` : needs ? `${count}, needs you` : tree?.isMain ? `checked out in ${prettyCwd(tree.path)}` : on.length > 0 ? `${count}, ${age === "now" ? "now" : `${age} ago`}` : "no chats",
+        note: tree && !tree.isMain ? `worktree, ${needs ? `${count}, needs you` : on.length ? `${count}, ${age === "now" ? "now" : `${age} ago`}` : inTree ? `${inTree} chat${inTree === 1 ? "" : "s"}` : "no chats"}` : needs ? `${count}, needs you` : tree?.isMain ? `checked out in ${prettyCwd(tree.path)}` : on.length > 0 ? `${count}, ${age === "now" ? "now" : `${age} ago`}` : "no chats",
       };
     });
     list.sort((a, b) => Number(b.current) - Number(a.current));

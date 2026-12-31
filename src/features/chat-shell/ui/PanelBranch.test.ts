@@ -8,7 +8,7 @@ vi.mock("../../source-control/hooks/useProjectBranches", () => ({
 }));
 vi.mock("../../source-control/model/worktrees", async (original) => ({
   ...(await original<object>()),
-  listWorktrees: async () => ({ worktrees: [{ path: "/code/kit", branch: "main", isMain: true }, { path: "/code/kit-worktrees/fix", branch: "fix-login", isMain: false }] }),
+  listWorktrees: async () => ({ worktrees: [{ path: "/code/kit", branch: "main", isMain: true }, { path: "/code/kit-worktrees/fix", branch: "fix-login", isMain: false, sessionIds: ["there"] }] }),
 }));
 import { PanelBranch } from "./PlaceBar";
 import { ShellContext, type ShellContextValue } from "./ShellContext";
@@ -32,7 +32,7 @@ const press = (text: string) => act(async () => [...document.querySelectorAll<HT
 
 it("moves an unused chat to another worktree from the panel", async () => {
   await open(false);
-  expect(document.querySelector("[data-branch-menu]")?.textContent).toContain("fix-loginworktree, no chats");
+  expect(document.querySelector("[data-branch-menu]")?.textContent).toContain("fix-loginworktree, 1 chat");
   await press("fix-login");
   expect(shell.chatOnBranch).toHaveBeenCalledWith("s", "fix-login", false);
   expect(document.querySelector("[data-branch-menu]")).toBeNull();
