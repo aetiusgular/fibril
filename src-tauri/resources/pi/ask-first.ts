@@ -20,6 +20,7 @@ const READS = new Set(["read", "grep", "find", "ls", "tool_search"]);
 // about one by one, and through `models`, which can spend money.
 const harmlessScript = (name: string, input: unknown) => name === "codemode" && !/\bmodels\b/.test(JSON.stringify(input ?? ""));
 
+const KEPT_TOOLS = "fibril-tools";
 const SCREEN = "fibril_computer_use";
 // Pi shows a server's tools only to its scripts unless told otherwise. The app's own are used step by step.
 const DIRECT = new Set(["fibril_browser", "fibril_history", SCREEN]);
@@ -86,9 +87,30 @@ export default function (pi: ExtensionAPI) {
   };
   pi.registerFlag("fibril-mcp", { description: "Connections set up in the app, as JSON", type: "string" });
   pi.registerFlag("fibril-chat", { description: "Connections, skills and folders of this chat, as JSON", type: "string" });
+  /**
+   * From 1.3.0 on Pi gives a conversation it resumes the tools it had (its
+   * changelog, #10785). A plan is made with tools that only read, so without
+   * this nobody could carry it out in the same conversation.
+   */
+  const toolsAfterPlan = (ctx: { sessionManager?: { getBranch(): unknown[] } }) => {
+    if (typeof pi.getActiveTools !== "function" || !ctx.sessionManager) return;
+    const notes = ctx.sessionManager.getBranch().filter((entry) => (entry as { customType?: string }).customType === KEPT_TOOLS) as { data?: { plan?: boolean; tools?: string[] } }[];
+    const planned = !!notes.at(-1)?.data?.plan;
+    // Fibril names tools only for a plan.
+    if (process.argv.includes("--tools")) {
+      if (!planned) pi.appendEntry(KEPT_TOOLS, { plan: true });
+      return;
+    }
+    const before = notes.findLast(({ data }) => data?.tools)?.data?.tools;
+    const active = pi.getActiveTools();
+    if (planned) pi.setActiveTools([...new Set([...active, ...(before ?? ["bash", "edit", "write"])])]);
+    const now = pi.getActiveTools();
+    if (planned || JSON.stringify(now) !== JSON.stringify(before)) pi.appendEntry(KEPT_TOOLS, { tools: now });
+  };
   pi.on("session_start", (_event, ctx) => {
     const settings = pi.getFlag("fibril-chat");
     if (typeof settings === "string" && settings) chat = JSON.parse(settings) as typeof chat;
+    toolsAfterPlan(ctx);
     const raw = pi.getFlag("fibril-mcp");
     if (typeof raw !== "string" || !raw) return;
     // The adapter has no use for the setting, and would say so in the chat.

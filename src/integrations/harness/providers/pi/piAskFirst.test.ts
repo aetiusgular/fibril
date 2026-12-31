@@ -39,6 +39,42 @@ describe("the app's own browser", () => {
   });
 });
 
+describe("the tools after a plan", () => {
+  const argv = process.argv;
+  afterEach(() => { process.argv = argv; });
+  /** Like Pi 1.3 and later: the session keeps its tools, unless `--tools` names others. */
+  it("are those from before it, or Pi's own when the chat began with it", async () => {
+    const file: string = resolve("src-tauri/resources/pi/ask-first.ts");
+    const { default: extension } = (await import(/* @vite-ignore */ file)) as { default: (pi: unknown) => void };
+    const chat = () => {
+      const branch: { customType: string; data: unknown }[] = [];
+      let kept = ["read", "bash", "edit", "write"];
+      return (plan: boolean) => {
+        process.argv = plan ? ["pi", "--tools", "read,grep,find,ls"] : ["pi"];
+        if (plan) kept = ["read", "grep", "find", "ls"];
+        let begin = (_event: unknown, _ctx: unknown): unknown => undefined;
+        extension({
+          registerFlag: () => undefined, getFlag: () => undefined, getAllTools: () => [],
+          getActiveTools: () => kept, setActiveTools: (names: string[]) => { kept = names; },
+          appendEntry: (customType: string, data: unknown) => branch.push({ customType, data }),
+          on: (name: string, run: typeof begin) => { if (name === "session_start") begin = run; },
+        });
+        begin({}, { sessionManager: { getBranch: () => branch } });
+        return kept;
+      };
+    };
+    const began = chat();
+    began(true);
+    expect(began(false)).toEqual(["read", "grep", "find", "ls", "bash", "edit", "write"]);
+    const later = chat();
+    later(false);
+    expect(later(true)).toEqual(["read", "grep", "find", "ls"]);
+    expect(later(true)).not.toContain("write");
+    expect(later(false)).toEqual(expect.arrayContaining(["bash", "edit", "write"]));
+    expect(later(false)).toEqual(expect.arrayContaining(["bash", "edit", "write"]));
+  });
+});
+
 describe("the extension Pi is started with", () => {
   afterEach(() => { delete process.env.FIBRIL_CU_ENDPOINT; delete process.env.FIBRIL_CU_TOKEN; });
   it("lets Pi look for a connection's tool without asking, but not use or install one", async () => {
