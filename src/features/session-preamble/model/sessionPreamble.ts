@@ -204,11 +204,11 @@ export async function gatherPreambleParts(
       ? read(() => readProjectContext(project, "notes.md"))
       : undefined,
     project && !memoryOff
-      ? safe(() => readProjectContext(project, "MEMORY.md"), undefined)
+      ? read(() => readProjectContext(project, "MEMORY.md"))
       : undefined,
   ]);
   const parts = instructionParts(global?.text, notes?.text);
-  const pinned = project ? await read(() => pinnedPart(project)) : undefined;
+  const pinned = project ? await read(() => pinnedPart(project, request.strict)) : undefined;
   if (pinned) parts.push(pinned);
   if (request.operatorBlock)
     parts.push({

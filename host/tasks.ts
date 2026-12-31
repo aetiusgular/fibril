@@ -200,7 +200,8 @@ export class HostTasks {
       model: chat.model,
       modelSettings: chat.modelSettings ?? {},
       runtimeMode: chat.runtimeMode,
-      ...(chat.preamble ? { preamble: chat.preamble } : {}),
+      // A computer that has no instructions for this project takes none away.
+      ...((chat.preamble ?? before?.preamble) ? { preamble: chat.preamble ?? before?.preamble } : {}),
       ownWorktree: input.ownWorktree === true,
       ...(sessionId ? { sessionId } : {}),
       ...(chat.byItself ? { byItself: chat.byItself } : {}),
