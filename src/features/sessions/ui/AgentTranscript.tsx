@@ -1523,9 +1523,10 @@ function AgentTranscriptComponent({
                   {foldTitle}
                 </div>
               ) : null}
-              {settled &&
-                proposals
-                  .filter((block) => block.orchestration?.status !== "planning")
+              {/* A run that goes on shows its card while the lead works too: a
+                  worker may ask the person there. */}
+              {proposals
+                  .filter(({ orchestration }) => settled ? orchestration?.status !== "planning" : orchestration?.status === "approved")
                   .map((block) => (
                     <div
                       key={block.id}

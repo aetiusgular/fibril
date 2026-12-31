@@ -256,6 +256,9 @@ describe("AgentTranscript collapsed work", () => {
       finished.indexOf('aria-label="Worked for 1s"'),
     );
     expect(finished.match(/data-orchestration-review/g)).toHaveLength(1);
+    // Its workers go on, and one may ask the person.
+    card.orchestration!.status = "approved";
+    expect(render(blocks, true)).toContain("data-orchestration-review");
     card.orchestration!.status = "planning";
     expect(render(blocks)).not.toContain("data-orchestration-review");
   });
