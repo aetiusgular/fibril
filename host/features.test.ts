@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
@@ -12,7 +12,7 @@ let engine: HostEngine;
 let features: HostFeatures;
 let chat: string;
 beforeEach(async () => {
-  directory = mkdtempSync(join(tmpdir(), "fibril-features-test-"));
+  directory = realpathSync(mkdtempSync(join(tmpdir(), "fibril-features-test-")));
   store = new HostStore(join(directory, "host.db"));
   engine = new HostEngine(store, { pi: { bind: () => undefined } as never });
   features = new HostFeatures(store, engine);

@@ -1881,6 +1881,33 @@ mod tests {
         assert_eq!(holds.release("b"), awake::Change::Keep);
     }
 
+    /// Asks macOS itself, not only this app's own count.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_mac_is_kept_awake_while_agents_work_and_no_longer() {
+        let held = || {
+            let said = std::process::Command::new("/usr/bin/pmset")
+                .args(["-g", "assertions"])
+                .output()
+                .unwrap();
+            String::from_utf8_lossy(&said.stdout).contains(&format!(
+                "caffeinate asserting on behalf of Process ID {}\n",
+                std::process::id()
+            ))
+        };
+        let becomes = |wanted: bool| {
+            (0..100).any(|_| {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                held() == wanted
+            })
+        };
+        assert!(!held());
+        stay_awake(true);
+        assert!(becomes(true));
+        stay_awake(false);
+        assert!(becomes(false));
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_check_before_a_run_decides_by_its_exit_code_in_the_projects_folder() {
