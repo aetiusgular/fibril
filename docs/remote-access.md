@@ -84,6 +84,19 @@ After three times in a row without a finished turn the chat stops and says so.
 
 "May check back by itself", in the same place, lets the agent of that chat ask to be called again: once, in 5 minutes to 24 hours, only in its own chat. The time and the reason show over the message field, with a button to cancel. With it on, Fibril adds a short note to each message that tells the agent how to ask. Everything else that an agent wants to schedule still waits for your click.
 
+## Orchestrator
+
+Pick **Orchestrator** under the plus of a chat on a machine, or start the message with `/orchestrator`. The agent of the chat plans the work and shows a card with the tasks. Change titles, instructions, models and the number of workers there, then press **Confirm & start**. The models on the card are those of the machine.
+
+- The project has to be the top folder of a git repository with at least one commit. Each worker gets its own copy, a worktree beside the project, with your uncommitted changes in it. The worktree and its `fibril/orch-` branch go once the work is brought in.
+- The run goes on while Fibril is closed. After a restart of the machine or its host program it is paused: press **Resume** on the card, and the workers go on in their worktrees. **Stop** ends the run.
+- A worker that writes outside its files is stopped, and the others go on.
+- Work comes into your project only when the lead accepts it, and only where nobody changed the same files meanwhile. Otherwise nothing is written and the worktree stays. The same holds for a file that a command wrote, not the agent's own edit tool.
+- Approvals and questions of a worker go to the lead, as on this computer. Those of the lead wait for you.
+- Workers are not in the list of chats. The card says how far each one is.
+
+When **Orchestrator** is not offered there, the program on the machine is too old. Update it under Settings, Machines.
+
 ## Alerts on your phone
 
 If you have switched on phone alerts in Settings, a machine sends them itself while Fibril is not connected, up to a minute and a half later. It follows the same choices and quiet hours. An alert goes through ntfy.sh, a public server, and holds the chat's name and nothing from inside it.

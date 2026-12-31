@@ -1,6 +1,7 @@
 import { createContext } from "react";
 import type { OrchestrationProposal } from "../model/orchestrationPlan";
-import type { HarnessId } from "../../sessions/model/session";
+import type { OrchestrationRun } from "../model/orchestrationState";
+import type { Block, HarnessId } from "../../sessions/model/session";
 
 export type OrchestrationWorkerDetail = {
   sessionId: string;
@@ -31,8 +32,18 @@ export const OrchestrationActions = createContext<{
     proposal: OrchestrationProposal,
   ): void;
   confirm(leadId: string, blockId: string): Promise<void>;
-  retry(leadId: string, blockId: string): void;
+  retry(leadId: string, blockId: string): void | Promise<void>;
   open(sessionId: string): void;
   /** Open every worker of a run as tabs beside the lead, not sidebar rows. */
   openAgents?(workers: OrchestrationWorkerDetail[]): void;
+  /** Where the runs are when they are not on this computer. */
+  runs?: {
+    subscribe(listener: () => void): () => void;
+    snapshot(): OrchestrationRun[];
+    hydrate(leadId: string): Promise<void>;
+  };
+  /** The card with changes that are still on their way. */
+  proposal?(block: Block): OrchestrationProposal;
+  resume?(leadId: string): Promise<void>;
+  stop?(leadId: string): Promise<void>;
 } | null>(null);

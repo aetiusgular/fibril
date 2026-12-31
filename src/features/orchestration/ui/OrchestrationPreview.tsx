@@ -16,7 +16,6 @@ import { orchestrator } from "../model/orchestration";
 import { resizeComposer } from "../../sessions/model/composerResize";
 import { useLockOverscroll } from "../../../shared/hooks/useLockOverscroll";
 import {
-  findModel,
   mergeModelSettings,
   modelEffortLabel,
   modelEffortSetting,
@@ -24,6 +23,7 @@ import {
 import { LAYER } from "../../../shared/lib/layers";
 import { OrchestrationActions } from "./OrchestrationActions";
 import { HarnessIcon } from "../../sessions/ui/HarnessIcon";
+import { useModelSource } from "../../sessions/ui/modelSource";
 import { Popover } from "../../../shared/ui/Popover";
 import {
   Check,
@@ -48,6 +48,7 @@ function AssignmentModel({
     modelSettings: Record<string, string>,
   ): void;
 }) {
+  const { find: findModel } = useModelSource();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
@@ -452,12 +453,14 @@ export function OrchestrationPreview({
   busy?: boolean;
 }) {
   const actions = useContext(OrchestrationActions);
+  const { find: findModel } = useModelSource();
+  const source = actions?.runs ?? orchestrator;
   const runs = useSyncExternalStore(
-    orchestrator.subscribe,
-    orchestrator.snapshot,
-    orchestrator.snapshot,
+    source.subscribe,
+    source.snapshot,
+    source.snapshot,
   );
-  const proposal = block.orchestration!;
+  const proposal = actions?.proposal?.(block) ?? block.orchestration!;
   const run = runs.find(
     (entry) =>
       entry.leadId === proposal.leadId && entry.proposalId === block.id,
@@ -468,10 +471,10 @@ export function OrchestrationPreview({
   const [showAll, setShowAll] = useState(false);
   useEffect(() => {
     if (actions)
-      void orchestrator
+      void source
         .hydrate(proposal.leadId)
         .catch((reason: unknown) => setError(String(reason)));
-  }, [actions, proposal.leadId]);
+  }, [actions, source, proposal.leadId]);
   const editable =
     proposal.status === "ready" && !run && !pending && !busy && !!actions;
   const planning = proposal.status === "planning";
@@ -544,7 +547,11 @@ export function OrchestrationPreview({
             <button
               className={secondary}
               disabled={busy || !actions}
-              onClick={() => actions?.retry(proposal.leadId, block.id)}
+              onClick={() =>
+                void perform(async () =>
+                  actions?.retry(proposal.leadId, block.id),
+                )
+              }
             >
               Try again
             </button>
@@ -561,7 +568,30 @@ export function OrchestrationPreview({
               {starting ? "Starting…" : "Confirm & start"}
             </button>
           )}
-          {run && (
+          {run?.status === "paused" && actions?.resume && (
+            <button
+              className={secondary}
+              disabled={pending || busy}
+              onClick={() =>
+                void perform(() => actions.resume!(proposal.leadId))
+              }
+            >
+              Resume
+            </button>
+          )}
+          {(run?.status === "active" || run?.status === "paused") &&
+            actions?.stop && (
+              <button
+                className={secondary}
+                disabled={pending}
+                onClick={() =>
+                  void perform(() => actions.stop!(proposal.leadId))
+                }
+              >
+                Stop
+              </button>
+            )}
+          {run && (!actions?.runs || actions.openAgents) && (
             <button
               className={secondary}
               onClick={() =>
@@ -601,6 +631,10 @@ export function OrchestrationPreview({
               taskModel?.harness === task.harness
                 ? modelEffortLabel(taskModel, task.modelSettings)
                 : undefined;
+            // There are no panes with the workers of another machine to look at.
+            const worker = actions?.runs
+              ? run?.tasks.find((entry) => entry.assignmentId === task.id)
+              : undefined;
             return (
               <li key={task.id}>
                 <div className="flex min-h-9 min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-3 py-1 hover:bg-content/5">
@@ -626,6 +660,11 @@ export function OrchestrationPreview({
                       {task.title}
                     </span>
                   </button>
+                  {worker && (
+                    <span className="shrink-0 text-[11px] text-content/50">
+                      {worker.accepted ? "accepted" : worker.status}
+                    </span>
+                  )}
                   <div className="max-w-[60%] min-w-0">
                     {editable ? (
                       <AssignmentModel
@@ -656,6 +695,11 @@ export function OrchestrationPreview({
                     )}
                   </div>
                 </div>
+                {worker?.error && (
+                  <p className="px-3 pb-2 pl-8 text-[11px] leading-4 text-content/50">
+                    {worker.error}
+                  </p>
+                )}
                 {open && (
                   <div className="space-y-2.5 px-3 pb-3 pl-8 text-[11px] leading-4 text-content/45">
                     {editable ? (
@@ -722,9 +766,9 @@ export function OrchestrationPreview({
             : `Show ${proposal.tasks.length - 3} more ${proposal.tasks.length === 4 ? "task" : "tasks"}`}
         </button>
       )}
-      {(error || proposal.error) && (
+      {(error || proposal.error || (actions?.runs && run?.error)) && (
         <p role="alert" className="px-3 py-2 text-[12px] text-red-400">
-          {error ?? proposal.error}
+          {error ?? proposal.error ?? run?.error}
         </p>
       )}
       {!planning && (

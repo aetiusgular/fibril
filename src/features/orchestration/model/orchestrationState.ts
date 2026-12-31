@@ -141,6 +141,17 @@ export const orchestrationProjectCwd = (run: OrchestrationRun) =>
 export const orchestrationCheckoutCwd = (run: OrchestrationRun) =>
   orchestrationWorkspace(run).checkoutCwd;
 
+export function readOrchestrationRun(raw: string, id: string): OrchestrationRun {
+  const run = JSON.parse(raw) as OrchestrationRun;
+  if (
+    (run.version !== 1 && run.version !== 2) ||
+    run.leadId !== id ||
+    !Array.isArray(run.tasks)
+  )
+    throw new Error("Unsupported orchestration history");
+  return normalizeOrchestrationRun(run);
+}
+
 export function normalizeOrchestrationRun(
   run: OrchestrationRun,
 ): OrchestrationRun {
