@@ -9,6 +9,7 @@ import { useMachineAway, useRemoteMachines } from "../../connections/model/conne
 import type { RemoteMachine } from "../../connections/model/protocol";
 import { parseRemotePath } from "../../connections/model/remoteProjects";
 import { machineName } from "../../connections/model/runsOn";
+import { CommandsButton } from "../../project-commands/ui/CommandsButton";
 import { shortAge } from "../model/chatGroups";
 import type { ShellProject } from "./ChatSidebar";
 import { ProjectIcon } from "./ProjectIcon";
@@ -75,6 +76,7 @@ export function PlaceBar({ sessionId, cwd, workCwd, branch, started, enabled, tr
           {started ? null : <ShellIcon name="down" size={12} className="text-cs-faint" />}
         </button>
       ) : null}
+      {project ? <CommandsButton project={project.path} workCwd={workCwd || cwd} className={`${PILL} shrink-0`} /> : null}
       <span className="flex-1" />
       {trailing}
       {open === "project" ? <ProjectMenu anchor={place.current!} sessionId={sessionId} current={project?.key} started={started} onClose={close} /> : null}

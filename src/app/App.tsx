@@ -515,6 +515,7 @@ import {
   type AddToChatRequest,
 } from "../features/sessions/model/quoteDraft";
 import { createSessionRemover } from "../features/sessions/model/sessionRemoval";
+import { setUpWorktree } from "../features/project-commands/model/runCommands";
 import { shouldGenerateSessionTitle } from "../features/sessions/model/sessionTitle";
 import {
   providerAccountExists,
@@ -7235,6 +7236,18 @@ function Workspace({
             ),
           );
           notifyReviewChanged(sessionId);
+          const setupNotes = await setUpWorktree(current.cwd, tree.path, openProjectTerminal).catch((error) => [
+            `The new worktree was not set up: ${error instanceof Error ? error.message : String(error)}`,
+          ]);
+          if (setupNotes.length)
+            setSessions((prev) =>
+              prev.map((session) =>
+                session.id === sessionId
+                  ? { ...session, blocks: [...session.blocks, ...setupNotes.map((text) => ({ id: crypto.randomUUID(), role: "system" as const, text }))] }
+                  : session,
+              ),
+            );
+          if (turnGen.current.get(sessionId) !== gen) return;
 
           const branchMessage =
             harnessText || attachments.map((file) => file.name).join(", ");
@@ -13042,14 +13055,17 @@ function Workspace({
       );
       if (at) return at;
       const { current } = await gitBranches(cwd);
-      return createWorktree(
+      const tree = await createWorktree(
         cwd,
         branch,
         create ? (current ?? "HEAD") : branch,
         !create,
       );
+      for (const note of await setUpWorktree(cwd, tree.path, openProjectTerminal).catch((error) => [String(error)]))
+        void message(note, { title: "Fibril", kind: "warning" });
+      return tree;
     },
-    [],
+    [openProjectTerminal],
   );
   const [newProjectOpen, setNewProjectOpen] = useState<NewProjectStart | null>(
     null,
