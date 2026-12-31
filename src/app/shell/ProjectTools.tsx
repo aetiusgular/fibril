@@ -9,12 +9,13 @@ import { isRemoteProjectPath, looksLikeProject } from "../../features/projects/m
 import { useGitFileStatuses } from "../../features/source-control/hooks/useGitFileStatuses";
 import { GitHistoryGraph } from "../../features/source-control/ui/GitHistoryGraph";
 import { SourceControl } from "../../features/source-control/ui/SourceControl";
+import type { BranchChat } from "../../features/chat-shell/ui/PlaceBar";
 import type { HarnessId } from "../../features/sessions/model/session";
 import type { HelperTarget } from "../../integrations/harness/core/helperPrompt";
 import type { GitFileDiffKind, GitHistoryCommit } from "../../platform/tauri/fs";
 
 /** Files, changes and history of the project in front, put into the right panel. */
-export const ProjectTools = memo(function ProjectTools({ host, tab, cwd, gitCwd, rootLabel, activeSessionId, searching, onSearching, searchFocusToken, onOpenFile, onOpenTerminal, onFileMoved, onFileDeleted, onOpenDiff, onOpenAllChanges, onOpenCommit, selectedPath, selectedKind, selectedSha, textHarness }: {
+export const ProjectTools = memo(function ProjectTools({ host, tab, cwd, gitCwd, rootLabel, activeSessionId, branchChat, searching, onSearching, searchFocusToken, onOpenFile, onOpenTerminal, onFileMoved, onFileDeleted, onOpenDiff, onOpenAllChanges, onOpenCommit, selectedPath, selectedKind, selectedSha, textHarness }: {
   host: HTMLElement | null;
   /** The one on screen, or null while the panel is closed or shows something else. */
   tab: "files" | "changes" | "graph" | null;
@@ -22,6 +23,7 @@ export const ProjectTools = memo(function ProjectTools({ host, tab, cwd, gitCwd,
   gitCwd?: string;
   rootLabel?: string;
   activeSessionId?: string;
+  branchChat?: BranchChat;
   searching: boolean;
   onSearching: (open: boolean) => void;
   searchFocusToken: number;
@@ -69,7 +71,7 @@ export const ProjectTools = memo(function ProjectTools({ host, tab, cwd, gitCwd,
       {shown === "changes" ? (
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
           <SourceControl
-            cwd={root} chat={chat} enabled textHarness={textHarness}
+            cwd={root} chat={chat} branchChat={branchChat} enabled textHarness={textHarness}
             selectedPath={selectedPath} selectedKind={selectedKind} selectedSha={selectedSha}
             onOpenFile={onOpenDiff} onOpenAllChanges={onOpenAllChanges} onOpenCommit={onOpenCommit}
           />

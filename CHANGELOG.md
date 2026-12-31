@@ -32,6 +32,7 @@ Much of this follows [T3 Code](https://github.com/pingdotgg/t3code), which does 
 - Keep the Mac awake while an agent works, under Settings, General, off at first.
 - **All of this works in chats on another machine too**, and goes on there while Fibril is closed: models named with @, `/compare`, Orchestrator, key cards, news of pull requests, project commands, old worktrees, the next message and usage. What does not work there is in `docs/remote-access.md`. With one computer nothing changes, and Fibril says nothing of machines.
 - A scheduled task that ran late or was skipped because the computer was asleep says so on the Scheduled page.
+- The branch in the Source control panel is a button: change to another branch or worktree there, or type a name for a new one. A chat that has begun keeps its folder, so Fibril asks and opens another chat.
 - **Resume** and **Stop** on Orchestrator's card.
 - `report: true` for `sessions.start` in the app's command line: the calling chat hears when the other one is done.
 

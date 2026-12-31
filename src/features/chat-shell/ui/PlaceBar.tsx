@@ -88,6 +88,29 @@ export function PlaceBar({ sessionId, cwd, workCwd, branch, started, enabled, tr
   );
 }
 
+/** The chat whose working folder a branch button changes. */
+export type BranchChat = { id: string; /** Its project. */ cwd: string; started: boolean };
+
+/** The branch in the Source control panel, with the same menu as in the chat box. */
+export function PanelBranch({ branch, chat }: { branch: string; chat: BranchChat }) {
+  const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  return (
+    <>
+      <button
+        ref={button} type="button" className={`${PILL} -ml-2 font-mono`} aria-haspopup="listbox" aria-expanded={open} data-panel-branch
+        title="Change the branch or worktree, or make a new one"
+        onClick={() => setOpen(!open)}
+      >
+        <ShellIcon name="branch" size={13} className="shrink-0" />
+        <span className="min-w-0 truncate text-cs-text">{branch}</span>
+        <ShellIcon name="down" size={12} className="shrink-0 text-cs-faint" />
+      </button>
+      {open ? <BranchMenu anchor={button.current!} sessionId={chat.id} cwd={chat.cwd} current={branch} started={chat.started} onClose={() => setOpen(false)} /> : null}
+    </>
+  );
+}
+
 const ROW = "flex w-full cursor-default items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] text-cs-text outline-none";
 
 /** Arrow keys and Return over a list whose first field keeps the focus. */
@@ -257,7 +280,7 @@ function BranchMenu({ anchor, sessionId, cwd, current, started, onClose }: {
       const age = shortAge(last, now);
       return {
         kind: "branch", name: entry.name, current: entry.name === current, needs,
-        note: needs ? `${count}, needs you` : tree?.isMain ? `checked out in ${prettyCwd(tree.path)}` : on.length > 0 ? `${count}, ${age === "now" ? "now" : `${age} ago`}` : "no chats",
+        note: tree && !tree.isMain ? `worktree, ${needs ? `${count}, needs you` : on.length ? `${count}, ${age === "now" ? "now" : `${age} ago`}` : "no chats"}` : needs ? `${count}, needs you` : tree?.isMain ? `checked out in ${prettyCwd(tree.path)}` : on.length > 0 ? `${count}, ${age === "now" ? "now" : `${age} ago`}` : "no chats",
       };
     });
     list.sort((a, b) => Number(b.current) - Number(a.current));

@@ -1,5 +1,6 @@
 import type { HelperTarget } from "../../../integrations/harness/core/helperPrompt";
 import type { GitFileDiffKind, GitHistoryCommit } from "../../../platform/tauri/fs";
+import type { BranchChat } from "../../chat-shell/ui/PlaceBar";
 import { GitChangesPanel } from "./GitChangesPanel";
 
 type Props = {
@@ -8,6 +9,7 @@ type Props = {
   textHarness?: HelperTarget;
   /** The chat in front, by its ID on its machine. None on this computer. */
   chat?: string;
+  branchChat?: BranchChat;
   selectedPath?: string;
   selectedKind?: GitFileDiffKind;
   selectedSha?: string;
@@ -21,6 +23,7 @@ export function SourceControl({
   enabled,
   textHarness,
   chat,
+  branchChat,
   selectedPath,
   selectedKind,
   selectedSha,
@@ -36,6 +39,7 @@ export function SourceControl({
         enabled={enabled}
         textHarness={textHarness}
         chat={chat}
+        branchChat={branchChat}
         selectedPath={selectedPath}
         selectedKind={selectedKind}
         selectedSha={selectedSha}

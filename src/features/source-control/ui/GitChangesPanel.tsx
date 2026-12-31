@@ -85,6 +85,7 @@ import { invalidateWatchedFiles } from "../../files/model/fileWatch";
 import { MOD } from "../../../platform/tauri/platform";
 import { applyProjectDiffStats } from "../hooks/useProjectDiffStats";
 import { useLockOverscroll } from "../../../shared/hooks/useLockOverscroll";
+import { type BranchChat, PanelBranch } from "../../chat-shell/ui/PlaceBar";
 import { isRemoteProjectPath } from "../../projects/model/recents";
 
 const GIT_POLL_MS = 2000;
@@ -113,6 +114,8 @@ type Props = {
   textHarness?: HelperTarget;
   /** The chat in front, by its ID on its machine. */
   chat?: string;
+  /** The chat in front that can change its branch or worktree. */
+  branchChat?: BranchChat;
   selectedPath?: string;
   selectedKind?: GitFileDiffKind;
   selectedSha?: string;
@@ -126,6 +129,7 @@ export function GitChangesPanel({
   enabled,
   textHarness,
   chat,
+  branchChat,
   selectedPath,
   selectedKind,
   onOpenFile,
@@ -187,7 +191,9 @@ export function GitChangesPanel({
       className="flex h-full min-h-0 flex-1 flex-col overflow-hidden"
     >
       <PaneHeader compact={true} role="toolbar" aria-label="Changes">
-        {index?.branch ? (
+        {index?.branch && branchChat ? (
+          <PanelBranch branch={index.branch} chat={branchChat} />
+        ) : index?.branch ? (
           <span className="flex min-w-0 items-center gap-2 font-mono text-[13px] font-normal text-cs-text">
             <ShellIcon name="branch" size={13} className="shrink-0 text-cs-muted" />
             <span className="min-w-0 truncate">{index.branch}</span>

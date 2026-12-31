@@ -752,6 +752,7 @@ import { hasKept, onUnsavedTyping, unsavedAmong } from "../features/files/model/
 import { closePopovers } from "../shared/lib/openPopovers";
 import { ArtifactsPage } from "../features/chat-shell/ui/ArtifactsPage";
 import { savedArtifactFile, useKeepVersions } from "../features/chat-shell/model/artifacts";
+import { sessionWasUsed } from "../integrations/harness/core/helperPrompt";
 import { showAutomationNext, showExamplesNext } from "../features/automations/ui/AutomationsView";
 import { useProjectMenu } from "./shell/useProjectMenu";
 import { projectKey } from "../shared/lib/paths";
@@ -12961,6 +12962,9 @@ function Workspace({
     showRightPanelToggle && !activeAppView
       ? onToggleRightPanel
       : null;
+  const frontId = active && sameProjectPath(active.cwd, sidebarCwd) ? active.id : undefined;
+  const frontStarted = !!active && (sessionWasUsed(active) || !!remoteSessionFor(active.id));
+  const branchChat = useMemo(() => (frontId ? { id: frontId, cwd: sidebarCwd, started: frontStarted } : undefined), [frontId, sidebarCwd, frontStarted]);
   const projectTools = (
     <ProjectTools
       host={rightPanelHost}
@@ -12973,6 +12977,7 @@ function Workspace({
       gitCwd={gitCwd}
       rootLabel={explorerRootLabel}
       activeSessionId={activeSessionId}
+      branchChat={branchChat}
       searching={filesSearchOpen}
       onSearching={setFilesSearchOpen}
       searchFocusToken={searchFocusToken}
