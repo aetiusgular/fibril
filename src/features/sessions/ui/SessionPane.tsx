@@ -84,9 +84,10 @@ import {
   subscribeNotesEnabled,
 } from "../../settings/model/settings";
 import { KeyCards } from "../../private-keys/KeyCards";
+import { KeyGuard } from "../../private-keys/KeyGuard";
 import { useNextMessage } from "../../suggested-prompts/hooks/useNextMessage";
 import { useShellSettings } from "../../chat-shell/model/shellSettings";
-import { getComposerDraft, setComposerDraft, setComposerFiles } from "../model/draftCache";
+import { getComposerDraft, getComposerFiles, setComposerDraft, setComposerFiles } from "../model/draftCache";
 import {
   defaultModelId, resolveModel } from "../model/models";
 import { isAstraModel } from "../model/astraWelcome";
@@ -187,7 +188,8 @@ export type SessionPaneProps = {
     sessionId: string,
     text: string,
     attachments: Attachment[],
-    options?: ComposerTurnOptions,
+    /** `keyAnswer`: a key card answers the agent. The person said nothing about an open step. */
+    options?: ComposerTurnOptions & { keyAnswer?: true },
   ) => boolean | void;
   onSaveDraft: (
     sessionId: string,
@@ -831,6 +833,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
     session,
     cwd: workCwd,
     on: useShellSettings().guess && visible && !remote,
+    written: () => !!getComposerDraft(session.id) || getComposerFiles(session.id).length > 0 || !!session.inboxCard || !!session.noteCard || !!session.handoffCard,
   });
   // [w3-a] body
   // [w3-b] body
@@ -1050,7 +1053,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
       children={
         <>
           {aboveComposer}
-          <KeyCards chat={session.id} onAnswer={(text) => onSubmit(session.id, text, [])} />
+          <KeyCards chat={session.id} onAnswer={(text) => onSubmit(session.id, text, [], { keyAnswer: true })} />
           <ElsewhereLine sessionId={session.id} />
           <StaleInstructionsLine
             session={session}
@@ -1348,6 +1351,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
                     agentCount={agentCount}
                     waitingMessages={
                       session.queuedMessages?.length ? (
+                        <KeyGuard canSave={!remote}>
                         <WaitingBubbles
                           messages={session.queuedMessages}
                           status={session.queueStatus}
@@ -1372,6 +1376,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
                           onOpenFile={onOpenFile}
                           onLeave={focusMessageBox}
                         />
+                        </KeyGuard>
                       ) : undefined
                     }
                     turnRewind={turnRewind}

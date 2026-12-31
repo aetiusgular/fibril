@@ -8,7 +8,8 @@ const windowOf = () => { vi.resetModules(); return import("./putAside"); };
 
 it("gives a pasted picture back in another window of the running app", async () => {
   const one = await windowOf();
-  expect(one.putAside("look at this", [pasted])).toBeNull();
+  // The box writes a pasted picture to disk first (Composer.aside.test.ts), so it has a path here.
+  expect(one.putAside("look at this", [{ ...pasted, path: "/tmp/fibril-attachments/pasted.png" }])).toBeNull();
   const two = await windowOf();
   const [taken] = two.asideMessages();
   const back = two.asideFiles(taken);

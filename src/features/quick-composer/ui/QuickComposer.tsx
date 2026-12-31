@@ -50,6 +50,8 @@ import { Popover } from "../../../shared/ui/Popover";
 import { AttachmentChip } from "../../sessions/ui/AttachmentChip";
 import { quickLaunchAttachments } from "../model/quickAttachments";
 import { useQuickAttachments } from "./useQuickAttachments";
+import { KeyGuard } from "../../private-keys/KeyGuard";
+import { isRemoteProjectPath } from "../../projects/model/recents";
 import { HarnessIcon } from "../../sessions/ui/HarnessIcon";
 import { QuickModelSelector } from "./QuickModelSelector";
 import { QuickPermissionIcon, QuickPermissions } from "./QuickPermissions";
@@ -645,6 +647,7 @@ export function QuickComposer({ onShown }: { onShown: () => void }) {
           ))}
         </div>
       ) : null}
+      <KeyGuard canSave={!cwd || !isRemoteProjectPath(cwd)}>
       <div className="relative shrink-0">
         <div
           ref={highlightRef}
@@ -707,6 +710,7 @@ export function QuickComposer({ onShown }: { onShown: () => void }) {
           className="composer-field scrollbar-none relative block w-full resize-none bg-transparent pl-5 pr-9 pt-4 pb-2 text-[16px] leading-6 outline-none select-text"
         />
       </div>
+      </KeyGuard>
 
       {attachments.files.length && !attachmentsSupported ? (
         <p role="alert" className="px-5 pb-2 text-xs text-amber-400">

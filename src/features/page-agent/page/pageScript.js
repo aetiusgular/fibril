@@ -238,9 +238,10 @@
     return el;
   }
   const kindOf = (el) => roleOf(el, getComputedStyle(el)) || el.localName;
-  const say = (el) => {
+  /** `typed`: its words are what the person typed, so only its label is said. */
+  const say = (el, typed = false) => {
     const role = kindOf(el);
-    const name = nameOf(el, role) || (SAYS_ITSELF.has(role) ? "" : wordsOf(el));
+    const name = typed ? label(el) : nameOf(el, role) || (SAYS_ITSELF.has(role) ? "" : wordsOf(el));
     return `${role === "clickable" ? "" : `${role} `}${name ? quote(cut(name, 60)) : ""}`.trim() || role;
   };
   const owns = (el, hit) => {
@@ -529,19 +530,21 @@
   function pathTo(el) {
     const parts = [];
     for (let at = el; at && at.nodeType === 1 && parts.length < 5; at = at.parentElement) {
-      if (at.id && !/\d{3}|[:]/.test(at.id)) { parts.unshift(`#${CSS.escape(at.id)}`); break; }
+      if (at.id && at.id.length <= 80 && !/\d{3}|[:]/.test(at.id)) { parts.unshift(`#${CSS.escape(at.id)}`); break; }
       if (at === document.body || at === document.documentElement) break;
       const names = [...at.classList].filter((name) => /^[a-z][\w-]*$/i.test(name)).slice(0, 3).map((name) => `.${name}`).join("");
       const same = at.parentElement ? [...at.parentElement.children].filter((one) => one.localName === at.localName) : [];
       parts.unshift(`${at.localName}${names}${same.length > 1 ? `:nth-of-type(${same.indexOf(at) + 1})` : ""}`);
     }
-    return parts.join(" > ");
+    return cut(parts.join(" > "), 400);
   }
+  const withAll = (el) => [el, ...el.querySelectorAll("*")];
   /** Its own tag and what is in it, without what was typed into its fields. */
   function codeOf(el) {
     const copy = el.cloneNode(true);
-    for (const one of [copy, ...copy.querySelectorAll("*")]) {
-      if (["script", "style"].includes(one.localName)) one.textContent = "";
+    const own = withAll(el);
+    for (const [at, one] of withAll(copy).entries()) {
+      if (["script", "style"].includes(one.localName) || own[at].isContentEditable) one.textContent = "";
       if (one.localName === "input" || one.localName === "textarea") { one.removeAttribute("value"); if (one.localName === "textarea") one.textContent = ""; }
       for (const name of ["src", "href", "srcset", "poster", "d"]) if ((one.getAttribute(name) || "").length > 120) one.setAttribute(name, "\u2026");
     }
@@ -566,7 +569,7 @@
     take(el) {
       const style = getComputedStyle(el);
       const box = el.getBoundingClientRect();
-      this.done = { what: cut(say(el), 90), path: pathTo(el), code: codeOf(el), look: `${Math.round(box.width)} by ${Math.round(box.height)}, color ${style.color}, background ${style.backgroundColor}, font ${style.fontSize} ${style.fontWeight}` };
+      this.done = { what: cut(say(el, withAll(el).some((one) => one.isContentEditable)), 90), path: pathTo(el), code: codeOf(el), look: `${Math.round(box.width)} by ${Math.round(box.height)}, color ${style.color}, background ${style.backgroundColor}, font ${style.fontSize} ${style.fontWeight}` };
       this.stop();
     },
   };

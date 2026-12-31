@@ -11,11 +11,11 @@ type Tell = (chat: string, text: string, requestId: string) => Promise<boolean>;
 
 /**
  * Looks at one pull request, and tells its chat what is new. What the chat did
- * not take is told the next time. Without `me`, the login on GitHub, the
- * thread's own `viewer` counts, when it has one.
+ * not take is told the next time. `viewer` is
+ * the login that gh writes as.
  */
-export async function lookAt(watch: PrWatch, tell: Tell, me = ""): Promise<void> {
-  const [checks, thread]: [Awaited<ReturnType<typeof fetchGithubPrChecks>>, Awaited<ReturnType<typeof githubWorkItemThread>> & { viewer?: string }] = await Promise.all([
+export async function lookAt(watch: PrWatch, tell: Tell): Promise<void> {
+  const [checks, thread] = await Promise.all([
     fetchGithubPrChecks(watch.cwd, watch.repo, watch.number),
     githubWorkItemThread(watch.cwd, watch.repo, "pr", watch.number, { force: true }),
   ]);
@@ -24,7 +24,7 @@ export async function lookAt(watch: PrWatch, tell: Tell, me = ""): Promise<void>
   if (!now || now.chat !== watch.chat) return;
   const { autoFix, fixAttempts, lastFixedHead } = prBarSettings(watch);
   // Another window may have told since.
-  const news = newsOf(checks, thread, now.seen, { me: me || thread.viewer, fixes: autoFix && (fixAttempts < MAX_FIX_ATTEMPTS || lastFixedHead === checks.headOid) });
+  const news = newsOf(checks, thread, now.seen, { me: thread.viewer, fixes: autoFix && (fixAttempts < MAX_FIX_ATTEMPTS || lastFixedHead === checks.headOid) });
   if (!news.lines.length) return keepSeen(watch, news.seen, false);
   const last = news.over || now.told + 1 >= MOST_TOLD;
   // The same news has the same ID in every window, so the chat takes it once.
@@ -34,15 +34,15 @@ export async function lookAt(watch: PrWatch, tell: Tell, me = ""): Promise<void>
   else keepSeen(watch, news.seen, true);
 }
 
-export function usePrWatches(tell: Tell, me?: string) {
-  const now = useRef({ tell, me });
-  now.current = { tell, me };
+export function usePrWatches(tell: Tell) {
+  const now = useRef(tell);
+  now.current = tell;
   useEffect(() => {
     let busy = false;
     const look = async () => {
       if (busy || !outboundCallAllowed("github-lookups")) return;
       busy = true;
-      for (const watch of prWatches()) await lookAt(watch, (...args) => now.current.tell(...args), now.current.me).catch((error) => console.debug("[fibril] pull request", error));
+      for (const watch of prWatches()) await lookAt(watch, (...args) => now.current(...args)).catch((error) => console.debug("[fibril] pull request", error));
       busy = false;
     };
     const first = window.setTimeout(look, 20_000);

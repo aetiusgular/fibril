@@ -345,7 +345,7 @@ export function UsageSettings({ providers, projectOf }: { providers: readonly Ra
         </div>
       ) : null}
       {models.some((row) => !row.local) ? (
-        table ? <p className="border-t border-cs-line pt-3 text-[13px] text-cs-muted">Together {dollars(total)}{models.some((row) => !row.local && row.usd === null) ? ", without the models that have no price" : ""}. This is what the same tokens cost at API prices, not what your plan charges.</p>
+        table ? <p className="border-t border-cs-line pt-3 text-[13px] text-cs-muted">{models.some((row) => !row.local && row.usd !== null) ? `Together ${dollars(total)}${models.some((row) => !row.local && row.usd === null) ? ", without the models that have no price" : ""}. This is what the same tokens cost at API prices, not what your plan charges.` : "No price is known for these models."}</p>
           : <button type="button" disabled={prices === "loading"} onClick={estimate} title="Reads LiteLLM's public price list from GitHub. Nothing about your use is sent." className="mt-3 h-8 cursor-default rounded-lg bg-cs-raised px-3 text-[13px] outline-none hover:bg-cs-selected focus-visible:ring-2 focus-visible:ring-cs-local disabled:opacity-50">{prices === "loading" ? "Reading prices…" : "Estimate the cost at API prices"}</button>
       ) : null}
       {priceError ? <p role="alert" className="pt-2 text-[13px] text-cs-bad">{priceError}</p> : null}

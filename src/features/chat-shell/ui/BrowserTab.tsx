@@ -301,7 +301,7 @@ export function BrowserTab({ id, start, visible, focused }: { id: string; start:
     return () => { window.removeEventListener("keydown", onKey, true); URL.revokeObjectURL(picture.url); };
   }, [picture]);
   /** `true` while the person looks for what to point at, and then what it was. */
-  const [point, setPoint] = useState<true | Picked | null>(null);
+  const [point, setPoint] = useState<true | (Picked & { url: string }) | null>(null);
   const [wish, setWish] = useState("");
   const [sizes, setSizes] = useState<{ x: number; y: number } | null>(null);
   const pointing = point === true;
@@ -315,7 +315,12 @@ export function BrowserTab({ id, start, visible, focused }: { id: string; start:
         if (!mark) mark = (await callPage(id, { do: "pick" })).mark;
         const told = await callPage(id, { do: "picked" });
         if (gone) return;
-        if (told.picked) return setPoint(told.picked);
+        if (told.picked) {
+          const { what, path, code, look: looks } = told.picked;
+          // On Windows the script shares the page's world, so a page can answer for it.
+          if ([what, path, code, looks, told.url].some((part) => typeof part !== "string")) throw new Error("The page gave an answer that makes no sense.");
+          return setPoint({ what, path, code, look: looks, url: told.url });
+        }
         // Another page has come meanwhile, which knows nothing of it.
         if (told.mark !== mark) mark = "";
         else if (told.stopped) return setPoint(null);
@@ -335,7 +340,7 @@ export function BrowserTab({ id, start, visible, focused }: { id: string; start:
   const hand = (event: FormEvent) => {
     event.preventDefault();
     if (!point || point === true) return;
-    shell.current?.handToChat({ files: [], text: pointedText(here, point, wish) });
+    shell.current?.handToChat({ files: [], text: pointedText(point.url || here, point, wish) });
     setPoint(null);
     setWish("");
   };

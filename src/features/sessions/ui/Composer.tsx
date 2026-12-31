@@ -284,12 +284,13 @@ import { PickUpMenuItem } from "../../session-import/ui/PickUpMenuItem";
 import { PickUpSessionPopover } from "../../session-import/ui/PickUpSessionPopover";
 import { harnessOffersPickUp, type PickUpTarget } from "../../session-import/model/pickUp";
 import { MOD } from "../../../platform/tauri/platform";
-import { COMPARE_COMMAND, isModelMention, modelsAsFiles, namedModels, type NamedModel, rankModels } from "../../model-handoff/model/modelMentions";
+import { COMPARE_COMMAND, consumeCompareCommand, isModelMention, modelsAsFiles, namedModels, type NamedModel, rankModels } from "../../model-handoff/model/modelMentions";
 import { subscribeModels } from "../model/models";
 import { asideFiles, type Aside, dropAside, putAside } from "../model/putAside";
 import { detectPastedSecrets } from "../../private-keys/pastedSecret";
 import { type HeldKeys, PastedKeys } from "../../private-keys/PastedKeys";
 import { AsideMessages } from "./AsideMessages";
+import { storeQuickAttachments } from "../../quick-composer/model/quickAttachments";
 import { SuggestedPromptChips } from "../../suggested-prompts/ui/SuggestedPromptChips";
 import type { SuggestedPrompt } from "../../suggested-prompts/model/suggestions";
 import { helperRouteForSession } from "../../../integrations/harness/core/helperPrompt";
@@ -335,6 +336,7 @@ function useListSide(box: RefObject<HTMLElement | null>, open: boolean): string 
 
 /** Characters from which a pasted text goes along as a file. Cmd+Shift+V keeps it as text. */
 const LONG_PASTE = 32 * 1024;
+const STILL_READING = "A file is still being read. Try again in a moment.";
 
 type PlusLeaf = "connectors" | "tool-access" | "skills" | "plugins" | "pick-up";
 
@@ -952,6 +954,7 @@ export function Composer({
   );
   const mentionIndexRef = useRef<MentionIndex>(mentionIndex);
   mentionIndexRef.current = mentionIndex;
+  const comparing = consumeCompareCommand(draft).matched;
   const rankedFiles = useMemo(() => {
     if (!mentionOpen) return [];
     const fileHits = looksLikeProject(executionCwd)
@@ -965,8 +968,12 @@ export function Composer({
       ? rankNoteFiles(notes, mention?.query ?? "")
       : [];
     const seen = new Set(noteHits.map((file) => file.path));
-    return [...rankModels(models, mention?.query ?? ""), ...noteHits, ...fileHits.filter((file) => !seen.has(file.path))];
-  }, [executionCwd, files, mention?.query, mentionOpen, models, notes, notesEnabled]);
+    // After /compare a bare @ asks for a model.
+    const modelHits = comparing && !mention?.query.trim()
+      ? modelsAsFiles(models).slice(0, 30).map((file) => ({ ...file, score: 0, positions: [] }))
+      : rankModels(models, mention?.query ?? "");
+    return [...modelHits, ...noteHits, ...fileHits.filter((file) => !seen.has(file.path))];
+  }, [comparing, executionCwd, files, mention?.query, mentionOpen, models, notes, notesEnabled]);
 
   const syncHasValue = useCallback(
     (text: string, files: Attachment[]) => {
@@ -2029,7 +2036,7 @@ export function Composer({
     if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "s") {
       e.preventDefault();
       e.stopPropagation();
-      if (!navigationEmpty) setAside();
+      if (!navigationEmpty) void setAside();
       return;
     }
 
@@ -2068,7 +2075,7 @@ export function Composer({
       // A first message with Cmd or Ctrl starts its chat, and leaves you in the next new one.
       const another = (e.metaKey || e.ctrlKey) && !sessionUsed && !busy && !!shellContext && !!(e.currentTarget.value.trim() || attachments.length);
       void submit(e.currentTarget.value)?.then(() => {
-        if (another && !ref.current?.value) shellContext.newChatLike(cwd ?? "");
+        if (another && !ref.current?.value && !attachmentsRef.current.length) shellContext.newChatLike(cwd ?? "");
       });
     }
   };
@@ -2111,7 +2118,7 @@ export function Composer({
     setPasteError(null);
     const asIs = plainPaste.current;
     plainPaste.current = false;
-    const found = asIs || remote ? null : detectPastedSecrets(e.clipboardData.getData("text/plain"));
+    const found = asIs ? null : detectPastedSecrets(e.clipboardData.getData("text/plain"));
     if (found) {
       e.preventDefault();
       setHeldKeys((held) => [...held, ...found.secrets.filter((one) => !held.some((other) => other.value === one.value))]);
@@ -2139,7 +2146,10 @@ export function Composer({
     }
     const long = e.clipboardData.getData("text/plain");
     // So long a text buries the message, and would be read again with every turn.
-    if (!asIs && attachmentsSupported && long.length > LONG_PASTE && e.clipboardData.files.length === 0) {
+    // A command takes it as words: a file would send a /btw to the main agent.
+    const command = /^\s*\/(\S+)\s/.exec(`${e.currentTarget.value.slice(0, e.currentTarget.selectionStart)} `)?.[1].toLowerCase();
+    const forCommand = !!command && (command === "btw" || skillNames.has(command));
+    if (!asIs && !forCommand && attachmentsSupported && long.length > LONG_PASTE && e.clipboardData.files.length === 0) {
       e.preventDefault();
       const generation = pasteGenerationRef.current;
       rememberAttachmentRead(attachmentsFromFiles([new File([long], "pasted-text.txt", { type: "text/plain" })]).then((made) => {
@@ -2228,9 +2238,27 @@ export function Composer({
   };
   const guess = !busy && !disabled && navigationEmpty ? nextMessage : null;
   /** Puts what is written aside and empties the box, unless it could not be kept. */
-  const setAside = (): boolean => {
+  const setAside = async (): Promise<boolean> => {
     if (resendEdited) { setPasteError("You are changing a message you sent. Finish that first."); return false; }
-    if (pasteFlightRef.current) { setPasteError("A file is still being read. Try again in a moment."); return false; }
+    if (pasteFlightRef.current) { setPasteError(STILL_READING); return false; }
+    if (attachmentsRef.current.some((file) => !file.path)) {
+      // Another window, and this one after a restart, know a file only by its path.
+      const generation = pasteGenerationRef.current;
+      const writing = storeQuickAttachments(attachmentsRef.current);
+      rememberAttachmentRead(writing.then(() => undefined));
+      const flight = pasteFlightRef.current;
+      try {
+        const stored = await writing;
+        if (pasteGenerationRef.current !== generation) return false;
+        attachmentsRef.current = attachmentsRef.current.map((file) => stored.find((one) => one.id === file.id) ?? file);
+        setAttachments(attachmentsRef.current);
+      } catch (reason) {
+        if (pasteGenerationRef.current === generation) setPasteError(`A pasted file could not be written to disk, so the message stays here. ${reason instanceof Error ? reason.message : String(reason)}`);
+        return false;
+      }
+      // Something more was attached meanwhile.
+      if ((pasteFlightRef.current && pasteFlightRef.current !== flight) || attachmentsRef.current.some((file) => !file.path)) { setPasteError(STILL_READING); return false; }
+    }
     const problem = putAside(ref.current?.value ?? "", attachmentsRef.current);
     setPasteError(problem);
     if (problem) return false;
@@ -2239,9 +2267,15 @@ export function Composer({
     restoreDraft("", []);
     return true;
   };
-  const takeAside = (one: Aside) => {
-    if ((ref.current?.value.trim() || attachmentsRef.current.length > 0) && !setAside()) return;
+  const takeAside = async (one: Aside) => {
+    if (pasteFlightRef.current) { setPasteError(STILL_READING); return; }
     const kept = asideFiles(one);
+    if ((ref.current?.value.trim() || attachmentsRef.current.length > 0) && !(await setAside())) return;
+    if (!attachmentsSupported && ("files" in kept ? kept.files : kept.paths).length) {
+      restoreDraft(one.text, []);
+      setPasteError(`${HARNESS_TITLE[harness]} takes no files here. The message stays put aside with its files.`);
+      return;
+    }
     pasteGenerationRef.current += 1;
     const generation = pasteGenerationRef.current;
     restoreDraft(one.text, "files" in kept ? kept.files : []);
@@ -2816,8 +2850,8 @@ export function Composer({
             />
           ) : null}
 
-          {heldKeys.length ? <PastedKeys key={heldKeys.length} keys={heldKeys} onInsert={(text) => { setHeldKeys([]); writeHere(text); }} onDrop={() => setHeldKeys([])} /> : null}
-          {!compact ? <AsideMessages onTake={takeAside} /> : null}
+          {heldKeys.length ? <PastedKeys keys={heldKeys} canSave={!remote} onInsert={(text, used) => { setHeldKeys((held) => held.filter((one) => !used.includes(one))); writeHere(text); }} onDrop={() => setHeldKeys([])} /> : null}
+          {!compact ? <AsideMessages onTake={(one) => void takeAside(one)} /> : null}
 
           {attachments.length > 0 ? (
             <div className="flex flex-wrap gap-1.5 px-3 pt-2">
@@ -3146,7 +3180,7 @@ export function Composer({
                         label="Put aside"
                         hint={navigationEmpty ? "Write something first" : `Keeps this message for later and empties the box (${MOD}S)`}
                         disabled={navigationEmpty}
-                        onClick={() => { closePlus(); setAside(); }}
+                        onClick={() => { closePlus(); void setAside(); }}
                       />,
                       !remote ? (
                         <PlusRow

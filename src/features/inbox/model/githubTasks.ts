@@ -132,6 +132,8 @@ export type GithubWorkItemThread = {
   reviewDecision: string;
   baseRefName: string;
   headRefName: string;
+  /** The login that gh uses, for a pull request. */
+  viewer?: string;
 };
 
 export type GithubPrFile = {

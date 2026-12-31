@@ -1057,6 +1057,8 @@ type SubmitOptions = ComposerTurnOptions & {
   followsUp?: boolean;
   /** Holds what somebody else wrote, such as an issue's title: a name in it gives no model any work. */
   othersWords?: boolean;
+  /** Says how a key card was answered, and answers nothing else that is open. */
+  keyAnswer?: true;
   onSettled?: (outcome: ControlOutcome) => void;
   /** Generate a fresh title even when this is not the session's first turn. */
   refreshTitle?: boolean;
@@ -6917,7 +6919,7 @@ function Workspace({
         // end (a dev server), waiting for the end would park it for good.
         // What the person writes at a question is their answer: the step is not
         // done, and the agent reads why.
-        const asked = options?.appRequestId || options?.managed || options?.queuedMessageId || rawCommand ? null : openApproval(current.blocks);
+        const asked = options?.appRequestId || options?.managed || options?.queuedMessageId || options?.keyAnswer || rawCommand ? null : openApproval(current.blocks);
         if (asked !== null) onApprovalRef.current(sessionId, asked, "deny");
         const soon =
           canSteerHarness(current.harness) &&

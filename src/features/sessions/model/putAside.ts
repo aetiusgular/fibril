@@ -3,8 +3,8 @@ import type { Attachment } from "./session";
 
 /**
  * Messages put aside for later: written, not sent, and out of the box. One
- * list for every chat, kept over a restart. Files come back from their paths;
- * a pasted picture lasts as long as the app runs.
+ * list for every chat, kept over a restart. Files come back from their paths,
+ * so the message box writes a pasted picture to disk before it puts it here.
  */
 export type Aside = { id: string; text: string; files: string[]; at: number };
 const KEY = "fibril.aside";

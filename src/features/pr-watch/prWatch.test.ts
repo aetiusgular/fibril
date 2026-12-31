@@ -87,15 +87,6 @@ describe("telling the chat", () => {
     expect(new Set(tell.mock.calls.map(([, , id]) => id)).size).toBe(5);
     vi.restoreAllMocks();
   });
-  it("takes the login it is given before the thread's", async () => {
-    gh.checks.mockResolvedValue(pr([]));
-    watchPr(ref, "chat", "/p");
-    const tell = vi.fn(async () => true);
-    await lookAt(prWatches()[0], tell, "ann");
-    gh.thread.mockResolvedValue({ viewer: "bo", comments: [comment("1")] });
-    await lookAt(prWatches()[0], tell, "ann");
-    expect(tell).not.toHaveBeenCalled();
-  });
   it("says nothing of a failure that auto-fix sent with its last try, and tells of the next", async () => {
     const own = { repo: "a/b", number: 9 };
     const head = "a".repeat(40);

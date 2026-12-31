@@ -20,7 +20,8 @@ beforeEach(() => {
 });
 afterEach(() => { act(() => root.unmount()); vi.useRealTimers(); vi.unstubAllGlobals(); });
 const blocks = [{ id: "1", role: "user", text: "Fix it" }, { id: "2", role: "assistant", text: "Fixed" }];
-function Probe({ session, on }: { session: Session; on: boolean }) { shown = useNextMessage({ session, cwd: "/a", on }); return null; }
+let holds = false;
+function Probe({ session, on }: { session: Session; on: boolean }) { shown = useNextMessage({ session, cwd: "/a", on, written: () => holds }); return null; }
 const draw = async (busy: boolean, id = "a", on = true) => {
   await act(async () => root.render(createElement(Probe, { on, session: { id, busy, blocks, harness: "pi", cwd: "/a" } as unknown as Session })));
   await act(async () => vi.advanceTimersByTimeAsync(400));
@@ -58,4 +59,15 @@ it("asks nothing when it is off, when the agent cannot, or when another chat cam
   await draw(true, "b");
   await draw(false, "b");
   expect(helper.runHelperPrompt).not.toHaveBeenCalled();
+});
+
+it("asks nothing while the box holds words, and again once it is empty", async () => {
+  holds = true;
+  await draw(true);
+  await draw(false);
+  expect(helper.runHelperPrompt).not.toHaveBeenCalled();
+  holds = false;
+  await draw(true);
+  await draw(false);
+  expect(helper.runHelperPrompt).toHaveBeenCalledTimes(1);
 });

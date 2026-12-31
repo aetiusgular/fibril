@@ -7,12 +7,14 @@ import { mayGuessNext, NEXT_TIMEOUT_MS, nextMessagePrompt, readNextMessage } fro
  * What the person may write next, for the empty message box. Asked for once,
  * when a turn ends in a chat on screen, from the chat's own agent and account.
  */
-export function useNextMessage({ session, cwd, on }: { session: Session; cwd: string; on: boolean }): string | null {
+export function useNextMessage({ session, cwd, on, written }: { session: Session; cwd: string; on: boolean; /** Whether the message box holds something, so that no guess would show. */ written?: () => boolean }): string | null {
   const [guess, setGuess] = useState<{ chat: string; text: string } | null>(null);
   const busy = !!session.busy;
   const was = useRef({ chat: session.id, busy });
   const now = useRef(session);
   now.current = session;
+  const holds = useRef(written);
+  holds.current = written;
   useEffect(() => {
     const ended = was.current.chat === session.id && was.current.busy && !busy;
     was.current = { chat: session.id, busy };
@@ -21,6 +23,7 @@ export function useNextMessage({ session, cwd, on }: { session: Session; cwd: st
     const stop = new AbortController();
     // The last words of a turn may still be on their way.
     const timer = window.setTimeout(() => {
+      if (document.hidden || holds.current?.()) return;
       const { blocks } = now.current;
       const route = helperRouteForSession({ ...now.current, cwd });
       if (!mayGuessNext(now.current) || !canRunHelper(route)) return;

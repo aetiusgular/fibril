@@ -1418,6 +1418,8 @@ pub struct GitHubWorkItemThread {
     pub review_decision: String,
     pub base_ref_name: String,
     pub head_ref_name: String,
+    /// The login that `gh` uses, for a pull request.
+    pub viewer: String,
 }
 
 /// Conversation for the inbox detail pane: comments, reviews, and review threads.
@@ -3617,6 +3619,7 @@ query InboxIssueThread($owner: String!, $name: String!, $number: Int!) {
 
 const GITHUB_PR_THREAD_QUERY: &str = r#"
 query InboxPullRequestThread($owner: String!, $name: String!, $number: Int!) {
+  viewer { login }
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
       reviewDecision
@@ -3912,6 +3915,8 @@ struct GithubGraphqlError {
 
 #[derive(Deserialize)]
 struct GithubGraphqlData {
+    #[serde(default)]
+    viewer: Option<GithubGraphqlActor>,
     repository: Option<GithubGraphqlRepository>,
 }
 
@@ -4058,7 +4063,12 @@ fn parse_github_work_item_thread(json: &str, kind: &str) -> Result<GitHubWorkIte
         .map(|error| error.message.trim())
         .find(|message| !message.is_empty())
         .map(str::to_string);
-    let Some(repository) = envelope.data.and_then(|data| data.repository) else {
+    let (viewer, repository) = envelope
+        .data
+        .map(|data| (data.viewer, data.repository))
+        .unwrap_or_default();
+    let viewer = viewer.map(|actor| actor.login).unwrap_or_default();
+    let Some(repository) = repository else {
         return Err(graphql_error.unwrap_or_else(|| "GitHub item not found".into()));
     };
 
@@ -4147,6 +4157,7 @@ fn parse_github_work_item_thread(json: &str, kind: &str) -> Result<GitHubWorkIte
         review_decision,
         base_ref_name,
         head_ref_name,
+        viewer,
     })
 }
 
@@ -10604,6 +10615,7 @@ mod tests {
     fn parse_github_work_item_thread_merges_conversation() {
         let json = r#"{
             "data": {
+                "viewer": {"login": "tony"},
                 "repository": {
                     "pullRequest": {
                         "reviewDecision": "APPROVED",
@@ -10706,6 +10718,7 @@ mod tests {
         }"#;
         let thread = parse_github_work_item_thread(json, "pr").unwrap();
         assert!(thread.truncated);
+        assert_eq!(thread.viewer, "tony");
         assert_eq!(thread.review_decision, "APPROVED");
         assert_eq!(thread.base_ref_name, "main");
         assert_eq!(thread.head_ref_name, "agent-terminal");

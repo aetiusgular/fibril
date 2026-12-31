@@ -342,8 +342,10 @@ pub fn usage_turns(store: State<'_, SessionStore>, since: i64) -> Result<Vec<Usa
 }
 
 fn list_usage(conn: &Connection, since: i64) -> rusqlite::Result<Vec<UsageTurn>> {
+    // A forked chat has the turns before the fork too, with the same start,
+    // model and tokens. They count once, whichever of the chats is still there.
     let mut query = conn.prepare(
-        "SELECT cwd, harness, model, at, input + output + cache_write, input, output, cache_read, cache_write FROM (
+        "SELECT MIN(cwd), harness, model, at, input + output + cache_write, input, output, cache_read, cache_write FROM (
           SELECT cwd, harness, model, at, output, cache_read, cache_write,
                  -- Codex counts what came from the cache as input too.
                  CASE WHEN harness = 'codex' THEN MAX(input - cache_read, 0) ELSE input END AS input
@@ -358,7 +360,8 @@ fn list_usage(conn: &Connection, since: i64) -> rusqlite::Result<Vec<UsageTurn>>
                   CAST(COALESCE(json_extract(b.value, '$.turnMetrics.cacheWriteTokens'), 0) AS INTEGER) AS cache_write
              FROM sessions s, json_each(CASE WHEN json_valid(s.blocks_json) THEN s.blocks_json ELSE '[]' END) b
             WHERE s.updated_at >= ?1 AND json_extract(b.value, '$.turnMetrics') IS NOT NULL
-         )) WHERE at >= ?1 AND input + output + cache_read + cache_write > 0 ORDER BY at",
+         )) WHERE at >= ?1 AND input + output + cache_read + cache_write > 0
+           GROUP BY at, harness, model, input, output, cache_read, cache_write ORDER BY at",
     )?;
     let rows = query.query_map(params![since], |row| {
         Ok(UsageTurn {
@@ -2952,6 +2955,35 @@ mod tests {
         );
         assert_eq!((turns[0].input, turns[0].cache_read), (100, 9000));
         assert_eq!((turns[2].input, turns[2].cache_read), (100, 900));
+    }
+
+    #[test]
+    fn usage_counts_the_turns_a_fork_copied_once() {
+        let store = SessionStore::open_in_memory().unwrap();
+        let conn = store.conn.lock().unwrap();
+        let first = r#"{"role":"user","startedAt":2000,"turnMetrics":{"inputTokens":100,"outputTokens":5}}"#;
+        let own = r#"{"role":"user","startedAt":2500,"turnMetrics":{"inputTokens":100,"outputTokens":5}}"#;
+        let add = |id: &str, model: &str, blocks: String| {
+            conn.execute(
+                "INSERT INTO sessions (id, cwd, harness, model, runtime_mode, title, blocks_json, created_at, updated_at)
+                 VALUES (?1, '/repo', 'claude', ?2, 'supervised', 't', ?3, 1, 3000)",
+                params![id, model, blocks],
+            )
+            .unwrap();
+        };
+        let starts = || {
+            let turns = list_usage(&conn, 1000).unwrap();
+            turns.iter().map(|turn| turn.at).collect::<Vec<_>>()
+        };
+        add("source", "claude:opus", format!("[{first}]"));
+        add("fork", "claude:opus", format!("[{first},{own}]"));
+        assert_eq!(starts(), [2000, 2500]);
+        // Another model that began in the same moment is a turn of its own.
+        add("other", "claude:haiku", format!("[{first}]"));
+        assert_eq!(starts(), [2000, 2000, 2500]);
+        conn.execute("DELETE FROM sessions WHERE id IN ('source', 'other')", [])
+            .unwrap();
+        assert_eq!(starts(), [2000, 2500]);
     }
 
     #[test]

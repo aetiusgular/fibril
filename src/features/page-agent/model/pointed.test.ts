@@ -16,3 +16,9 @@ it("keeps what a page says in code marks, so that it names no file and closes no
   expect(text).toContain("````html");
   expect(withoutCode(text)).not.toContain("@");
 });
+
+it("drops every letter that no font draws, and leaves the person's own words", () => {
+  const unseen = "\u00ad\u034f\u115f\u200d\u2064\u3164\ufe0f\ufeff\ufffa\u{e0041}\u{e0100}\u0007";
+  const text = pointedText(`http://x/${unseen}`, { what: `a${unseen}`, path: `b${unseen}`, code: `c${unseen}\n\td é 漢`, look: `e${unseen}` }, "👨‍👩‍👧 here");
+  expect(text).toBe("👨‍👩‍👧 here\n\nThis is about `a` at `b` on `http://x/` (`e`):\n\n```html\nc\n\td é 漢\n```\n");
+});

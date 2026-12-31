@@ -38,7 +38,8 @@ export function costByModel(turns: readonly UsageTurn[], prices: RateTable | nul
     if (prices && !mine) {
       let name = names.get(turn.model);
       if (name === undefined) names.set(turn.model, (name = priceNames(turn.model).find((one) => lookupRate(prices, one)) ?? null));
-      const cost = name && priceUsageWithCacheSavings(prices, { model: name, speed: "standard", reportedCostUsd: null, totals: { uncachedInputTokens: turn.input, cachedInputTokens: turn.cacheRead, cacheCreationTokens: turn.cacheWrite, outputTokens: turn.output, reasoningTokens: 0 } });
+      // The size of each request is not known, only their sum: `Infinity` keeps to the base price.
+      const cost = name && priceUsageWithCacheSavings(prices, { model: name, speed: "standard", modelCalls: Infinity, reportedCostUsd: null, totals: { uncachedInputTokens: turn.input, cachedInputTokens: turn.cacheRead, cacheCreationTokens: turn.cacheWrite, outputTokens: turn.output, reasoningTokens: 0 } });
       row.usd = cost && cost.costSource !== "unpriced" && row.usd !== null ? row.usd + cost.costUsd : null;
     }
     rows.set(key, row);
