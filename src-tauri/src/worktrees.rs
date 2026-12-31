@@ -265,6 +265,35 @@ const MADE_AGAIN: &[&str] = &[
     ".gradle",
 ];
 
+/// Of those, the names people give to folders of their own too.
+const BUILT: &[&str] = &["dist", "build", "out"];
+/// What a project is built with.
+const BUILD_FILES: &[&str] = &[
+    "package.json",
+    "deno.json",
+    "Cargo.toml",
+    "Makefile",
+    "makefile",
+    "GNUmakefile",
+    "CMakeLists.txt",
+    "meson.build",
+    "build.gradle",
+    "build.gradle.kts",
+    "pom.xml",
+    "pyproject.toml",
+    "setup.py",
+    "justfile",
+];
+
+/// Whether a build that could make this folder again stands beside it or above.
+fn has_build(root: &Path, folder: &Path) -> bool {
+    folder
+        .ancestors()
+        .skip(1)
+        .take_while(|above| above.starts_with(root))
+        .any(|above| BUILD_FILES.iter().any(|name| above.join(name).is_file()))
+}
+
 fn modified_ms(path: &Path) -> Option<i64> {
     let time = std::fs::metadata(path).ok()?.modified().ok()?;
     let since = time.duration_since(std::time::UNIX_EPOCH).ok()?;
@@ -305,7 +334,9 @@ fn only_here(main: &Path, path: &Path) -> Option<String> {
         let here = path.join(name);
         if last == ".DS_Store"
             || (here.is_dir()
-                && (MADE_AGAIN.contains(&last) || here.join("CACHEDIR.TAG").is_file()))
+                && (here.join("CACHEDIR.TAG").is_file()
+                    || (MADE_AGAIN.contains(&last)
+                        && (!BUILT.contains(&last) || has_build(path, &here)))))
             || last.ends_with(".pyc")
         {
             continue;
@@ -320,7 +351,45 @@ fn only_here(main: &Path, path: &Path) -> Option<String> {
             return Some(format!("{name} is only here, and git ignores it"));
         }
     }
-    None
+    // `status` says nothing of an edit in a file with one of these two marks.
+    let Ok(files) = git_read(path, &["ls-files", "-v", "-z"]) else {
+        return Some("Its state could not be read".into());
+    };
+    files.split('\0').find_map(|entry| {
+        let (mark, name) = entry.split_once(' ')?;
+        let hidden = mark == "S" || mark.starts_with(|c: char| c.is_ascii_lowercase());
+        // A sparse checkout marks the files it leaves out.
+        (hidden && path.join(name).symlink_metadata().is_ok())
+            .then(|| format!("Git was told not to look for changes in {name}"))
+    })
+}
+
+/// Why this worktree stays for a scheduled task, on or off, or nothing.
+fn task_here(conn: &rusqlite::Connection, path: &Path) -> Option<String> {
+    let uses = || -> Result<bool, String> {
+        let mut query = conn
+            .prepare("SELECT definition_json FROM automations")
+            .map_err(|e| e.to_string())?;
+        let rows = query
+            .query_map([], |row| row.get::<_, String>(0))
+            .map_err(|e| e.to_string())?;
+        for row in rows {
+            let raw = row.map_err(|e| e.to_string())?;
+            let task: serde_json::Value = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
+            let folders = ["cwd", "worktreeCwd"].map(|key| task[key].as_str().unwrap_or_default());
+            if folders.iter().any(|folder| {
+                !folder.trim().is_empty() && contains_working_dir(path, &expand_home(folder))
+            }) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    };
+    match uses() {
+        Ok(false) => None,
+        Ok(true) => Some("A scheduled task works in it".into()),
+        Err(_) => Some("The scheduled tasks could not be read".into()),
+    }
 }
 
 /// The worktrees not used since `before`, and which of them can go.
@@ -363,7 +432,7 @@ fn unused(
         } else if tree.branch.is_none() {
             Some("Its commits are on no branch".into())
         } else {
-            only_here(&main, path)
+            task_here(conn, path).or_else(|| only_here(&main, path))
         };
         found.push(UnusedWorktree {
             path: tree.path.clone(),
@@ -927,11 +996,25 @@ fn check_removal(root: &Path, path: &Path, force: bool, has_terminals: bool) -> 
     {
         return Err("This worktree has uncommitted or untracked changes.".into());
     }
+    if !force {
+        let trees = list(root)?;
+        let main = trees.first().ok_or("No working copies found")?;
+        if let Some(keep) = only_here(Path::new(&main.path), Path::new(&tree.path)) {
+            return Err(format!("{keep}."));
+        }
+    }
     Ok(())
 }
 
+/// `root` is the main working copy. Without `force`, what is only in the
+/// worktree is looked for once more: git itself deletes ignored files.
 fn remove(root: &Path, path: &Path, force: bool) -> Result<(), String> {
     let tree = removal_target(root, path)?;
+    if !force {
+        if let Some(keep) = only_here(root, Path::new(&tree.path)) {
+            return Err(format!("{keep}."));
+        }
+    }
     let mut args = vec!["worktree", "remove"];
     if force {
         args.push("--force");
@@ -1114,6 +1197,11 @@ fn remove_with_sessions(
     let ids = session_ids(conn, path)?;
     if !keep_sessions && !ids.is_empty() {
         return Err("Sessions still use this worktree. Move or delete those sessions first (including archived sessions).".into());
+    }
+    if !force {
+        if let Some(keep) = task_here(conn, Path::new(&tree.path)) {
+            return Err(format!("{keep}."));
+        }
     }
     let saved = prepare_removal(conn, Path::new(&tree.path), &main.path, &ids)?;
     // Use the main copy even if Settings was opened directly on the target.
@@ -1999,6 +2087,7 @@ mod tests {
             "CREATE TABLE sessions (id TEXT, cwd TEXT, worktree_cwd TEXT, worktree_removed INTEGER, updated_at INTEGER)",
         )
         .unwrap();
+        crate::automations::ensure_tables(&conn).unwrap();
         let make = |name: &str| {
             let tree = create(&root, name, "main", false, None).unwrap();
             PathBuf::from(tree.path)
@@ -2066,6 +2155,27 @@ mod tests {
         .unwrap();
         assert!(!names(now).contains(&"clean".to_string()));
 
+        // A task that works in it keeps it, also when it is off.
+        assert_eq!(keep(&clean), None);
+        let task = |folder: &str| {
+            conn.execute(
+                "INSERT OR REPLACE INTO automations VALUES ('t', ?1, 0, 0, 0)",
+                [folder],
+            )
+            .unwrap();
+        };
+        let with = |cwd: &Path| {
+            serde_json::json!({ "cwd": path_to_js(&root), "worktreeCwd": path_to_js(cwd) })
+                .to_string()
+        };
+        task(&with(&clean.join("packages")));
+        assert!(keep(&clean).unwrap().contains("task"));
+        task(&with(&root));
+        assert_eq!(keep(&clean), None);
+        task("not json");
+        assert!(keep(&clean).is_some());
+        conn.execute("DELETE FROM automations", []).unwrap();
+
         let elsewhere = repo.0.join("mine");
         git_checked(
             &root,
@@ -2080,6 +2190,85 @@ mod tests {
                 .ours
         };
         assert!(ours("clean") && !ours("mine"));
+    }
+
+    #[test]
+    fn what_came_after_the_search_stops_the_removal() {
+        let repo = repo();
+        let root = repo.0.join("repo");
+        std::fs::write(root.join(".gitignore"), ".env\nnode_modules\n").unwrap();
+        commit_all(&root, "ignore");
+        let tree = create(&root, "late", "main", false, None).unwrap();
+        let path = Path::new(&tree.path);
+        std::fs::create_dir_all(path.join("node_modules")).unwrap();
+        std::fs::write(path.join("node_modules/a.js"), "1").unwrap();
+        assert_eq!(only_here(&root, path), None);
+        std::fs::write(path.join(".env"), "KEY=only-here").unwrap();
+        assert!(check_removal(&root, path, false, false)
+            .unwrap_err()
+            .contains(".env"));
+        assert!(remove(&root, path, false).unwrap_err().contains(".env"));
+        assert!(path.join(".env").exists());
+        // The person was asked about all that is in it.
+        check_removal(&root, path, true, false).unwrap();
+        std::fs::remove_file(path.join(".env")).unwrap();
+        remove(&root, path, false).unwrap();
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn a_folder_named_as_a_build_needs_a_build() {
+        let repo = repo();
+        let root = repo.0.join("repo");
+        std::fs::write(root.join(".gitignore"), "dist\nbuild\nout\n").unwrap();
+        std::fs::create_dir_all(root.join("app/src")).unwrap();
+        std::fs::write(root.join("app/package.json"), "{}").unwrap();
+        std::fs::write(root.join("app/src/a.ts"), "1").unwrap();
+        commit_all(&root, "app");
+        for (folder, stays) in [
+            ("dist", true),
+            ("build", true),
+            ("app/out", false),
+            ("app/src/dist", false),
+        ] {
+            let name = folder.replace('/', "-");
+            let tree = create(&root, &name, "main", false, None).unwrap();
+            let path = Path::new(&tree.path);
+            std::fs::create_dir_all(path.join(folder)).unwrap();
+            std::fs::write(path.join(folder).join("notes.md"), "mine").unwrap();
+            assert_eq!(only_here(&root, path).is_some(), stays, "{folder}");
+        }
+        // A build above the worktree is not the project's.
+        std::fs::write(repo.0.join("package.json"), "{}").unwrap();
+        assert!(!has_build(&root, &root.join("dist")));
+    }
+
+    #[test]
+    fn an_edit_that_git_was_told_not_to_see_keeps_the_worktree() {
+        let repo = repo();
+        let root = repo.0.join("repo");
+        std::fs::write(root.join("config"), "shared").unwrap();
+        commit_all(&root, "config");
+        for (name, on, off) in [
+            ("skip", "--skip-worktree", "--no-skip-worktree"),
+            ("assume", "--assume-unchanged", "--no-assume-unchanged"),
+        ] {
+            let tree = create(&root, name, "main", false, None).unwrap();
+            let path = Path::new(&tree.path);
+            git_checked(path, &["update-index", on, "config"]).unwrap();
+            std::fs::write(path.join("config"), "mine").unwrap();
+            assert!(remove(&root, path, false).unwrap_err().contains("config"));
+            assert!(path.join("config").exists());
+            std::fs::write(path.join("config"), "shared").unwrap();
+            git_checked(path, &["update-index", off, "config"]).unwrap();
+            assert_eq!(only_here(&root, path), None, "{name}");
+        }
+        // A sparse checkout leaves such files out: nothing of them is here.
+        let tree = create(&root, "sparse", "main", false, None).unwrap();
+        let path = Path::new(&tree.path);
+        git_checked(path, &["update-index", "--skip-worktree", "config"]).unwrap();
+        std::fs::remove_file(path.join("config")).unwrap();
+        assert_eq!(only_here(&root, path), None);
     }
 
     // Security fix R6: `list` matches git's English message.

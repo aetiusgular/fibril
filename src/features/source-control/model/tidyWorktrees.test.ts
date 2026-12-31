@@ -21,6 +21,19 @@ it("removes only what is Fibril's, unused, in no open chat and holds nothing", a
   expect(remove.mock.calls).toEqual([["/p", "/w/a", false, true], ["/p", "/w/fails", false, true]]);
 });
 
+it("looks again just before each one, and leaves what may not go any more", async () => {
+  let looks = 0;
+  const open = new Set<string>();
+  invoke.mockImplementation(async (command: string) => {
+    if (command !== "git_worktrees_unused") return undefined;
+    looks += 1;
+    return looks === 1 ? ["/w/used", "/w/file", "/w/chat", "/w/fine"].map((path) => tree(path)) : [tree("/w/file", { keep: ".env is only here" }), tree("/w/chat"), tree("/w/fine")];
+  });
+  const remove = vi.fn(async () => undefined);
+  expect(await tidyWorktrees(["/p"], { days: 14, inUse: (path) => { if (looks > 1) open.add("/w/chat"); return open.has(path); }, remove })).toBe(1);
+  expect(remove.mock.calls).toEqual([["/p", "/w/fine", false, true]]);
+});
+
 it("does nothing unless it was switched on, and never on another machine", async () => {
   const remove = vi.fn();
   expect(await tidyWorktrees(["/p"], { days: 0, inUse: () => false, remove })).toBe(0);

@@ -240,7 +240,7 @@ export function WorktreesPage({
           .
         </p>
       )}
-      {data && worktrees.length && !isRemoteProjectPath(project) ? <UnusedWorktrees key={project} cwd={project} onRemove={onRemove} onRemoved={refresh} /> : null}
+      {data && worktrees.length && !isRemoteProjectPath(project) ? <UnusedWorktrees key={project} cwd={project} liveSessions={liveSessions} onRemove={onRemove} onRemoved={refresh} /> : null}
       <WorktreeSettingsFields />
       {creating && (
         <CreateWorktreeDialog

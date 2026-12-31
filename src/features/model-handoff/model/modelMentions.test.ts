@@ -39,7 +39,12 @@ it("takes one message for several models apart", () => {
   const { matched, text } = consumeCompareCommand("/compare @Haiku-4.5 and @Mistral-5-Nano-rig fix @src/a.ts");
   expect(matched).toBe(true);
   const chosen = modelsIn(text, models);
-  expect(withoutModels("@Haiku-4.5 @Mistral-5-Nano-rig: fix @src/a.ts\n\nand   test", chosen)).toBe(": fix @src/a.ts\n\nand test");
+  expect(withoutModels("@Haiku-4.5 @Mistral-5-Nano-rig: fix @src/a.ts\n\nand   test", chosen)).toBe(": fix @src/a.ts\n\nand   test");
+  // Of the text around a name only the space beside it goes.
+  expect(withoutModels("ask @Haiku-4.5 to fix\tx  = 1", chosen)).toBe("ask to fix\tx  = 1");
+  expect(withoutModels("@Haiku-4.5 @Mistral-5-Nano-rig\n\n    if x:\n        y\n", chosen)).toBe("    if x:\n        y");
+  expect(withoutModels("(@Haiku-4.5) go, @Haiku-4.5.", chosen)).toBe("() go,");
+  expect(withoutModels("@Haiku-4.5", chosen)).toBe("");
   expect(compareProblem(chosen, "x")).toBeNull();
   expect(compareProblem(chosen.slice(1), "x")).toMatch(/two or more/);
   expect(compareProblem(chosen, "")).toMatch(/what the models/);

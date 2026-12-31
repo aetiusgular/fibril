@@ -175,6 +175,17 @@ export const unusedWorktrees = (cwd: string, days: number, now = Date.now()) => 
   return invoke<UnusedWorktree[]>("git_worktrees_unused", { cwd, before: now - days * DAY, ...(folder ? { folder } : {}) });
 };
 
+type RemoveUnused = { days: number; inUse: (path: string) => boolean; remove: (cwd: string, path: string, force: boolean, keepSessions: boolean) => Promise<unknown> };
+export const OPEN_CHAT = "An open chat works in it";
+/** Removes a worktree that was found unused, unless it may not go any more: a file or a chat can have come since. */
+export async function removeUnused(cwd: string, path: string, { days, inUse, remove }: RemoveUnused): Promise<void> {
+  const tree = (await unusedWorktrees(cwd, days)).find((one) => pathKey(one.path) === pathKey(path));
+  const keep = !tree ? "It is gone or was used just now" : inUse(path) ? OPEN_CHAT : tree.keep;
+  if (keep) throw new Error(`${keep}.`);
+  // Never by force: the app looks once more, and refuses when something changed since.
+  await remove(cwd, path, false, true);
+}
+
 /**
  * Removes what is finished in these projects: unused for the days that were
  * set, in the folder where Fibril puts worktrees, with nothing in it that is
@@ -182,7 +193,7 @@ export const unusedWorktrees = (cwd: string, days: number, now = Date.now()) => 
  */
 export async function tidyWorktrees(
   projects: readonly string[],
-  { days, inUse, remove }: { days: number; inUse: (path: string) => boolean; remove: (cwd: string, path: string, force: boolean, keepSessions: boolean) => Promise<unknown> },
+  { days, inUse, remove }: RemoveUnused,
 ): Promise<number> {
   if (!(days > 0)) return 0;
   let gone = 0;
@@ -192,8 +203,7 @@ export async function tidyWorktrees(
     for (const tree of await unusedWorktrees(cwd, days).catch(() => [])) {
       if (tree.keep || !tree.ours || seen.has(pathKey(tree.path)) || inUse(tree.path)) continue;
       seen.add(pathKey(tree.path));
-      // Never by force: git looks once more, and refuses when something changed since.
-      await remove(cwd, tree.path, false, true).then(() => { gone += 1; }, (error) => console.debug("[fibril] worktree stays", tree.path, error));
+      await removeUnused(cwd, tree.path, { days, inUse, remove }).then(() => { gone += 1; }, (error) => console.debug("[fibril] worktree stays", tree.path, error));
     }
   }
   return gone;

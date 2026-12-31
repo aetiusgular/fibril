@@ -18,7 +18,7 @@ export type PrSeen = {
   /** Ids of comments and reviews known. */
   comments: string[];
 };
-export type PrWatch = PrRef & { chat: string; cwd: string; told: number; seen?: PrSeen };
+export type PrWatch = PrRef & { chat: string; cwd: string; told: number; since?: number; seen?: PrSeen };
 export type PrNews = { lines: string[]; seen: PrSeen; over: boolean };
 
 const KEY = "fibril.prWatch";
@@ -45,7 +45,7 @@ function save(next: readonly PrWatch[]) {
   try { localStorage.setItem(KEY, JSON.stringify(next.slice(-MOST))); } catch { /* not kept */ }
   for (const notify of listeners) notify();
 }
-export const watchPr = (ref: PrRef, chat: string, cwd: string) => save([...prWatches().filter((one) => !sameAs(ref)(one)), { ...ref, chat, cwd, told: 0 }]);
+export const watchPr = (ref: PrRef, chat: string, cwd: string) => save([...prWatches().filter((one) => !sameAs(ref)(one)), { ...ref, chat, cwd, told: 0, since: Date.now() }]);
 export const unwatchPr = (ref: PrRef) => save(prWatches().filter((one) => !sameAs(ref)(one)));
 export const keepSeen = (ref: PrRef, seen: PrSeen, told: boolean) => save(prWatches().map((one) => (sameAs(ref)(one) ? { ...one, seen, told: one.told + (told ? 1 : 0) } : one)));
 export const usePrWatch = (ref: PrRef | null): PrWatch | null => {
@@ -57,10 +57,14 @@ const flat = (comments: readonly GithubWorkItemComment[]): GithubWorkItemComment
 /** One line of someone else's text, without what could end the line or hide in it. */
 // eslint-disable-next-line no-control-regex
 const plain = (text: string, most = 80) => text.replace(/[\u0000-\u001f\u007f\u200b-\u200f\u2028-\u202e\u2060-\u2069]+/g, " ").trim().slice(0, most);
+/** A name someone else chose, so that it does not read as a sentence of the app's. */
+const quoted = (name: string, most?: number) => JSON.stringify(plain(name, most));
 
 /**
  * What is new since `seen`. The first look only learns how things stand, but
- * tells of what already needs work: failed checks and a conflict.
+ * tells of what already needs work: failed checks and a conflict. The agent
+ * writes on GitHub as `me`, whoever is signed in, and so does the person: the
+ * two cannot be told apart, so nothing by that name is news.
  */
 export function newsOf(checks: GithubPrChecks, thread: Pick<GithubWorkItemThread, "comments">, seen: PrSeen | undefined, { me = "", fixes = false }: { me?: string; fixes?: boolean } = {}): PrNews {
   const state = checks.state?.toUpperCase() ?? "OPEN";
@@ -82,15 +86,15 @@ export function newsOf(checks: GithubPrChecks, thread: Pick<GithubWorkItemThread
   if (state === "MERGED" || state === "CLOSED") return { lines: [state === "MERGED" ? "It was merged." : "It was closed without a merge."], seen: next, over: true };
   const newlyFailed = failedNow.filter((name) => !before?.failed.includes(name));
   // Auto-fix sends failed checks itself.
-  if (newlyFailed.length && !fixes) lines.push(`${newlyFailed.length === 1 ? "A check" : `${newlyFailed.length} checks`} failed: ${newlyFailed.slice(0, 10).join(", ")}.`);
+  if (newlyFailed.length && !fixes) lines.push(`${newlyFailed.length === 1 ? "A check" : `${newlyFailed.length} checks`} failed: ${newlyFailed.slice(0, 10).map((name) => quoted(name)).join(", ")}.`);
   if (checks.checks.length && !failedNow.length && !pending && next.passed !== checks.headOid) {
     next.passed = checks.headOid;
     if (seen) lines.push("All checks passed.");
   }
   if (conflict && !seen?.conflict) lines.push("It has conflicts with its base branch.");
   if (seen) {
-    const fresh = comments.filter((one) => !seen.comments.includes(one.id) && one.author !== me);
-    for (const one of fresh.slice(0, 10)) lines.push(`${plain(one.author, 40) || "Someone"} ${one.state === "APPROVED" ? "approved it" : one.state === "CHANGES_REQUESTED" ? "asked for changes" : "wrote a comment"}${one.path ? ` on ${plain(one.path, 200)}` : ""}${/^https:\/\/github\.com\/\S+$/.test(one.url) ? `: ${one.url}` : "."}`);
+    const fresh = comments.filter((one) => !seen.comments.includes(one.id) && (!me || one.author.toLowerCase() !== me.toLowerCase()));
+    for (const one of fresh.slice(0, 10)) lines.push(`${plain(one.author, 40) || "Someone"} ${one.state === "APPROVED" ? "approved it" : one.state === "CHANGES_REQUESTED" ? "asked for changes" : "wrote a comment"}${one.path ? ` on ${quoted(one.path, 200)}` : ""}${/^https:\/\/github\.com\/\S+$/.test(one.url) ? `: ${one.url}` : "."}`);
     if (fresh.length > 10) lines.push(`There are ${fresh.length - 10} more comments.`);
   }
   return { lines, seen: next, over: false };

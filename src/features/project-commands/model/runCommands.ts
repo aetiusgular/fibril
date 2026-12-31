@@ -53,8 +53,9 @@ export async function setUpWorktree(project: string, cwd: string, open: (cwd: st
   const { commands } = await loadCommands(project);
   for (const command of commands.filter((one) => one.setup)) {
     if (!isAllowed(project, command)) notes.push(`${command.name} was not run in the new worktree. Run it once from the chat box to allow it.`);
-    else if (!command.wait) open(cwd, command.run);
-    else {
+    else if (!command.wait) {
+      if (open(cwd, command.run) === false) notes.push(`${command.name} was not run in the new worktree: no terminal could be opened for it.`);
+    } else {
       const problem = await runToEnd(command, cwd, limit);
       // What comes next builds on it.
       if (problem) { notes.push(problem); break; }

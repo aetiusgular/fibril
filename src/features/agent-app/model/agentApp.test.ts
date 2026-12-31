@@ -631,6 +631,20 @@ describe("agent app commands", () => {
     );
   });
 
+  it("lowers the access of a session that reports to that of its caller, and says so", async () => {
+    const { source, host } = fixture();
+    source.runtimeMode = "auto-accept-edits";
+    const start = (id: string, runtimeMode?: string) => handleAgentApp(source, id, "sessions.start", { prompt: "Build it", report: true, ...(runtimeMode ? { runtimeMode } : {}) }, host);
+    for (const more of ["auto", "full-access"]) {
+      expect(await start(`r-${more}`, more)).toMatchObject({ runtimeMode: "auto-accept-edits", note: expect.stringContaining("no more access") });
+      expect(host.start).toHaveBeenLastCalledWith(expect.objectContaining({ runtimeMode: "auto-accept-edits" }), `app-lead-r-${more}`);
+    }
+    for (const same of ["supervised", "auto-accept-edits", undefined]) {
+      expect(await start(`r-${same}`, same)).not.toHaveProperty("note");
+      expect(host.start).toHaveBeenLastCalledWith(expect.objectContaining({ runtimeMode: same ?? "auto-accept-edits" }), `app-lead-r-${same}`);
+    }
+  });
+
   it("starts with an unsent draft and can immediately move the new session into a folder", async () => {
     const { source, host } = fixture();
     const result = (await handleAgentApp(

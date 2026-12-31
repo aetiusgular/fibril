@@ -1436,7 +1436,8 @@ pub fn automation_run_update(
 const CHECK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// Whether the command's exit code lets the run start. Its words are for
-/// nobody: only the exit counts, as in `test`.
+/// nobody, so none are kept: only the exit counts, as in `test`. What it
+/// started ends with it.
 fn check_passes(
     check: &str,
     folder: &std::path::Path,
@@ -1457,18 +1458,63 @@ fn check_passes(
         command.args(["-c", check]);
         command
     };
-    command.current_dir(folder);
+    command
+        .current_dir(folder)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
     crate::harness::apply_gui_env(&mut command);
-    match crate::harness::command_output_with_timeout(&mut command, timeout) {
-        Ok(output) => Ok(output.status.success()),
-        Err(crate::harness::TimedRunError::TimedOut) => Err(format!(
-            "The check before the run did not end within {} seconds.",
-            timeout.as_secs()
-        )),
-        Err(crate::harness::TimedRunError::Io(error)) => {
-            Err(format!("The check before the run could not start: {error}"))
-        }
+    crate::background_work::configure_child(&mut command);
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
     }
+    let mut child = crate::harness::spawn_managed(&mut command)
+        .map_err(|error| format!("The check before the run could not start: {error}"))?;
+    let until = std::time::Instant::now() + timeout;
+    let passes = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Ok(status.success()),
+            Ok(None) if std::time::Instant::now() < until => {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            Ok(None) => {
+                break Err(format!(
+                    "The check before the run did not end within {} seconds.",
+                    timeout.as_secs()
+                ))
+            }
+            Err(error) => break Err(format!("The check before the run was lost: {error}")),
+        }
+    };
+    #[cfg(unix)]
+    unsafe {
+        libc::kill(-(child.id() as i32), libc::SIGKILL);
+    }
+    #[cfg(not(unix))]
+    crate::harness::terminate(child.id());
+    let _ = child.kill();
+    let _ = child.wait();
+    passes
+}
+
+/// Whether the run may still start after its check, which can take a minute:
+/// not when its task was deleted or switched off meanwhile.
+fn still_wanted(conn: &Connection, run_id: &str) -> Result<bool, String> {
+    let raw = conn
+        .query_row(
+            "SELECT run_json FROM automation_runs WHERE id = ?1",
+            [run_id],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()
+        .map_err(|error| error.to_string())?;
+    let Some(raw) = raw else {
+        return Ok(false);
+    };
+    let run: AutomationRun = serde_json::from_str(&raw).map_err(|error| error.to_string())?;
+    Ok(get(conn, &run.automation_id)?.is_some_and(|automation| run_still_live(&automation, &run)))
 }
 
 /// Runs the check of a run's own task. The page names the run, never a command.
@@ -1498,7 +1544,11 @@ pub fn automation_run_check(
         };
         (check, folder)
     };
-    check_passes(&check, std::path::Path::new(&folder), CHECK_TIMEOUT)
+    if !check_passes(&check, std::path::Path::new(&folder), CHECK_TIMEOUT)? {
+        return Ok(false);
+    }
+    let conn = store.lock_conn()?;
+    still_wanted(&conn, &run_id)
 }
 
 /// Keep the Mac awake while an automation run is active (#39). One
@@ -1843,6 +1893,21 @@ mod tests {
         assert!(!check_passes("no-such-program-here", &folder, long).unwrap());
         let slow = check_passes("sleep 5", &folder, std::time::Duration::from_secs(1));
         assert!(slow.unwrap_err().contains("did not end"));
+        // Whatever it says is not kept, and does not hold it up.
+        assert!(check_passes("head -c 5000000 /dev/zero", &folder, long).unwrap());
+        // What it left running ends with it.
+        assert!(check_passes("sleep 60 & echo $! > pid; exit 0", &folder, long).unwrap());
+        let pid = std::fs::read_to_string(folder.join("pid")).unwrap();
+        let gone = (0..100).any(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            let state = std::process::Command::new("ps")
+                .args(["-o", "stat=", "-p", pid.trim()])
+                .output()
+                .unwrap();
+            let state = String::from_utf8_lossy(&state.stdout).trim().to_string();
+            state.is_empty() || state.starts_with('Z')
+        });
+        assert!(gone);
         std::fs::remove_dir_all(&folder).unwrap();
         assert!(check_passes("true", &folder, long)
             .unwrap_err()
@@ -2310,6 +2375,25 @@ mod tests {
         assert!(get(&conn, "automation-id").unwrap().is_none());
         assert!(begin_run(&conn, "run-1", at + 2).unwrap().is_none());
         assert!(pending_runs(&conn, i64::MAX).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_task_switched_off_or_deleted_during_its_check_does_not_start() {
+        let at = 1_000;
+        let conn = claim_store(vec![time_trigger("interval", 0, 30)], at);
+        write_run(&conn, &pending_run("run-1", "scheduled", at)).unwrap();
+        begin_run(&conn, "run-1", at + 1).unwrap().unwrap();
+        assert!(still_wanted(&conn, "run-1").unwrap());
+        set_enabled(&conn, false);
+        assert!(!still_wanted(&conn, "run-1").unwrap());
+        set_enabled(&conn, true);
+        delete_automation(&conn, "automation-id").unwrap();
+        assert!(!still_wanted(&conn, "run-1").unwrap());
+        // One that runs once turns itself off, and still runs.
+        let conn = claim_store(vec![time_trigger("once", at, 0)], at);
+        set_enabled(&conn, false);
+        write_run(&conn, &pending_run("run-1", "scheduled", at)).unwrap();
+        assert!(still_wanted(&conn, "run-1").unwrap());
     }
 
     #[test]

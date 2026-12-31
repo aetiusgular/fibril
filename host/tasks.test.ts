@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { SendTurnInput } from "../src/integrations/harness/core/types";
+import { checkPasses } from "./check";
 import { HostEngine } from "./engine";
 import type { HostProvider } from "./providers";
 import { HostStore } from "./store";
@@ -412,6 +413,43 @@ it("asks its check first, and starts the agent only when that ends with 0", asyn
   await begun();
   turns[0].finish();
   await ended("succeeded");
+});
+
+it("runs a task as it is after its check, and one that runs once although that turned it off", async () => {
+  const at = Date.now() + 60_000;
+  const saved = await task({ onlyIf: "sleep 0.4", trigger: { kind: "time", scheduleKind: "once", at } });
+  tasks.look(at);
+  expect(tasks.list()[0].enabled).toBe(false);
+  await begun();
+  turns[0].finish();
+  await ended("succeeded");
+  const daily = await task({ onlyIf: "sleep 0.4" });
+  tasks.look(daily.nextRunAt);
+  tasks.save({ ...daily, triggers: undefined, prompt: "Changed", madeFrom: undefined });
+  await vi.waitFor(() => expect(turns).toHaveLength(2));
+  expect(turns[1].input.text).toBe("Changed");
+  expect(saved.id).not.toBe(daily.id);
+});
+
+it("starts no task that runs once when the person pauses it during its check", async () => {
+  const at = Date.now() + 60_000;
+  const saved = await task({ onlyIf: "sleep 0.4", trigger: { kind: "time", scheduleKind: "once", at } });
+  tasks.look(at);
+  await new Promise((done) => setTimeout(done, 50));
+  tasks.setEnabled(saved.id, false);
+  await ended("skipped");
+  expect(run().error).toBe("It was paused before it started.");
+  expect(turns).toHaveLength(0);
+});
+
+it("starts no check once it closes, and stops one that began", async () => {
+  const stop = new AbortController();
+  const began = Date.now();
+  const check = checkPasses("sleep 20", directory, 30_000, stop.signal);
+  stop.abort();
+  expect(await check).toBe(false);
+  expect(await checkPasses("true", directory, 30_000, stop.signal)).toBe(false);
+  expect(Date.now() - began).toBeLessThan(5_000);
 });
 
 it("lets the person start it whatever its check says, and tells of a check that hangs", async () => {

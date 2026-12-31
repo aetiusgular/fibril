@@ -2,15 +2,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const files = new Map<string, string>();
+let refuses: string | null = null;
 const pty = vi.hoisted(() => ({ spawnPty: vi.fn(async () => undefined), killPty: vi.fn(async () => undefined), subscribePty: vi.fn() }));
 vi.mock("../../../platform/tauri/fs", () => ({
-  readTextFile: async (path: string) => { if (!files.has(path)) throw new Error("no file"); return files.get(path); },
+  readTextFile: async (path: string) => { if (refuses) throw new Error(refuses); if (!files.has(path)) throw new Error("no file"); return files.get(path); },
   writeTextFile: async (path: string, text: string) => void files.set(path, text),
 }));
 vi.mock("../../../platform/tauri/pty", () => pty);
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
-import { allowCommand, commandProblem, isAllowed, loadCommands, parseCommands, saveCommands } from "./projectCommands";
+import { allowCommand, changeCommand, commandProblem, isAllowed, loadCommands, parseCommands, saveCommands } from "./projectCommands";
 import { answersSoon, setUpWorktree } from "./runCommands";
 
 const OURS = "/p/fibril.json";
@@ -18,6 +19,7 @@ let ends: (code: number | null) => void;
 let says: (text: string) => void;
 beforeEach(() => {
   files.clear();
+  refuses = null;
   localStorage.clear();
   invoke.mockReset();
   pty.spawnPty.mockClear();
@@ -64,6 +66,55 @@ it("writes the list and keeps the rest of the file, and never over a file it can
     await expect(saveCommands("/p", [])).rejects.toThrow("fibril.json");
     expect(files.get(OURS)).toBe(broken);
   }
+});
+
+it("tells a file that is not there from one that cannot be read", async () => {
+  for (const missing of ["/p/fibril.json: No such file or directory (os error 2)", "C:/p/fibril.json: Das System kann die Datei nicht finden. (os error 2)", "ENOENT: no such file or directory, realpath '/p/fibril.json'"]) {
+    refuses = missing;
+    expect(await loadCommands("/p"), missing).toEqual({ commands: [], problems: [], from: null });
+  }
+  for (const there of ["/p/no file/fibril.json: Permission denied (os error 13)", "File is not valid UTF-8.", "This project’s machine isn’t connected on this computer."]) {
+    refuses = there;
+    expect(await loadCommands("/p"), there).toMatchObject({ commands: [], problems: [expect.stringContaining(there)], from: "fibril.json" });
+    await expect(changeCommand("/p", null, { name: "Dev", run: "x" }), there).rejects.toThrow("left as it is");
+  }
+});
+
+describe("changing one command", () => {
+  const dev = { name: "Dev", run: "x" };
+  const raw = [{ name: "Dev", run: "a\nb" }, { note: 1, name: " Dev ", run: "x", url: "http://localhost:1" }, null, "x"];
+  const was = { ...dev, url: "http://localhost:1" };
+  const put = (commands: unknown) => files.set(OURS, JSON.stringify({ commands }));
+  const list = () => JSON.parse(files.get(OURS)!).commands;
+
+  it("leaves every other entry, and what it does not know in that one", async () => {
+    put(raw);
+    await changeCommand("/p", was, { name: "Start", run: "y", setup: true });
+    expect(list()).toEqual([raw[0], { note: 1, name: "Start", run: "y", setup: true }, null, "x"]);
+    await changeCommand("/p", { name: "Start", run: "y", setup: true }, null);
+    expect(list()).toEqual([raw[0], null, "x"]);
+  });
+
+  it("changes nothing when it is not the one that was shown any more, or when the name is taken", async () => {
+    put([{ ...dev, run: "agent's" }, { name: "Two", run: "2" }]);
+    const before = files.get(OURS);
+    await expect(changeCommand("/p", dev, { name: "Dev", run: "mine" })).rejects.toThrow("changed in the file meanwhile");
+    await expect(changeCommand("/p", dev, null)).rejects.toThrow("changed in the file meanwhile");
+    await expect(changeCommand("/p", null, { name: "Two", run: "3" })).rejects.toThrow("taken");
+    await expect(changeCommand("/p", { name: "Two", run: "2" }, dev)).rejects.toThrow("taken");
+    put({ Dev: "x" });
+    await expect(changeCommand("/p", null, dev)).rejects.toThrow("has to be a list");
+    expect(before).toContain("agent's");
+    put(Array.from({ length: 50 }, (_, at) => ({ name: `c${at}`, run: "x" })));
+    await expect(changeCommand("/p", null, dev)).rejects.toThrow("up to 50");
+    expect(list()).toHaveLength(50);
+  });
+
+  it("takes over what stands in T3 Code's file with the first one of ours", async () => {
+    files.set("/p/t3.json", JSON.stringify({ scripts: [{ name: "Test", command: "pnpm test" }] }));
+    await changeCommand("/p", null, dev);
+    expect(list()).toEqual([{ name: "Test", run: "pnpm test" }, dev]);
+  });
 });
 
 it("asks again when what runs has changed, or when it runs, or in another project", () => {

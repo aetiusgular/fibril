@@ -1,12 +1,16 @@
-import { useState } from "react";
-import { prettyCwd, projectName } from "../../../shared/lib/paths";
-import { type RemoveWorktree, type UnusedWorktree, unusedWorktrees } from "../model/worktrees";
+import { useRef, useState } from "react";
+import { isEqualOrInside, prettyCwd, projectName } from "../../../shared/lib/paths";
+import type { Session } from "../../sessions/model/session";
+import { OPEN_CHAT, type RemoveWorktree, removeUnused, type UnusedWorktree, unusedWorktrees } from "../model/worktrees";
 
 const DAYS = 14;
 const BUTTON = "h-7.5 rounded-md bg-content/8 px-2.5 text-[12px] hover:bg-content/12 disabled:opacity-40";
 
 /** Looks for worktrees nobody uses any more, and deletes those the person leaves ticked. */
-export function UnusedWorktrees({ cwd, onRemove, onRemoved }: { cwd: string; onRemove: RemoveWorktree; onRemoved: () => unknown }) {
+export function UnusedWorktrees({ cwd, liveSessions = [], onRemove, onRemoved }: { cwd: string; liveSessions?: readonly Session[]; onRemove: RemoveWorktree; onRemoved: () => unknown }) {
+  const live = useRef(liveSessions);
+  live.current = liveSessions;
+  const inUse = (path: string) => live.current.some((session) => !session.worktreeRemoved && isEqualOrInside(session.worktreeCwd || session.cwd, path));
   const [found, setFound] = useState<UnusedWorktree[] | null>(null);
   const [left, setLeft] = useState<ReadonlySet<string>>(new Set());
   const [busy, setBusy] = useState(false);
@@ -26,7 +30,7 @@ export function UnusedWorktrees({ cwd, onRemove, onRemoved }: { cwd: string; onR
   const remove = async () => {
     setBusy(true);
     const problems: string[] = [];
-    for (const tree of chosen) await onRemove(cwd, tree.path, false, true).catch((error) => { problems.push(`${projectName(tree.path)} stays. ${error instanceof Error ? error.message : String(error)}`); });
+    for (const tree of chosen) await removeUnused(cwd, tree.path, { days: DAYS, inUse, remove: onRemove }).catch((error) => { problems.push(`${projectName(tree.path)} stays. ${error instanceof Error ? error.message : String(error)}`); });
     setNotes(problems);
     await onRemoved();
     await look();
@@ -44,7 +48,7 @@ export function UnusedWorktrees({ cwd, onRemove, onRemoved }: { cwd: string; onR
                 <label title={prettyCwd(tree.path)} className="flex items-baseline gap-2">
                   <input type="checkbox" disabled={!!tree.keep || busy} checked={!tree.keep && !left.has(tree.path)} onChange={(event) => { const next = new Set(left); if (event.target.checked) next.delete(tree.path); else next.add(tree.path); setLeft(next); }} />
                   <span className="min-w-0 break-all">{projectName(tree.path)}</span>
-                  <span className="text-[11px] text-content/45">{tree.keep ? `Stays. ${tree.keep}.` : `Last used ${new Date(tree.usedAt).toLocaleDateString()}`}</span>
+                  <span className="text-[11px] text-content/45">{tree.keep ? `Stays. ${tree.keep}.` : `Last used ${new Date(tree.usedAt).toLocaleDateString()}${inUse(tree.path) ? `. ${OPEN_CHAT}, so it stays.` : ""}`}</span>
                 </label>
               </li>
             ))}

@@ -42,7 +42,11 @@ export function modelsIn(text: string, models: readonly NamedModel[]): NamedMode
 
 /** The text without the names of these models, for what is sent to each of them. */
 export const withoutModels = (text: string, models: readonly NamedModel[]): string =>
-  text.replace(NAMED, (whole, before: string, word: string) => (models.some(({ handle }) => [word, word.replace(/[.-]+$/, "")].some((one) => one.toLowerCase() === handle.toLowerCase())) ? before : whole)).replace(/[ \t]{2,}/g, " ").trim();
+  text.replace(NAMED, (whole, before: string, word: string, at: number) => {
+    if (!models.some(({ handle }) => [word, word.replace(/[.-]+$/, "")].some((one) => one.toLowerCase() === handle.toLowerCase()))) return whole;
+    // One of the two spaces around it goes with it. All others may be code.
+    return /[ \t]/.test(before) && /^(\s|$)/.test(text.slice(at + whole.length)) ? "" : before;
+  }).replace(/^\s*\n|^[ \t]+/, "").trimEnd();
 
 export const isModelMention = (path: string) => path.startsWith(PREFIX);
 /** As rows of the list that opens at `@`, where files and notes stand too. */

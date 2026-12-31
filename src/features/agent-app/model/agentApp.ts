@@ -615,6 +615,9 @@ export async function handleAgentApp(
       if (typeof report !== "boolean") throw new Error("report must be a boolean");
       if (report && launch.draft)
         throw new Error("report needs a session that starts, not a draft");
+      // Its answers come back into this chat, so it may do no more than this chat may.
+      const lowered = report && RUNTIME_MODES.indexOf(launch.runtimeMode ?? source.runtimeMode) > RUNTIME_MODES.indexOf(source.runtimeMode);
+      if (lowered) launch.runtimeMode = source.runtimeMode;
       const id = `app-${source.id}-${requestId}`;
       // Before it starts: it could end sooner than this call does.
       if (report) rememberHanded(id, source.id);
@@ -633,6 +636,7 @@ export async function handleAgentApp(
         submitted: !launch.draft,
         draft: !!launch.draft,
         ...(report ? { report: true } : {}),
+        ...(lowered ? { runtimeMode: launch.runtimeMode, note: `With "report": true a session gets no more access than this chat has, so it was started with ${launch.runtimeMode}.` } : {}),
       };
     }
     case "worktrees.list":

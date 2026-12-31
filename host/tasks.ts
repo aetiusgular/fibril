@@ -98,6 +98,7 @@ function parseTrigger(value: unknown): AutomationTrigger {
 export class HostTasks {
   private timer?: ReturnType<typeof setTimeout>;
   private closed = false;
+  private readonly closing = new AbortController();
   /** Told the name of a task whose run could not even begin. */
   onTrouble?: (name: string) => void;
 
@@ -304,7 +305,7 @@ export class HostTasks {
       return this.keepRun({ ...run, status: "skipped", completedAt: Date.now(), error: "The run before it had not ended." });
     }
     // The chat counts, not only this task: another task or the person can be at work in it.
-    if (task.ifBusy === "skip" && task.sessionId && this.store.has(task.sessionId) && this.store.session(task.sessionId).status === "running") {
+    if (this.chatBusy(task)) {
       if (trigger === "manual") throw new Error("Its chat is busy");
       return this.keepRun({ ...run, status: "skipped", completedAt: Date.now(), error: "Its chat was busy." });
     }
@@ -321,15 +322,24 @@ export class HostTasks {
     return run;
   }
 
+  private chatBusy({ ifBusy, sessionId }: HostTask): boolean {
+    return ifBusy === "skip" && !!sessionId && this.store.has(sessionId) && this.store.session(sessionId).status === "running";
+  }
+
   private async begin(task: HostTask, run: HostTaskRun): Promise<void> {
     // A cheap command first, so an agent is not paid to find out that nothing happened.
     if (task.onlyIf && run.trigger !== "manual") {
-      const yes = await checkPasses(task.onlyIf, this.store.project(task.projectId).cwd, this.checkTimeout);
+      const yes = await checkPasses(task.onlyIf, this.store.project(task.projectId).cwd, this.checkTimeout, this.closing.signal);
       if (this.closed || !this.has(task.id)) return;
-      if (!yes) {
-        this.keepRun({ ...run, status: "skipped", completedAt: Date.now(), error: "Its check found nothing to do." });
+      // A minute can have passed. One that runs once is off already, which is no change by the person.
+      const now = this.find(task.id);
+      const paused = !now.enabled && now.updatedAt !== task.updatedAt;
+      const error = !yes ? "Its check found nothing to do." : paused ? "It was paused before it started." : this.chatBusy(now) ? "Its chat was busy." : null;
+      if (error) {
+        this.keepRun({ ...run, status: "skipped", completedAt: Date.now(), error });
         return;
       }
+      task = now;
     }
     const lasting = task.sessionId;
     if (lasting && this.store.has(lasting) && this.store.session(lasting).status !== "running") {
@@ -378,6 +388,7 @@ export class HostTasks {
 
   close(): void {
     this.closed = true;
+    this.closing.abort();
     clearTimeout(this.timer);
   }
 }
