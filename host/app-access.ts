@@ -269,6 +269,7 @@ export class HostAppAccess implements TurnAccess {
       worktrees: () => hostWorktrees(project.cwd),
       createWorktree: async (_cwd, branch, base, existing) => {
         const tree = await createHostWorktree(project.cwd, branch, base, existing, source.session.cwd);
+        engine.onWorktree?.(project, tree.path);
         this.ports.treesChanged();
         return tree;
       },

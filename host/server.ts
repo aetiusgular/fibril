@@ -160,7 +160,7 @@ export function createHostServer(
   control: HostControl | undefined = orchestration,
 ) {
   engine.beforeTurn = features.beforeTurn;
-  tasks.onWorktree = (project, path) => features.setup.start(project, path);
+  engine.onWorktree = (project, path) => features.setup.start(project, path);
   const installed = async () =>
     typeof providers === "function" ? await providers() : providers;
   const catalogs = new Map<
@@ -661,7 +661,7 @@ export function createHostServer(
               cwd,
             );
             workspace.invalidateRoots();
-            features.setup.start(project, (result as { path: string }).path);
+            engine.onWorktree?.(project, (result as { path: string }).path);
             break;
           }
           case "files.read": {

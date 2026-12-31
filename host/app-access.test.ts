@@ -468,8 +468,10 @@ describe("/compare on a machine", () => {
   const compare = (more: Record<string, unknown> = {}) => ({ type: "compare", commandId: "cmp", text: "@Haiku-4.5 @GPT-5 write a poem", names: ["Haiku-4.5", "GPT-5"], runtimeMode: "supervised", ...more });
 
   it("starts one chat for each model, each in a worktree of its own, and once", async () => {
-    const { rpc, store, project, turn, turns } = await setup({ repo: true });
+    const { rpc, store, engine, project, turn, turns } = await setup({ repo: true });
     const command = compare({ projectId: project.id });
+    const ready: string[] = [];
+    engine.onWorktree = (_, path) => ready.push(path);
     const [one, two] = await Promise.all([rpc("commands.dispatch", command), rpc("commands.dispatch", command)]);
     expect(two).toEqual(one);
     expect(await rpc("commands.dispatch", command)).toEqual(one);
@@ -480,6 +482,8 @@ describe("/compare on a machine", () => {
     expect(new Set([project.cwd, ...folders]).size).toBe(3);
     expect(store.summaries(project.id)).toHaveLength(3);
     await expect(rpc("commands.dispatch", { ...command, text: "@Haiku-4.5 @GPT-5 other" })).rejects.toThrow("different payload");
+    // The project's setup commands run in each of them.
+    expect(new Set(ready).size).toBe(2);
   });
 
   it("goes on with the others when one cannot start, and says which", async () => {

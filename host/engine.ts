@@ -524,6 +524,8 @@ export class HostEngine {
   access?: TurnAccess;
   /** What every chat here is told at its launch, beside the person's own instructions. */
   standing?: string;
+  /** A worktree was made for a chat here. */
+  onWorktree?: (project: { id: string; cwd: string }, path: string) => void;
   /** Done before each turn, such as getting its worktree ready. */
   beforeTurn?: (session: Session, say: (text: string) => void, stopped: AbortSignal) => Promise<void>;
   /** What the latest turn of each chat changed. */

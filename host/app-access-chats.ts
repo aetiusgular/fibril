@@ -32,6 +32,7 @@ export async function startChat(engine: HostEngine, project: HostProject, chat: 
     try {
       const why = wanted();
       if (why) throw new Error(why);
+      if (tree && cwd) engine.onWorktree?.(project, cwd);
       engine.command({
         type: "create",
         commandId: randomUUID(),
