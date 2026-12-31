@@ -461,3 +461,38 @@ it("tells the agent when its tab is closed", async () => {
   await act(async () => vi.advanceTimersByTimeAsync(2_000));
   expect(agents.leavePage).toHaveBeenCalledWith("shut");
 });
+
+it("hands what the person points at to the chat, with what should change", async () => {
+  const handToChat = vi.fn();
+  const picked = { what: 'button "Buy"', path: "button.buy", code: "<button>Buy</button>", look: "80 by 24" };
+  let done = false;
+  invoke.mockImplementation(async (command: string, args: { script: string }) => (command === "browser_tab_ask" ? JSON.stringify({ mark: "m", url: "", title: "", taken: false, ...(done && args.script.includes('"picked"') ? { picked } : {}) }) : undefined));
+  await act(async () => root.render(createElement(ShellContext.Provider, { value: { handToChat } as unknown as ShellContextValue }, tab("point", true))));
+  await answers("point");
+  await press("Point");
+  expect(host.textContent).toContain("Click what you mean");
+  await act(async () => vi.advanceTimersByTimeAsync(400));
+  expect(handToChat).not.toHaveBeenCalled();
+  done = true;
+  await act(async () => vi.advanceTimersByTimeAsync(400));
+  const wish = host.querySelector<HTMLInputElement>("[aria-label='What should change']")!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(wish, "Make it green");
+    wish.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => { wish.form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+  const [drop] = handToChat.mock.calls[0];
+  expect(drop.files).toEqual([]);
+  expect(drop.text).toMatch(/^Make it green\n\nThis is about `button "Buy"` at `button\.buy` on `http:\/\/localhost:4555\/`/);
+  expect(host.querySelector("[aria-label='What should change']")).toBeNull();
+});
+
+it("says so when a page cannot be asked, and stops pointing", async () => {
+  invoke.mockImplementation(async (command: string) => { if (command === "browser_tab_ask") throw new Error("The page did not answer."); });
+  await draw(tab("mute", true));
+  await answers("mute");
+  await press("Point");
+  await act(async () => vi.advanceTimersByTimeAsync(300));
+  expect(host.textContent).toContain("The page did not answer.");
+  expect(host.textContent).not.toContain("Click what you mean");
+});

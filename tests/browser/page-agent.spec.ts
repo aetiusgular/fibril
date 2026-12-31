@@ -181,3 +181,43 @@ test("words are waited for, and a page is quiet when nothing changes", async ({ 
   const { area } = await ask(page, { do: "area", target: await ref(page, "Open orders") });
   expect(area!.width).toBeGreaterThan(50);
 });
+
+test("a person points at something, and the page itself takes no click", async ({ page }) => {
+  const before = await text(page);
+  await page.locator("#secret").evaluate((field) => field.setAttribute("value", "hunter2"));
+  await ask(page, { do: "hand", name: "Pi", color: { on: "#36c", ink: "#fff" }, watch: true });
+  await ask(page, { do: "pick" });
+  expect(await ask(page, { do: "picked" })).not.toHaveProperty("stopped");
+  await page.getByText("More rows").hover();
+  const box = (await page.getByText("More rows").boundingBox())!;
+  const frame = await page.evaluate(() => { const { left, top, width, height } = document.documentElement.lastElementChild!.getBoundingClientRect(); return { x: left, y: top, width, height }; });
+  for (const side of ["x", "y", "width", "height"] as const) expect(frame[side]).toBeCloseTo(box[side], 0);
+  // An agent at work in the page is not held up, and does not pick.
+  expect((await ask(page, { do: "click", target: await ref(page, "Try both") })).said).toBeDefined();
+  expect(await seen(page)).toEqual([]);
+  await page.getByText("More rows").click();
+  expect(await seen(page)).toEqual([]);
+  const told = (await ask(page, { do: "picked" })) as Told & { picked: { what: string; path: string; code: string; look: string } };
+  expect(told.taken).toBe(false);
+  expect(told.picked).toMatchObject({ what: '"More rows"', code: '<div class="chip">More rows</div>' });
+  expect(await page.locator(told.picked.path).textContent()).toBe("More rows");
+  expect(told.picked.look).toMatch(/^\d+ by \d+, color rgb/);
+  // It is over: the frame is gone and the page takes clicks again.
+  await ask(page, { do: "hand" });
+  expect(await text(page)).toBe(before);
+  await page.getByText("More rows").click();
+  expect(await seen(page)).toEqual(["chip"]);
+  expect(await ask(page, { do: "picked" })).toMatchObject({ stopped: true });
+});
+
+test("what was typed into a field is not in what a person points at, and Escape lets it be", async ({ page }) => {
+  await page.locator("#secret").evaluate((field) => field.setAttribute("value", "hunter2"));
+  await ask(page, { do: "pick" });
+  await page.locator("form").click({ position: { x: 2, y: 2 } });
+  const told = (await ask(page, { do: "picked" })) as Told & { picked: { code: string } };
+  expect(told.picked.code).toContain("<form");
+  expect(JSON.stringify(told)).not.toContain("hunter2");
+  await ask(page, { do: "pick" });
+  await page.keyboard.press("Escape");
+  expect(await ask(page, { do: "picked" })).toMatchObject({ stopped: true });
+});

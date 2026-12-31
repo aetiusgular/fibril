@@ -154,7 +154,7 @@
 
   function take(node, into) {
     if (node.nodeType === 3) return into.say(node.data);
-    if (node.nodeType !== 1 || NOT_READ.has(node.localName) || node === hand.el) return;
+    if (node.nodeType !== 1 || NOT_READ.has(node.localName) || node === hand.el || node === pick.el) return;
     const el = node;
     if (el.getAttribute("aria-hidden") === "true") return;
     const style = getComputedStyle(el);
@@ -517,11 +517,74 @@
   /** Set when the person clicked or typed in the page while the agent had it. */
   let taken = false;
   const theirs = (event) => {
-    if (!watching || !event.isTrusted || ["Shift", "Control", "Alt", "Meta", "CapsLock"].includes(event.key)) return;
+    // Pointing something out to an agent takes nothing from it.
+    if (!watching || pick.on || !event.isTrusted || ["Shift", "Control", "Alt", "Meta", "CapsLock"].includes(event.key)) return;
     taken = true;
   };
   addEventListener("pointerdown", theirs, true);
   addEventListener("keydown", theirs, true);
+
+  // ---- Pointing something out --------------------------------------------------------------
+  /** A way to an element that a person or an agent can look for in the page's code. */
+  function pathTo(el) {
+    const parts = [];
+    for (let at = el; at && at.nodeType === 1 && parts.length < 5; at = at.parentElement) {
+      if (at.id && !/\d{3}|[:]/.test(at.id)) { parts.unshift(`#${CSS.escape(at.id)}`); break; }
+      if (at === document.body || at === document.documentElement) break;
+      const names = [...at.classList].filter((name) => /^[a-z][\w-]*$/i.test(name)).slice(0, 3).map((name) => `.${name}`).join("");
+      const same = at.parentElement ? [...at.parentElement.children].filter((one) => one.localName === at.localName) : [];
+      parts.unshift(`${at.localName}${names}${same.length > 1 ? `:nth-of-type(${same.indexOf(at) + 1})` : ""}`);
+    }
+    return parts.join(" > ");
+  }
+  /** Its own tag and what is in it, without what was typed into its fields. */
+  function codeOf(el) {
+    const copy = el.cloneNode(true);
+    for (const one of [copy, ...copy.querySelectorAll("*")]) {
+      if (["script", "style"].includes(one.localName)) one.textContent = "";
+      if (one.localName === "input" || one.localName === "textarea") { one.removeAttribute("value"); if (one.localName === "textarea") one.textContent = ""; }
+      for (const name of ["src", "href", "srcset", "poster", "d"]) if ((one.getAttribute(name) || "").length > 120) one.setAttribute(name, "\u2026");
+    }
+    return cut(copy.outerHTML, 700);
+  }
+  const pick = {
+    on: false, el: null, at: null, done: null,
+    start() {
+      this.stop();
+      Object.assign(this, { on: true, done: null });
+      const el = document.createElement("div");
+      for (const [name, value] of Object.entries({ all: "initial", position: "fixed", "z-index": "2147483647", "pointer-events": "none", "box-sizing": "border-box", border: "2px solid #4c8dff", background: "rgba(76,141,255,.16)", "border-radius": "3px", display: "none" })) el.style.setProperty(name, value, "important");
+      this.el = el;
+      (document.documentElement || document).append(el);
+    },
+    stop() { this.on = false; this.el?.remove(); this.el = null; this.at = null; },
+    show(el) {
+      this.at = el;
+      const box = el.getBoundingClientRect();
+      for (const [name, value] of Object.entries({ display: "block", left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, height: `${box.height}px` })) this.el.style.setProperty(name, value, "important");
+    },
+    take(el) {
+      const style = getComputedStyle(el);
+      const box = el.getBoundingClientRect();
+      this.done = { what: cut(say(el), 90), path: pathTo(el), code: codeOf(el), look: `${Math.round(box.width)} by ${Math.round(box.height)}, color ${style.color}, background ${style.backgroundColor}, font ${style.fontSize} ${style.fontWeight}` };
+      this.stop();
+    },
+  };
+  const eat = (event) => { event.preventDefault(); event.stopImmediatePropagation(); };
+  addEventListener("pointermove", (event) => {
+    if (!pick.on) return;
+    const el = under(document, event.clientX, event.clientY);
+    if (el && el !== pick.at) pick.show(el);
+  }, true);
+  for (const kind of ["pointerdown", "mousedown", "pointerup", "mouseup", "dblclick", "contextmenu"]) addEventListener(kind, (event) => { if (pick.on && event.isTrusted) eat(event); }, true);
+  addEventListener("click", (event) => {
+    if (!pick.on || !event.isTrusted) return;
+    eat(event);
+    const el = under(document, event.clientX, event.clientY);
+    if (el) pick.take(el);
+  }, true);
+  addEventListener("keydown", (event) => { if (pick.on && event.isTrusted && event.key === "Escape") { eat(event); pick.stop(); pick.done = "stopped"; } }, true);
+  addEventListener("scroll", () => { if (pick.on && pick.at?.isConnected) pick.show(pick.at); }, true);
 
   let changed = now();
   new MutationObserver(() => { changed = now(); }).observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
@@ -562,6 +625,13 @@
       return {};
     },
     look: () => ({}),
+    /** The person points at something. `picked` says what, once they did. */
+    pick: ({ stop }) => { if (stop) pick.stop(); else pick.start(); return {}; },
+    picked: () => {
+      const { done, on } = pick;
+      if (done) pick.done = null;
+      return done === "stopped" || (!done && !on) ? { stopped: true } : done ? { picked: done } : {};
+    },
   };
   const ACTS = new Set(["click", "hover", "type", "select", "key"]);
   return function (ask) {

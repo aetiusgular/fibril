@@ -7,6 +7,8 @@ import { copyText } from "../../../platform/tauri/clipboard";
 import { LAYER } from "../../../shared/lib/layers";
 import { ExplorerMenu } from "../../files/ui/ExplorerMenu";
 import { leavePage, offeredFile, openedElsewhere, pageHandBack, takePage } from "../../page-agent/model/pageAgent";
+import { callPage, type Picked } from "../../page-agent/model/pageCalls";
+import { pointedText } from "../../page-agent/model/pointed";
 import { SEARCHES, searchUrl, typedAddress } from "../model/address";
 import { askPage, drivePage, leaveProblem, pageName, pageOf, pageSaid, problemWords, setPage, stopPage, usePage, type PageAgent, type PageDialog, type PageState, type PageWord } from "../model/pageTabs";
 import { useShellSettings } from "../model/shellSettings";
@@ -296,6 +298,44 @@ export function BrowserTab({ id, start, visible, focused }: { id: string; start:
     window.addEventListener("keydown", onKey, true);
     return () => { window.removeEventListener("keydown", onKey, true); URL.revokeObjectURL(picture.url); };
   }, [picture]);
+  /** `true` while the person looks for what to point at, and then what it was. */
+  const [point, setPoint] = useState<true | Picked | null>(null);
+  const [wish, setWish] = useState("");
+  const pointing = point === true;
+  useEffect(() => {
+    if (!pointing) return;
+    let gone = false;
+    let timer = 0;
+    let mark = "";
+    const look = async () => {
+      try {
+        if (!mark) mark = (await callPage(id, { do: "pick" })).mark;
+        const told = await callPage(id, { do: "picked" });
+        if (gone) return;
+        if (told.picked) return setPoint(told.picked);
+        // Another page has come meanwhile, which knows nothing of it.
+        if (told.mark !== mark) mark = "";
+        else if (told.stopped) return setPoint(null);
+      } catch (reason) {
+        if (gone) return;
+        setPoint(null);
+        return setNote(`Nothing can be pointed at here. ${reason instanceof Error ? reason.message : String(reason)}`);
+      }
+      timer = window.setTimeout(look, 150);
+    };
+    void look();
+    act("focus");
+    return () => { gone = true; window.clearTimeout(timer); void callPage(id, { do: "pick", stop: true }).catch(() => undefined); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pointing, id]);
+  useEffect(() => { if (!visible) setPoint(null); }, [visible]);
+  const hand = (event: FormEvent) => {
+    event.preventDefault();
+    if (!point || point === true) return;
+    shell.current?.handToChat({ files: [], text: pointedText(here, point, wish) });
+    setPoint(null);
+    setWish("");
+  };
   const drop = () => setPicture(null);
   return (
     <div data-browser-tab={id} className="flex h-full min-h-0 flex-col bg-cs-side font-sans text-cs-text">
@@ -314,7 +354,8 @@ export function BrowserTab({ id, start, visible, focused }: { id: string; start:
           />
           {page.loading ? <span role="status" className="shrink-0 text-xs text-cs-faint">Loading</span> : null}
         </label>
-        <button type="button" disabled={!shown || !!problem || !!dialog || late || !!picture} onClick={() => void annotate()} className="flex h-[30px] shrink-0 cursor-default items-center gap-2 rounded-lg border border-cs-line px-3 text-[13px] outline-none enabled:hover:bg-cs-selected/55 focus-visible:border-cs-local disabled:opacity-50" aria-label="Annotate" title="Annotate this page"><ShellIcon name="pointer" size={13} /><span className="hidden @[640px]:inline">Annotate</span></button>
+        <button type="button" aria-pressed={!!point} disabled={!shown || !!problem || !!dialog || late || !!picture} onClick={() => setPoint(point ? null : true)} className={`flex h-[30px] shrink-0 cursor-default items-center gap-2 rounded-lg border px-3 text-[13px] outline-none enabled:hover:bg-cs-selected/55 focus-visible:border-cs-local disabled:opacity-50 ${point ? "border-cs-local bg-cs-selected" : "border-cs-line"}`} aria-label="Point" title="Point at something in this page and say what to change"><ShellIcon name="pointer" size={13} /><span className="hidden @[640px]:inline">Point</span></button>
+        <button type="button" disabled={!shown || !!problem || !!dialog || late || !!picture} onClick={() => void annotate()} className="flex h-[30px] shrink-0 cursor-default items-center gap-2 rounded-lg border border-cs-line px-3 text-[13px] outline-none enabled:hover:bg-cs-selected/55 focus-visible:border-cs-local disabled:opacity-50" aria-label="Annotate" title="Draw on a picture of this page"><ShellIcon name="pencil" size={13} /><span className="hidden @[640px]:inline">Annotate</span></button>
         <HeadButton icon="more" label="More" onClick={(event) => { const box = event.currentTarget.getBoundingClientRect(); setMenu({ x: box.right - 210, y: box.bottom + 4 }); }} />
       </form>
       {note ? (
@@ -322,6 +363,19 @@ export function BrowserTab({ id, start, visible, focused }: { id: string; start:
           <p role="status">{note}</p>
           {file ? <button type="button" onClick={() => { void openUrl(file); setNote(""); }} className="h-7 shrink-0 cursor-default rounded-lg border border-cs-line px-3 text-cs-text outline-none hover:bg-cs-selected/55 focus-visible:ring-2 focus-visible:ring-cs-local">Open it there</button> : null}
         </div>
+      ) : null}
+      {pointing ? (
+        <div className="flex min-h-9 shrink-0 items-center gap-3 border-b border-cs-line px-4 py-1 text-[13px]">
+          <p role="status" className="min-w-0 flex-1 truncate text-cs-muted">Click what you mean. Esc stops.</p>
+          <button type="button" onClick={() => setPoint(null)} className={`${SMALL} hover:bg-cs-selected/55`}>Stop</button>
+        </div>
+      ) : point ? (
+        <form onSubmit={hand} className="flex min-h-11 shrink-0 items-center gap-2.5 border-b border-cs-line py-1 pl-4 pr-2.5 text-[13px]">
+          <span title={point.path} className="max-w-[40%] shrink-0 truncate font-medium">{point.what}</span>
+          <input autoFocus value={wish} onChange={(event) => setWish(event.target.value)} onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setPoint(null); } }} aria-label="What should change" placeholder="What should change?" className="h-8 min-w-0 flex-1 rounded-lg border border-cs-line bg-cs-canvas px-3 outline-none placeholder:text-cs-faint focus:border-cs-local" />
+          <button type="button" onClick={() => setPoint(true)} className={`${SMALL} hover:bg-cs-selected/55`}>Another</button>
+          <button className={`${SMALL} bg-cs-selected hover:bg-cs-line`}>To the chat</button>
+        </form>
       ) : null}
       {agent || size ? <AgentLine agent={agent} size={size} onStop={() => agent && shell.current?.stop(agent.chat)} onFill={() => setPage(id, { size: null })} /> : null}
       {/* The line around the page says from afar that an agent has it. */}

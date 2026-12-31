@@ -3,7 +3,9 @@ import source from "../page/pageScript.js?raw";
 
 /** One request to the script that runs in a page. */
 export type PageAsk =
-  | { do: "read" | "view" | "quiet" | "look" }
+  | { do: "read" | "view" | "quiet" | "look" | "picked" }
+  /** The person points at something in the page. */
+  | { do: "pick"; stop?: boolean }
   | { do: "click"; target: string; mark?: string; twice?: boolean; right?: boolean }
   | { do: "hover" | "area"; target: string; mark?: string }
   | { do: "type"; target: string; mark?: string; text: string; submit?: boolean }
@@ -29,7 +31,12 @@ export type PageTold = {
   view?: { width: number; height: number; top: number; all: number };
   quiet?: number;
   ready?: boolean;
+  picked?: Picked;
+  /** The person let it be. */
+  stopped?: boolean;
 };
+/** Something in a page, as an agent can look for it in the code. */
+export type Picked = { what: string; path: string; code: string; look: string };
 
 /** Where a page keeps the script. No page can know the name, not even where it could look. */
 const KEPT = `globalThis[${JSON.stringify(`fibril-${crypto.randomUUID()}`)}]`;
