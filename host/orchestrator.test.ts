@@ -391,6 +391,27 @@ describe("an orchestrator on a machine", () => {
     expect([host.orchestration.isWorker(worker.id), host.orchestration.isWorker(lead)]).toEqual([true, false]);
   });
 
+  it("lets the person answer a worker, tells them, and refuses the lead", async () => {
+    const { open } = machine();
+    const host = open();
+    const news: string[][] = [];
+    const lead = await host.started(two);
+    const told = host.engine.onNews;
+    host.engine.onNews = (value, what) => { news.push([value.session.id, what]); told?.(value, what); };
+    const one = await host.worker(lead, "one");
+    const { id } = host.task(lead, "one");
+    await host.orchestration.request({ action: "answers", sessionId: lead, who: "you" });
+    one.input.onEvent({ type: "approval.requested", requestId: 7, title: "Run rm", kind: "execute" } as never);
+    await vi.waitFor(() => expect(host.orchestration.needsPerson(lead)).toBe(true));
+    const { run } = (await host.orchestration.request({ action: "state", sessionId: lead })) as { run: { asks: unknown[] } };
+    expect(run.asks).toMatchObject([{ taskId: id, kind: "approval", requestId: 7 }]);
+    await expect(host.control(lead, "respond", { taskId: id, requestId: 7, decision: "allow" })).rejects.toThrow("the user answers");
+    await expect(host.orchestration.request({ action: "decide", sessionId: lead, taskId: id, requestId: 7, answer: { kind: "nonsense" } })).rejects.toThrow();
+    expect(host.provider.approve).not.toHaveBeenCalled();
+    await host.orchestration.request({ action: "decide", sessionId: lead, taskId: id, requestId: 7, answer: "allow" });
+    expect(host.provider.approve).toHaveBeenCalledWith(one.id, 7, "allow");
+  });
+
   it("lets the lead steer a worker and decide what it asks, and stops all with the lead", async () => {
     const { repo, open } = machine();
     const host = open();

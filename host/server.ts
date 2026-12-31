@@ -364,7 +364,7 @@ export function createHostServer(
                 "tasks.chat",
                 "tasks.times",
                 "tasks.check",
-                ...(orchestration ? ["orchestration"] : []),
+                ...(orchestration ? ["orchestration", "orchestration.answers"] : []),
                 ...features.capabilities,
               ],
             };
@@ -418,7 +418,7 @@ export function createHostServer(
             const sessions = projects.flatMap((project) =>
               engine.store.summaries(project.id).filter(persons).map((chat) => {
                 const phonedAt = phone.toldAt(chat.id);
-                return phonedAt ? { ...chat, phonedAt } : chat;
+                return { ...chat, ...(phonedAt ? { phonedAt } : {}), ...(orchestration?.needsPerson(chat.id) ? { workerAsks: true } : {}) };
               }),
             );
             // Fibril asks this as long as it is there.

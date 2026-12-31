@@ -9,7 +9,10 @@ export type OrchestrationChoice = {
 export type OrchestrationSettings = {
   choices: OrchestrationChoice[];
   maxWorkers: number;
+  answers?: WhoAnswers;
 };
+/** Set when the person answers what workers ask. Else their lead does. */
+export type WhoAnswers = "you";
 export type ProposedTask = {
   id: string;
   title: string;
@@ -144,6 +147,7 @@ export function validateOrchestrationSettings(
   });
   return {
     maxWorkers: Number(input.maxWorkers),
+    ...(input.answers === "you" ? { answers: "you" as const } : {}),
     choices: choices.filter(
       (choice, index) =>
         choices.findIndex(

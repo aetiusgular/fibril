@@ -60,16 +60,20 @@ export function hiddenApprovalNotices(
   composerFocused: boolean,
   /** The chats on screen, where panes show several: each has its own card in view. */
   onScreen?: ReadonlySet<string>,
+  /** Whether the person answers this worker, and not its lead. */
+  isForPerson: (worker: Session) => boolean = () => false,
 ): Array<PendingApprovalNotice & { session: Session }> {
   const notices: Array<PendingApprovalNotice & { session: Session }> = [];
   for (const session of sessions) {
     if (session.inboxAsk) continue;
-    // An orchestrated worker answers to its lead, never to the user directly.
-    if (session.orchestrationLeadId) continue;
+    // A worker answers to its lead, unless the person chose to answer it.
+    if (session.orchestrationLeadId && !isForPerson(session)) continue;
     const pending = pendingApprovalForSession(session);
     if (!pending) continue;
     const inView = onScreen
-      ? onScreen.has(session.id)
+      ? onScreen.has(session.id) ||
+        // The card of its lead asks there.
+        onScreen.has(session.orchestrationLeadId ?? "")
       : isSessionConversationFocused(
           session.id,
           activeTabId,

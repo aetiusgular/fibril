@@ -92,7 +92,7 @@ Pick **Orchestrator** under the plus of a chat on a machine, or start the messag
 - The run goes on while Fibril is closed. After a restart of the machine or its host program it is paused: press **Resume** on the card, and the workers go on in their worktrees. **Stop** ends the run.
 - A worker that writes outside its files is stopped, and the others go on.
 - Work comes into your project only when the lead accepts it, and only where nobody changed the same files meanwhile. Otherwise nothing is written and the worktree stays. The same holds for a file that a command wrote, not the agent's own edit tool. A file that git ignores is not brought in, but it keeps the worktree.
-- Approvals and questions of a worker go to the lead, as on this computer. Those of the lead wait for you.
+- Approvals and questions of a worker go to the lead, or to you: choose under **Workers ask** on the card, also while the run goes on. With You, that worker waits until you answer. Those of the lead always wait for you.
 - Workers are not in the list of chats. The card says how far each one is.
 
 When **Orchestrator** is not offered there, the program on the machine is too old. Update it under Settings, Machines.

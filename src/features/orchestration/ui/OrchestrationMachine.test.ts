@@ -61,8 +61,8 @@ afterEach(async () => {
 });
 
 type Ask = Parameters<typeof useMachineOrchestration>[0];
-function Chat({ ask, card }: { ask: Ask; card: OrchestrationProposal }) {
-  const actions = useMachineOrchestration(ask, "lead");
+function Chat({ ask, card, old }: { ask: Ask; card: OrchestrationProposal; old?: boolean }) {
+  const actions = useMachineOrchestration(ask, "lead", !old);
   return createElement(
     ModelSourceContext.Provider,
     { value: source },
@@ -115,5 +115,28 @@ describe("an assignment card of a chat on a machine", () => {
     await show(null);
     expect(button("Confirm & start")!.disabled).toBe(true);
     expect(invoke).not.toHaveBeenCalled();
+  });
+});
+
+describe("who answers the workers", () => {
+  it("is chosen on the card before the start, and is not offered by an older program", async () => {
+    const ask = vi.fn(async ({ action }: Record<string, unknown>) => (action === "state" ? { tag: "none", run: null } : {}));
+    await show(ask);
+    await act(async () => button("You")!.click());
+    await act(async () => button("Confirm & start")!.click());
+    expect(ask).toHaveBeenCalledWith(expect.objectContaining({ action: "confirm", answers: "you" }));
+    await act(async () => root.render(createElement(Chat, { ask, card: proposal(), old: true })));
+    expect(button("You")).toBeUndefined();
+  });
+
+  it("shows what a worker asks, sends the answer, and can give it back to the lead", async () => {
+    const asks = [{ taskId: "x", title: "First", kind: "approval" as const, requestId: 7, label: "Run", detail: "rm -rf build" }];
+    const ask = vi.fn(async ({ action }: Record<string, unknown>) => (action === "state" ? { tag: "a", run: { ...runOf({ answers: "you" }), asks } } : {}));
+    await show(ask, proposal({ status: "approved" }));
+    expect(container.querySelector("[data-worker-ask]")?.textContent).toContain("rm -rf build");
+    await act(async () => button("Allow once")!.click());
+    expect(ask).toHaveBeenCalledWith({ action: "decide", sessionId: "lead", taskId: "x", requestId: 7, answer: "allow" });
+    await act(async () => button("Lead")!.click());
+    expect(ask).toHaveBeenCalledWith({ action: "answers", sessionId: "lead", who: undefined });
   });
 });

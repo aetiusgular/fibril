@@ -1,5 +1,6 @@
 import { pathKey } from "../../../shared/lib/paths";
-import type { OrchestrationChoice } from "./orchestrationPlan";
+import type { UserQuestion } from "../../sessions/model/userQuestion";
+import type { OrchestrationChoice, WhoAnswers } from "./orchestrationPlan";
 import type { HarnessId } from "../../sessions/model/session";
 
 export type TaskStatus =
@@ -93,6 +94,17 @@ export type OrchestrationTask = {
   acceptedDispatchId?: string;
 };
 
+/** What a worker waits for. */
+export type WorkerAsk = {
+  taskId: string;
+  title: string;
+  kind: "approval" | "question";
+  requestId: number;
+  label: string;
+  detail?: string;
+  questions?: UserQuestion[];
+};
+
 export type OrchestrationRun = {
   /** Version 1 remains readable; every committed snapshot is migrated to 2. */
   version: 1 | 2;
@@ -106,6 +118,7 @@ export type OrchestrationRun = {
   allowedModels?: OrchestrationChoice[];
   proposalId?: string;
   maxWorkers: number;
+  answers?: WhoAnswers;
   cli: string;
   tasks: OrchestrationTask[];
   dispatches?: OrchestrationDispatch[];

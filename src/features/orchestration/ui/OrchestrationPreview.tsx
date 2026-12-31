@@ -1,3 +1,5 @@
+import { QuestionForm } from "../../sessions/ui/QuestionForm";
+import type { WhoAnswers } from "../model/orchestrationPlan";
 import {
   useContext,
   useEffect,
@@ -479,6 +481,17 @@ export function OrchestrationPreview({
     proposal.status === "ready" && !run && !pending && !busy && !!actions;
   const planning = proposal.status === "planning";
   const starting = pending || proposal.status === "starting";
+  const going = run?.status === "active" || run?.status === "paused";
+  const asks = run ? (actions?.asks?.(proposal.leadId) ?? []) : [];
+  const answers = going ? run!.answers : proposal.settings.answers;
+  const chooseAnswers = (who: WhoAnswers | undefined) => {
+    if (going)
+      return void perform(() => actions!.answers!(proposal.leadId, who));
+    actions?.update(proposal.leadId, block.id, {
+      ...proposal,
+      settings: { ...proposal.settings, answers: who },
+    });
+  };
   const visible = showAll ? proposal.tasks : proposal.tasks.slice(0, 3);
   const perform = async (fn: () => Promise<void>) => {
     setPending(true);
@@ -766,6 +779,56 @@ export function OrchestrationPreview({
             : `Show ${proposal.tasks.length - 3} more ${proposal.tasks.length === 4 ? "task" : "tasks"}`}
         </button>
       )}
+      {asks.map((ask) => (
+        <div
+          key={`${ask.taskId}:${ask.requestId}`}
+          data-worker-ask
+          className="border-t border-stroke px-3 py-2.5 text-[12px]"
+        >
+          <div className="text-content/50">
+            {ask.title}{" "}
+            {ask.kind === "approval" ? "asks for permission" : "has a question"}
+          </div>
+          {ask.kind === "question" ? (
+            <QuestionForm
+              prompt={{ requestId: ask.requestId, questions: ask.questions ?? [] }}
+              onReply={(_, reply) =>
+                void perform(() => actions!.decide!(proposal.leadId, ask, reply))
+              }
+            />
+          ) : (
+            <>
+              <div className="mt-1 max-h-40 overflow-auto font-mono text-[11px] leading-4 break-words whitespace-pre-wrap text-content/85">
+                {ask.detail?.slice(0, 4000) || ask.label}
+              </div>
+              <div className="mt-2 flex justify-end gap-1">
+                <button
+                  className={secondary}
+                  disabled={pending}
+                  onClick={() =>
+                    void perform(() =>
+                      actions!.decide!(proposal.leadId, ask, "deny"),
+                    )
+                  }
+                >
+                  Deny
+                </button>
+                <button
+                  className="flex h-7 items-center rounded-md bg-content px-2.5 text-[11px] font-medium text-background-base hover:bg-content/80 disabled:opacity-40"
+                  disabled={pending}
+                  onClick={() =>
+                    void perform(() =>
+                      actions!.decide!(proposal.leadId, ask, "allow"),
+                    )
+                  }
+                >
+                  Allow once
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      ))}
       {(error || proposal.error || (actions?.runs && run?.error)) && (
         <p role="alert" className="px-3 py-2 text-[12px] text-red-400">
           {error ?? proposal.error ?? run?.error}
@@ -813,6 +876,39 @@ export function OrchestrationPreview({
             )}
             <WorkerHelp />
           </div>
+          {actions?.answers && (editable || going) && (
+            <div
+              className="flex items-center gap-1.5"
+              title="Who answers when a worker asks for permission or has a question. With You, the worker waits until you answer."
+            >
+              <span>Workers ask</span>
+              <div
+                role="radiogroup"
+                aria-label="Workers ask"
+                className="flex items-center gap-0.5 rounded-md bg-content/5 p-0.5"
+              >
+                {(["lead", "you"] as const).map((who) => (
+                  <button
+                    key={who}
+                    type="button"
+                    role="radio"
+                    aria-checked={(answers ?? "lead") === who}
+                    disabled={pending}
+                    onClick={() =>
+                      chooseAnswers(who === "you" ? "you" : undefined)
+                    }
+                    className={`h-5 rounded-[5px] px-1.5 text-[11px] leading-none ${
+                      (answers ?? "lead") === who
+                        ? "bg-selection-hover font-medium text-content"
+                        : "text-content/45 hover:bg-content/8 hover:text-content"
+                    }`}
+                  >
+                    {who === "you" ? "You" : "Lead"}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           <span>
             {run?.status ??
               (proposal.status === "approved"

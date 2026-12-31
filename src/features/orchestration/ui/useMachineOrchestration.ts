@@ -8,6 +8,8 @@ import {
 export function useMachineOrchestration(
   ask: AskMachine | null,
   sessionId: string,
+  /** Whether the program there knows that the person can answer for workers. */
+  mayAnswer = false,
 ) {
   const latest = useRef(ask);
   latest.current = ask;
@@ -19,9 +21,10 @@ export function useMachineOrchestration(
             (params) =>
               latest.current?.(params) ??
               Promise.reject(new Error("This machine is not connected")),
+            mayAnswer,
           )
         : null,
     // Another chat has other runs and other cards.
-    [able, sessionId],
+    [able, sessionId, mayAnswer],
   );
 }

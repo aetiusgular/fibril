@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isEditTool } from "../src/integrations/harness/core/preview";
 import type { HarnessEvent, SendTurnInput } from "../src/integrations/harness/core/types";
-import type { CommandReceipt, HostModelCatalog, RemoteProvider } from "../src/features/connections/model/protocol";
+import type { CommandReceipt, HostCommand, HostModelCatalog, RemoteProvider } from "../src/features/connections/model/protocol";
 import { editProposal, type CardEdit } from "../src/features/orchestration/model/orchestrationCard";
 import {
   Orchestrator,
@@ -26,6 +26,7 @@ import {
   type OrchestrationProposal,
   type OrchestrationSettings,
 } from "../src/features/orchestration/model/orchestrationPlan";
+import type { WorkerAsk } from "../src/features/orchestration/model/orchestrationState";
 import { releaseOrchestrationWorker } from "../src/features/orchestration/model/orchestrationWorkspace";
 import { mergeModelSettings, resolveModel } from "../src/features/sessions/model/models";
 import { isProviderFailureText } from "../src/features/sessions/model/plan";
@@ -47,7 +48,7 @@ const checkoutOf = (session: Session) => session.worktreeCwd ?? session.cwd;
 const isRecord = (value: unknown): value is Input => !!value && typeof value === "object" && !Array.isArray(value);
 
 function cardEdit(input: Input): CardEdit {
-  const { maxWorkers, tasks } = input;
+  const { maxWorkers, answers, tasks } = input;
   const text = (value: unknown): value is string => typeof value === "string" && value.length <= 30_000 && !value.includes("\0");
   if (
     typeof maxWorkers !== "number" ||
@@ -63,6 +64,7 @@ function cardEdit(input: Input): CardEdit {
     throw new Error("Invalid assignments");
   return {
     maxWorkers,
+    ...(answers === "you" ? { answers: "you" as const } : {}),
     tasks: tasks.map(({ id, title, prompt, harness, model, modelSettings }) => ({ id, title, prompt, harness, model, ...(modelSettings ? { modelSettings } : {}) })),
   };
 }
@@ -119,7 +121,9 @@ export class HostOrchestrator {
       if (!this.closed && this.runs.run(value.session.id)) this.runs.sync();
     };
     engine.onNews = (value, what) => {
-      if (!this.isWorker(value.session.id)) onNews?.(value, what);
+      const lead = this.storage.leadOf(value.session.id);
+      if (lead === undefined) onNews?.(value, what);
+      else if (what === "needs" && this.runs.run(lead)?.answers === "you") onNews?.(this.store.session(lead), what);
     };
     engine.leads = (id) => this.goesOn(id);
     this.runs.bind(this.host());
@@ -220,7 +224,7 @@ export class HostOrchestrator {
     const id = String(params.sessionId ?? "");
     const chat = this.store.session(id);
     const blockId = String(params.blockId ?? "");
-    if (["state", "resume", "stop"].includes(String(params.action))) await this.runs.hydrate(id);
+    if (["state", "resume", "stop", "answers", "decide"].includes(String(params.action))) await this.runs.hydrate(id);
     switch (params.action) {
       case "state": {
         const run = this.seen(this.runs.run(id));
@@ -247,6 +251,19 @@ export class HostOrchestrator {
         await this.runs.start(id, run.allowedHarnesses, run.maxWorkers);
         return {};
       }
+      case "answers":
+        await this.runs.setAnswers(id, params.who === "you" ? "you" : undefined);
+        return {};
+      case "decide": {
+        const { taskId, requestId, answer } = params;
+        const worker = this.runs.run(id)?.tasks.find((task) => task.id === taskId)?.sessionId;
+        if (!worker || !this.store.has(worker)) throw new Error("This was answered already");
+        const reply = answer === "allow" || answer === "deny"
+          ? answer
+          : parseCommand({ type: "answer", commandId: randomUUID(), sessionId: worker, runId: this.store.session(worker).runId, requestId, reply: answer });
+        this.runs.decide(id, String(taskId), Number(requestId), typeof reply === "string" ? reply : (reply as Extract<HostCommand, { type: "answer" }>).reply);
+        return {};
+      }
       case "stop":
         // An agent may take a while to end. The card shows how it goes.
         void this.runs.stopRun(id).catch(say("Stopping an orchestration run failed"));
@@ -255,10 +272,15 @@ export class HostOrchestrator {
     throw new Error("Unsupported orchestration request");
   }
 
-  /** A run without what is long: the card shows how far it is. */
-  private seen(run: OrchestrationRun | undefined): OrchestrationRun | null {
+  /** Whether a worker of this chat waits for the person. */
+  needsPerson(id: string): boolean {
+    return this.runs.asks(id).length > 0;
+  }
+
+  /** A run without what is long: the card shows how far it is, and what its workers ask the person. */
+  private seen(run: OrchestrationRun | undefined): (OrchestrationRun & { asks: WorkerAsk[] }) | null {
     return run
-      ? { ...run, cli: "", requests: {}, dispatches: [], tasks: run.tasks.map((task) => ({ ...task, prompt: "", result: "", recoveryPrompt: undefined })) }
+      ? { ...run, cli: "", requests: {}, dispatches: [], tasks: run.tasks.map((task) => ({ ...task, prompt: "", result: "", recoveryPrompt: undefined })), asks: this.runs.asks(run.leadId).map((ask) => ({ ...ask, detail: ask.detail?.slice(0, 4_000) })) }
       : null;
   }
 

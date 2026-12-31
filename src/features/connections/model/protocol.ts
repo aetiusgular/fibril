@@ -127,6 +127,8 @@ export type HostSessionSummary = Omit<
   createdAt?: number;
   linkedWorkItem?: LinkedWorkItem;
   needsInput?: boolean;
+  /** A worker of this chat waits for the person. The chat itself may rest. */
+  workerAsks?: boolean;
   /** What the last turn ended with, when it failed. */
   error?: string;
   /** When the machine itself told the phone about it, because Fibril was away. */

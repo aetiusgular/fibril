@@ -60,7 +60,9 @@ import {
   validateOrchestrationSettings,
   withOrchestrationProposal,
   type OrchestrationProposal,
+  type WhoAnswers,
 } from "../features/orchestration/model/orchestrationPlan";
+import type { WorkerAsk } from "../features/orchestration/model/orchestrationState";
 import { discoverOrchestrationSettings } from "../features/orchestration/model/orchestrationCatalog";
 import {
   attachOrchestrationWorkers,
@@ -1026,6 +1028,9 @@ const NotesView = lazySurface(
   },
   { suspense: false },
 );
+/** What a worker asks goes to its lead, unless the person chose to answer. */
+const isForPerson = ({ orchestrationLeadId: lead }: Session) =>
+  !lead || orchestrator.run(lead)?.answers === "you";
 const AutomationsView = lazySurface(
   async () => {
     const module = await import("../features/automations/ui/AutomationsView");
@@ -2184,13 +2189,14 @@ function Workspace({
   const nextApprovalSessionIds = useMemo(() => {
     const ids = new Set<string>();
     for (const session of sessions) {
-      if (sessionNeedsInput(session)) {
+      if (sessionNeedsInput(session) && isForPerson(session)) {
         ids.add(session.id);
         if (session.orchestrationLeadId) ids.add(session.orchestrationLeadId);
       }
     }
     return ids;
-  }, [sessions]);
+    // Who answers can change while a worker waits.
+  }, [sessions, orchestrationRuns]);
   const approvalSessionIdsRef = useRef(nextApprovalSessionIds);
   if (!setsEqual(approvalSessionIdsRef.current, nextApprovalSessionIds)) {
     approvalSessionIdsRef.current = nextApprovalSessionIds;
@@ -2241,7 +2247,11 @@ function Workspace({
     () => sessions.filter((session) => !session.ephemeral),
     [sessions],
   );
-  useInputNotifications(promptableSessions, shownChats);
+  const askingSessions = useMemo(
+    () => promptableSessions.filter(isForPerson),
+    [promptableSessions, orchestrationRuns],
+  );
+  useInputNotifications(askingSessions, shownChats);
 
   // Chats on other machines. They go on without this computer.
   const machineChats = useMachineChats(true);
@@ -2304,8 +2314,9 @@ function Workspace({
         tabs,
         composerFocused,
         settingsOpen ? new Set() : shownChats,
+        isForPerson,
       ),
-    [promptableSessions, machineSessions, activeTabId, tabs, composerFocused, settingsOpen, shownChats, onAgentsPage],
+    [promptableSessions, orchestrationRuns, machineSessions, activeTabId, tabs, composerFocused, settingsOpen, shownChats, onAgentsPage],
   );
   const [reminderNoticesHeight, setReminderNoticesHeight] = useState(0);
   const [sidebarNews, setSidebarNews] = useState<HTMLDivElement | null>(null);
@@ -2316,8 +2327,8 @@ function Workspace({
   // while the footer is hidden.
 
   useEffect(() => {
-    syncDockBadge(sessions);
-  }, [sessions]);
+    syncDockBadge(sessions.filter(isForPerson));
+  }, [sessions, orchestrationRuns]);
 
   useEffect(() => {
     let unlisten: (() => void) | undefined;
@@ -2326,7 +2337,7 @@ function Workspace({
         setWindowFocused(focused);
         if (focused) {
           flushForegroundHarnessEvents();
-          syncDockBadge(sessionsRef.current);
+          syncDockBadge(sessionsRef.current.filter(isForPerson));
           if (
             document.activeElement === document.body &&
             !projectTerminalFocusedRef.current &&
@@ -10952,6 +10963,7 @@ function Workspace({
         const settings = validateOrchestrationSettings({
           ...proposal.settings,
           maxWorkers: edited.settings.maxWorkers,
+          answers: edited.settings.answers,
         });
         updateOrchestrationCard(leadId, blockId, {
           ...proposal,
@@ -11010,6 +11022,14 @@ function Workspace({
         await orchestrator.start(leadId, run.allowedHarnesses, run.maxWorkers);
       },
       stop: (leadId: string) => orchestrator.stopRun(leadId),
+      asks: (leadId: string) => orchestrator.asks(leadId),
+      answers: (leadId: string, who: WhoAnswers | undefined) =>
+        orchestrator.setAnswers(leadId, who),
+      decide: async (
+        leadId: string,
+        { taskId, requestId }: WorkerAsk,
+        answer: "allow" | "deny" | UserQuestionReply,
+      ) => orchestrator.decide(leadId, taskId, requestId, answer),
       retry: (leadId: string, blockId: string) => {
         const session = sessionsRef.current.find(
           (entry) => entry.id === leadId,

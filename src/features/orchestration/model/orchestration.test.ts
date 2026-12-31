@@ -1280,6 +1280,38 @@ describe("local orchestration", () => {
     });
     expect(f.host.respondApproval).toHaveBeenCalledWith(worker.id, 7, "deny");
   });
+  it("asks the person instead of the lead where they chose that, and back again", async () => {
+    vi.useFakeTimers();
+    const f = setup();
+    await f.start();
+    await f.delegate(["a"]);
+    await vi.waitFor(() => expect(f.host.submit).toHaveBeenCalledTimes(1));
+    await f.manager.setAnswers("lead", "you");
+    expect(f.manager.prompt("lead", "x")).toContain("the user answers what agents ask, not you");
+    const [task] = f.tasks();
+    const worker = f.sessions.find(({ id }) => id === task.sessionId)!;
+    const lead = f.sessions.find(({ id }) => id === "lead")!;
+    lead.busy = false;
+    const before = f.manager.snapshot();
+    worker.blocks = [{ id: "ask", role: "approval", text: "rm -rf build", approval: { requestId: 7 } }];
+    f.manager.sync();
+    expect(f.manager.snapshot(), "whoever shows the runs looks again").not.toBe(before);
+    expect(f.manager.asks("lead")).toMatchObject([{ taskId: task.id, title: task.title, kind: "approval", requestId: 7, detail: "rm -rf build" }]);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(f.host.submit, "the lead is not woken for it").toHaveBeenCalledTimes(1);
+    await expect(f.call("respond", { taskId: task.id, requestId: 7, decision: "allow" })).rejects.toThrow("the user answers");
+    await expect(f.call("answer", { taskId: task.id, requestId: 7, skip: true })).rejects.toThrow("the user answers");
+    expect(() => f.manager.decide("lead", task.id, 6, "allow")).toThrow("answered already");
+    expect(() => f.manager.decide("lead", task.id, 7, { kind: "skipped" })).toThrow("answered already");
+    expect(f.host.respondApproval).not.toHaveBeenCalled();
+    f.manager.decide("lead", task.id, 7, "deny");
+    expect(f.host.respondApproval).toHaveBeenCalledWith(worker.id, 7, "deny");
+    // The person goes away while one waits: the lead hears of it now.
+    await f.manager.setAnswers("lead", undefined);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(f.manager.asks("lead")).toEqual([]);
+    expect(f.host.submit).toHaveBeenCalledTimes(2);
+  });
   it("returns from wait immediately when a worker already needs input", async () => {
     vi.useFakeTimers();
     const f = setup();

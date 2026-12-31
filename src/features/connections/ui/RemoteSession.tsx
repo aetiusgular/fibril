@@ -1177,6 +1177,7 @@ function ConnectedRemoteSession({
   const orchestration = useMachineOrchestration(
     orchestrates ? (params) => remoteRequest(machine.id, "orchestration.run", params) : null,
     sessionId ?? shell.id,
+    !!descriptor?.capabilities.includes("orchestration.answers"),
   );
   const modelSource = useMemo<ModelSource>(() => {
     const models = (harness: HarnessId) =>

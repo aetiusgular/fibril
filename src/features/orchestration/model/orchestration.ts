@@ -8,6 +8,7 @@ import {
   validateProposedTasks,
   type OrchestrationChoice,
   type OrchestrationProposal,
+  type WhoAnswers,
 } from "./orchestrationPlan";
 import {
   normalizeOrchestrationRun,
@@ -18,6 +19,7 @@ import {
   type OrchestrationRun,
   type OrchestrationTask,
   type OrchestrationWorkspace,
+  type WorkerAsk,
 } from "./orchestrationState";
 import { storage, type Storage } from "./orchestrationStorage";
 
@@ -242,6 +244,17 @@ const listed = (values: string[], max = 12) =>
     ? `${values.slice(0, max).join(", ")} (+${values.length - max} more)`
     : values.join(", ");
 
+type ApprovedRun = {
+  proposalId: string;
+  allowedModels: OrchestrationChoice[];
+  tasks: OrchestrationTask[];
+  answers?: WhoAnswers;
+};
+const NOT_YOURS =
+  "In this run the user answers approvals and questions of agents, not you. Fibril shows them this one. Go on with other work, or end your turn: you hear when the agent is done.";
+const USER_ANSWERS =
+  "In this run the user answers what agents ask, not you. needsInput on a task means that Fibril asks the user and the agent waits for them. respond and answer are refused, and you never ask for it in this conversation. Go on with other work, or end your turn without polling: you hear when the agent is done.";
+
 export class Orchestrator {
   private runs: OrchestrationRun[] = [];
   private listeners = new Set<() => void>();
@@ -255,6 +268,8 @@ export class Orchestrator {
   private pumpAgain = false;
   private waking = new Set<string>();
   private blocked = new Map<string, string>();
+  /** What the person was last shown of a run. */
+  private asked = new Map<string, string>();
   private announced = new Map<string, Set<string>>();
   /** Async write checks are isolated per dispatch, including retries. */
   private writeChecks = new Map<string, Set<Promise<void>>>();
@@ -535,11 +550,7 @@ export class Orchestrator {
     leadId: string,
     allowedHarnesses: HarnessId[],
     maxWorkers: number,
-    approved?: {
-      proposalId: string;
-      allowedModels: OrchestrationChoice[];
-      tasks: OrchestrationTask[];
-    },
+    approved?: ApprovedRun,
   ) {
     if (this.starting.has(leadId))
       throw new Error("The run is already starting");
@@ -625,7 +636,7 @@ export class Orchestrator {
       leadId,
       [...new Set(allowedModels.map((choice) => choice.harness))],
       settings.maxWorkers,
-      { proposalId, allowedModels, tasks },
+      { proposalId, allowedModels, tasks, answers: settings.answers },
     );
     this.host!.submit(
       leadId,
@@ -644,11 +655,7 @@ export class Orchestrator {
     leadId: string,
     allowedHarnesses: HarnessId[],
     maxWorkers: number,
-    approved?: {
-      proposalId: string;
-      allowedModels: OrchestrationChoice[];
-      tasks: OrchestrationTask[];
-    },
+    approved?: ApprovedRun,
   ) {
     const lead = this.host?.session(leadId);
     if (!lead) throw new Error("The orchestration lead is unavailable");
@@ -745,6 +752,11 @@ export class Orchestrator {
           approved?.proposalId ??
           (previous?.status === "paused" ? previous.proposalId : undefined),
         maxWorkers,
+        answers: approved
+          ? approved.answers
+          : previous?.status === "paused"
+            ? previous.answers
+            : undefined,
         tasks:
           approved?.tasks ??
           (previous?.status === "paused" ? resumedTasks : []),
@@ -802,7 +814,7 @@ export class Orchestrator {
     const run = this.run(id);
     if (!run || run.status !== "active") return prompt;
     const cli = `${shellPath(run.cli)} control`;
-    return `${prompt}\n\n<fibril_orchestration>\nYou are the lead of a local Fibril run. Coordinate the user's task using ${cli}. Run \`${cli} --help\` before your first command; it documents every action, its exact JSON fields and the retry rule. Credentials are already in your environment; never print them.\nEach call prints one JSON line and exits non-zero unless "ok" is true; read the "error" text, it says what to do next. Unknown JSON fields are rejected rather than ignored, so fix the field name instead of guessing. If a call fails before reaching Fibril, retry it with the "requestId" from that response so the work is never queued twice.\nUse list to discover allowed harness/model IDs. Delegate bounded tasks with project-relative files (directories reserve their descendants), self-contained prompts and dependsOn task IDs. Use the checkout selected for this run. You may read and plan; leave project file edits to workers. Never start workers outside this CLI. Workers with overlapping files are queued. For project-wide validation, generators or broad formatting, assign a separate task with files ["."] and wait for other workers to finish. Workers must never commit, push, switch branches or write outside the selected checkout. If the user requested those final operations, review and integrate every worker, call finish, then perform the explicitly authorized finalization yourself from the lead checkout.\nAgents never prompt the user. When one needs an approval or answers a question, list, get and wait report it as needsInput on that task, and you decide with respond or answer; it stays stopped until you do. Judge the request against the task you assigned, and put it to the user in this conversation only when the call is genuinely theirs.\nSteer a running agent with steer to correct its course without losing its work; use message only once it has stopped. Read results with get or wait; completed means a turn finished, not that the work passed review. Review the actual changes, message a worker for fixes, and use review to accept each completed task. A scope-blocked worker is isolated to that task: use message if it should stay within its existing scope, retry with corrected project-relative files if the assignment was too narrow, or cancel it if no longer needed. Never expand scope merely to excuse an unexpected write. Call finish only when required work and combined validation are complete. You receive worker results automatically when idle; use bounded wait calls while supervising. If the run is paused, list/get/wait remain readable and explain the reason. Stop polling, report that reason, and ask the user to click Resume; Resume automatically continues interrupted workers from their retained checkouts. Do not expose credentials, create worktrees, switch branches or silently escalate worker permissions.\n</fibril_orchestration>`;
+    return `${prompt}\n\n<fibril_orchestration>\nYou are the lead of a local Fibril run. Coordinate the user's task using ${cli}. Run \`${cli} --help\` before your first command; it documents every action, its exact JSON fields and the retry rule. Credentials are already in your environment; never print them.\nEach call prints one JSON line and exits non-zero unless "ok" is true; read the "error" text, it says what to do next. Unknown JSON fields are rejected rather than ignored, so fix the field name instead of guessing. If a call fails before reaching Fibril, retry it with the "requestId" from that response so the work is never queued twice.\nUse list to discover allowed harness/model IDs. Delegate bounded tasks with project-relative files (directories reserve their descendants), self-contained prompts and dependsOn task IDs. Use the checkout selected for this run. You may read and plan; leave project file edits to workers. Never start workers outside this CLI. Workers with overlapping files are queued. For project-wide validation, generators or broad formatting, assign a separate task with files ["."] and wait for other workers to finish. Workers must never commit, push, switch branches or write outside the selected checkout. If the user requested those final operations, review and integrate every worker, call finish, then perform the explicitly authorized finalization yourself from the lead checkout.\n${run.answers === "you" ? USER_ANSWERS : `Agents never prompt the user. When one needs an approval or answers a question, list, get and wait report it as needsInput on that task, and you decide with respond or answer; it stays stopped until you do. Judge the request against the task you assigned, and put it to the user in this conversation only when the call is genuinely theirs.`}\nSteer a running agent with steer to correct its course without losing its work; use message only once it has stopped. Read results with get or wait; completed means a turn finished, not that the work passed review. Review the actual changes, message a worker for fixes, and use review to accept each completed task. A scope-blocked worker is isolated to that task: use message if it should stay within its existing scope, retry with corrected project-relative files if the assignment was too narrow, or cancel it if no longer needed. Never expand scope merely to excuse an unexpected write. Call finish only when required work and combined validation are complete. You receive worker results automatically when idle; use bounded wait calls while supervising. If the run is paused, list/get/wait remain readable and explain the reason. Stop polling, report that reason, and ask the user to click Resume; Resume automatically continues interrupted workers from their retained checkouts. Do not expose credentials, create worktrees, switch branches or silently escalate worker permissions.\n</fibril_orchestration>`;
   }
   async handle(
     leadId: string,
@@ -872,7 +884,7 @@ export class Orchestrator {
         prompt: undefined,
         scopes: undefined,
         waitingFor: this.waitingFor(run, task),
-        needsInput: this.pendingInput(task),
+        needsInput: this.shownInput(run, task),
       })),
     };
   }
@@ -886,6 +898,52 @@ export class Orchestrator {
    * answers for them, and escalates to the user in its own conversation when
    * it does not want to decide alone.
    */
+  /** As the lead sees it. */
+  private shownInput(run: OrchestrationRun, task: OrchestrationTask) {
+    const pending = this.pendingInput(task);
+    return pending && run.answers === "you"
+      ? { ...pending, answeredBy: "the user, not you" }
+      : pending;
+  }
+  /** What the person is asked to answer for the workers of this lead. */
+  asks(leadId: string): WorkerAsk[] {
+    const run = this.run(leadId);
+    if (run?.status !== "active" || run.answers !== "you") return [];
+    return run.tasks.flatMap((task) => {
+      const pending = this.pendingInput(task);
+      return pending
+        ? [{ ...pending, taskId: task.id, title: task.title }]
+        : [];
+    });
+  }
+  /** The person changes who answers, also in the middle of a run. */
+  async setAnswers(leadId: string, answers: WhoAnswers | undefined) {
+    const run = this.run(leadId);
+    if (!run || (run.status !== "active" && run.status !== "paused"))
+      throw new Error("This run is over");
+    await this.commit({ ...run, answers });
+    this.sync();
+  }
+  /** The person's answer to a worker. */
+  decide(
+    leadId: string,
+    taskId: string,
+    requestId: number,
+    answer: "allow" | "deny" | UserQuestionReply,
+  ) {
+    const task = this.run(leadId)?.tasks.find((entry) => entry.id === taskId);
+    const pending = task && this.pendingInput(task);
+    if (
+      !pending ||
+      pending.requestId !== requestId ||
+      (pending.kind === "approval") !== (typeof answer === "string")
+    )
+      throw new Error("This was answered already");
+    if (typeof answer === "string")
+      this.host!.respondApproval(task.sessionId, requestId, answer);
+    else this.host!.answerQuestion(task.sessionId, requestId, answer);
+    this.sync();
+  }
   pendingInput(task: OrchestrationTask) {
     const worker = this.host?.session(task.sessionId);
     const pending = worker && pendingApprovalForSession(worker);
@@ -987,7 +1045,7 @@ export class Orchestrator {
             run.status === "active" ? undefined : this.inactiveReason(run),
           scopes: undefined,
           waitingFor: this.waitingFor(this.run(run.leadId)!, target),
-          needsInput: this.pendingInput(target),
+          needsInput: this.shownInput(run, target),
         };
       }
       case "delegate": {
@@ -1172,6 +1230,8 @@ export class Orchestrator {
         return record(this.run(run.leadId)!, { cancelled: true });
       case "respond": {
         const target = task();
+        if (this.run(run.leadId)?.answers === "you")
+          throw new Error(NOT_YOURS);
         const pending = this.pendingInput(target);
         if (pending?.kind !== "approval")
           throw new Error(
@@ -1196,6 +1256,8 @@ export class Orchestrator {
       }
       case "answer": {
         const target = task();
+        if (this.run(run.leadId)?.answers === "you")
+          throw new Error(NOT_YOURS);
         const pending = this.pendingInput(target);
         if (pending?.kind !== "question")
           throw new Error(
@@ -1911,6 +1973,7 @@ export class Orchestrator {
         this.runs = this.runs.filter((entry) => entry.leadId !== run.leadId);
         this.persisted.delete(run.leadId);
         this.blocked.delete(run.leadId);
+        this.asked.delete(run.leadId);
         this.announced.delete(run.leadId);
         this.emit();
         if (run.leadId !== id) {
@@ -1936,6 +1999,9 @@ export class Orchestrator {
   }
   /** `${taskId}:${requestId}` for every worker currently blocked on the lead. */
   private blockedKeys(run: OrchestrationRun): string[] {
+    return run.answers === "you" ? [] : this.askedKeys(run);
+  }
+  private askedKeys(run: OrchestrationRun): string[] {
     return run.tasks.flatMap((task) => {
       const pending = this.pendingInput(task);
       return pending ? [`${task.id}:${pending.requestId}`] : [];
@@ -1948,6 +2014,13 @@ export class Orchestrator {
       const keys = this.blockedKeys(run).join(",");
       if (this.blocked.get(run.leadId) !== keys) {
         this.blocked.set(run.leadId, keys);
+        this.emit();
+      }
+      const asked = `${run.answers ?? ""}:${this.askedKeys(run).join(",")}`;
+      if ((this.asked.get(run.leadId) ?? ":") !== asked) {
+        this.asked.set(run.leadId, asked);
+        // A new list, so that whoever shows the runs looks at them again.
+        this.runs = [...this.runs];
         this.emit();
       }
     }
@@ -1983,7 +2056,7 @@ export class Orchestrator {
                 task.status !== "queued",
             );
             const seen = this.announced.get(run.leadId) ?? new Set<string>();
-            const waiting = current.tasks.flatMap((task) => {
+            const waiting = (current.answers === "you" ? [] : current.tasks).flatMap((task) => {
               const pending = this.pendingInput(task);
               const key = pending && `${task.id}:${pending.requestId}`;
               return key && !seen.has(key) ? [{ task, pending, key }] : [];

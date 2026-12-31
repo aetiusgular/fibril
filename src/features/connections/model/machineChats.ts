@@ -85,6 +85,7 @@ const listeners = new Set<() => void>();
 const newsListeners = new Set<(news: MachineNews) => void>();
 
 function stateOf(chat: HostSessionSummary): ChatState {
+  if (chat.workerAsks) return "needs";
   if (chat.status === "running") return chat.needsInput ? "needs" : "working";
   if (chat.error) return "failed";
   if (chat.updatedAt <= (seen?.[chat.id] ?? chat.updatedAt)) return "idle";

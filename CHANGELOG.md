@@ -33,6 +33,7 @@ Much of this follows [T3 Code](https://github.com/pingdotgg/t3code), which does 
 - **All of this works in chats on another machine too**, and goes on there while Fibril is closed: models named with @, `/compare`, Orchestrator, key cards, news of pull requests, project commands, old worktrees, the next message and usage. What does not work there is in `docs/remote-access.md`. With one computer nothing changes, and Fibril says nothing of machines.
 - A scheduled task that ran late or was skipped because the computer was asleep says so on the Scheduled page.
 - The branch in the Source control panel is a button: change to another branch or worktree there, or type a name for a new one. A chat that has begun keeps its folder, so Fibril asks and opens another chat.
+- **Workers ask: Lead or You** on Orchestrator's card. With You, a worker's permission or question stands on the card, Fibril says that it needs you, and that worker waits. It can be changed while the run goes on. Lead is the default, as before.
 - **Resume** and **Stop** on Orchestrator's card.
 - `report: true` for `sessions.start` in the app's command line: the calling chat hears when the other one is done.
 
@@ -44,6 +45,7 @@ Much of this follows [T3 Code](https://github.com/pingdotgg/t3code), which does 
 ### Fixed
 
 - Changing a task that runs on a machine keeps its machine, folder, agent, model, access and chat. Before, a task whose folder was not the open project could move to the first project in the list. If its folder is not among your projects, Fibril says so and changes nothing.
+- A chat no longer says that it needs you when its lead agent answers the worker.
 - A click on a scheduled task opens that task. Before, it often opened the examples.
 - Orchestrator can bring in the work of a worker again, and keeps a worker's folder when a file that git ignores is only there.
 - Pi can write again after a plan. Since Pi 1.3.0 it kept only the tools for reading.

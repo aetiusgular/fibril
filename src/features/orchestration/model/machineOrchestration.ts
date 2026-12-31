@@ -1,7 +1,8 @@
 import type { Block } from "../../sessions/model/session";
 import { cardEdit, editProposal, type CardEdit } from "./orchestrationCard";
-import type { OrchestrationProposal } from "./orchestrationPlan";
-import type { OrchestrationRun } from "./orchestrationState";
+import type { OrchestrationProposal, WhoAnswers } from "./orchestrationPlan";
+import type { UserQuestionReply } from "../../sessions/model/userQuestion";
+import type { OrchestrationRun, WorkerAsk } from "./orchestrationState";
 
 const GOING_MS = 2_000;
 const RESTING_MS = 15_000;
@@ -9,14 +10,14 @@ const TYPING_MS = 500;
 
 /** Sends `orchestration.run` to the machine that a chat lives on. */
 export type AskMachine = (params: Record<string, unknown>) => Promise<unknown>;
-type State = { tag: string; same?: true; run?: OrchestrationRun | null };
+type State = { tag: string; same?: true; run?: (OrchestrationRun & { asks?: WorkerAsk[] }) | null };
 
 /**
  * What the assignment cards of one chat on a machine do. The run is there and
  * goes on without this app, so its state is asked for while a card is shown.
  */
-export function machineOrchestration(ask: AskMachine) {
-  let runs: OrchestrationRun[] = [];
+export function machineOrchestration(ask: AskMachine, mayAnswer = false) {
+  let runs: (OrchestrationRun & { asks?: WorkerAsk[] })[] = [];
   let timer: ReturnType<typeof setTimeout> | undefined;
   let saving: Promise<unknown> = Promise.resolve();
   const listeners = new Set<() => void>();
@@ -26,7 +27,7 @@ export function machineOrchestration(ask: AskMachine) {
     string,
     { edit: CardEdit; saved: boolean; timer?: ReturnType<typeof setTimeout> }
   >();
-  const show = (next: OrchestrationRun[]) => {
+  const show = (next: typeof runs) => {
     runs = next;
     for (const listener of listeners) listener();
   };
@@ -49,8 +50,8 @@ export function machineOrchestration(ask: AskMachine) {
       runs.some((run) => run.status === "active") ? GOING_MS : RESTING_MS,
     );
   };
-  const act = async (action: string, sessionId: string) => {
-    await ask({ action, sessionId });
+  const act = async (action: string, sessionId: string, more = {}) => {
+    await ask({ action, sessionId, ...more });
     tags.set(sessionId, undefined);
     await lookAll();
   };
@@ -110,5 +111,15 @@ export function machineOrchestration(ask: AskMachine) {
     resume: (sessionId: string) => act("resume", sessionId),
     stop: (sessionId: string) => act("stop", sessionId),
     open: () => {},
+    ...(mayAnswer
+      ? {
+          asks: (sessionId: string) =>
+            runs.find((run) => run.leadId === sessionId)?.asks ?? [],
+          answers: (sessionId: string, who: WhoAnswers | undefined) =>
+            act("answers", sessionId, { who }),
+          decide: (sessionId: string, { taskId, requestId }: WorkerAsk, answer: "allow" | "deny" | UserQuestionReply) =>
+            act("decide", sessionId, { taskId, requestId, answer }),
+        }
+      : {}),
   };
 }
