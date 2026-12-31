@@ -5,11 +5,22 @@ import { lookupRate, parseRateTable, priceUsageWithCacheSavings, type RateTable 
 
 export const loadPrices = async (): Promise<RateTable> => parseRateTable(JSON.parse(await invoke<string>("model_prices")));
 
+/** The full name of a Claude model that goes by a short one ("haiku" shown as "Haiku 5.5"). Null without a version: a price is never guessed. */
+export function claudeName(model: string, name: string): string | null {
+  if (!model.startsWith("claude:")) return null;
+  for (const text of [model.slice("claude:".length), name]) {
+    const found = /^([a-z]+)[ -](\d+)(?:[.-](\d+))?(?![\d.])/i.exec(text.trim());
+    if (found) return ["claude", found[1].toLowerCase(), found[2], found[3]].filter(Boolean).join("-");
+  }
+  return null;
+}
+
 /** The names a price list may have for a model, the most exact first. */
 export function priceNames(model: string): string[] {
-  const native = findModel(model)?.nativeId ?? model.replace(/^[a-z-]+:/, "");
+  const known = findModel(model);
+  const native = known?.nativeId ?? model.replace(/^[a-z-]+:/, "");
   const bare = native.slice(native.lastIndexOf("/") + 1);
-  return [...new Set([native, bare, bare.replace(/-\d{8}$/, "")])].filter(Boolean);
+  return [...new Set([native, bare, bare.replace(/-\d{8}$/, ""), claudeName(model, known?.name ?? "") ?? ""])].filter(Boolean);
 }
 
 export type ModelCost = { model: string; name: string; harness: string; tokens: number; read: number; local: boolean; usd: number | null };
