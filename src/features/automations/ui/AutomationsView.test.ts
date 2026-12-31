@@ -9,7 +9,7 @@ import {
   peekAutomations,
   type Automation,
 } from "../model/automations";
-import { AutomationsView } from "./AutomationsView";
+import { AutomationsView, showAutomationNext, showExamplesNext } from "./AutomationsView";
 
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", async (original) => ({
@@ -132,4 +132,17 @@ it("lists only automations for the scoped project, plus project-less ones", asyn
   expect(shown("Here review")).toBe(true);
   expect(shown("Home review")).toBe(true);
   expect(shown("There review")).toBe(false);
+});
+
+it("opens on the task that was picked on the other page, also when it was open before", async () => {
+  const task = (id: string, name: string) => ({ ...newAutomationDraft("/work/project", "codex", "model"), id, name, nextRunAt: 0, createdAt: 1, updatedAt: 1 });
+  invoke.mockImplementation(async (command: string) => (command === "automations_list" ? [task("a", "Daily review"), task("b", "Check the mail")] : []));
+  const named = () => container.querySelector<HTMLInputElement>('input[aria-label="Automation name"], textarea[aria-label="Automation name"]')?.value;
+  showAutomationNext("b");
+  await act(async () => root.render(createElement(AutomationsView, { cwd: "/work/project", recents: [], onClose: vi.fn(), onLaunch: vi.fn(), onOpenSession: vi.fn() })));
+  expect(named()).toBe("Check the mail");
+  await act(async () => showAutomationNext("a"));
+  expect(named()).toBe("Daily review");
+  await act(async () => showExamplesNext());
+  expect(named()).toBeUndefined();
 });

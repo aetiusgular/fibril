@@ -752,7 +752,7 @@ import { hasKept, onUnsavedTyping, unsavedAmong } from "../features/files/model/
 import { closePopovers } from "../shared/lib/openPopovers";
 import { ArtifactsPage } from "../features/chat-shell/ui/ArtifactsPage";
 import { savedArtifactFile, useKeepVersions } from "../features/chat-shell/model/artifacts";
-import { showAutomationNext } from "../features/automations/ui/AutomationsView";
+import { showAutomationNext, showExamplesNext } from "../features/automations/ui/AutomationsView";
 import { useProjectMenu } from "./shell/useProjectMenu";
 import { projectKey } from "../shared/lib/paths";
 import { HarnessSettings } from "../features/chat-shell/ui/SettingsHarnesses";
@@ -14158,7 +14158,7 @@ sidebarOpener
   };
   const shellPageView =
     shellPage?.kind === "scheduled" ? (
-      <SchedulePage {...scheduleProps} start={shellCurrentProject?.path} onAddProject={() => setNewProjectOpen({})} onExamples={onOpenAutomations} />
+      <SchedulePage {...scheduleProps} start={shellCurrentProject?.path} onAddProject={() => setNewProjectOpen({})} onExamples={() => { showExamplesNext(); onOpenAutomations(); }} />
     ) : shellPage?.kind === "agents" ? (
       <AgentsPage
         sessions={sessions}

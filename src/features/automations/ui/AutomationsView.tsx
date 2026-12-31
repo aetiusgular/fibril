@@ -177,8 +177,15 @@ const tooOld = (environmentId: string) =>
 const folderOf = (cwd: string) => parseRemotePath(cwd)?.hostPath ?? cwd;
 
 let rememberedAutomationId: string | null = null;
-/** The one the page opens on next. */
-export const showAutomationNext = (id: string) => { rememberedAutomationId = id; };
+/** What the page shows next, open or not: a task by its ID, or the examples. */
+let asked: { id: string | null } | null = null;
+const onAsked = new Set<() => void>();
+const show = (id: string | null) => {
+  asked = { id };
+  for (const tell of onAsked) tell();
+};
+export const showAutomationNext = (id: string) => show(id);
+export const showExamplesNext = () => show(null);
 
 export function AutomationsView({
   cwd,
@@ -261,6 +268,23 @@ function AutomationsContent({
     } finally {
       setLoading(false);
     }
+  }, []);
+
+  useEffect(() => {
+    const look = () => {
+      if (!asked) return;
+      const { id } = asked;
+      asked = null;
+      setPickerOpen(!id);
+      setError(null);
+      if (!id) return;
+      // What was typed on it and not saved stays.
+      setDraft((draft) => (draft?.id === id ? draft : null));
+      setSelectedId(id);
+    };
+    look();
+    onAsked.add(look);
+    return () => void onAsked.delete(look);
   }, []);
 
   useEffect(() => {
