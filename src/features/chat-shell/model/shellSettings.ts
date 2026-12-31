@@ -28,6 +28,8 @@ export type ShellSettings = {
   live: boolean;
   /** A likely next message stands grey in the empty message box. */
   guess: boolean;
+  /** The Mac does not go to sleep while an agent works here. */
+  awake: boolean;
 };
 export const SHELL_DEFAULTS: ShellSettings = {
   access: "supervised",
@@ -42,6 +44,7 @@ export const SHELL_DEFAULTS: ShellSettings = {
   search: "google",
   live: true,
   guess: true,
+  awake: false,
 };
 const CAPABILITIES: Capability[] = ["artifacts", "visuals", "webSearch", "browser", "computerUse", "memory", "pastChats"];
 const LEVELS: AlertLevel[] = ["alert", "badge", "off"];
@@ -75,6 +78,7 @@ export function parseShellSettings(raw: string | null): ShellSettings {
     search: Object.keys(SEARCHES).includes(String(saved.search)) ? (saved.search as SearchEngine) : "google",
     live: saved.live !== false,
     guess: saved.guess !== false,
+    awake: saved.awake === true,
   };
 }
 

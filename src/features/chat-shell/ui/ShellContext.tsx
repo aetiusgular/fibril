@@ -35,6 +35,8 @@ export type ShellContextValue = {
   signInThere: (cwd: string, command: string) => void;
   /** Another terminal beside this one, in the same tab. */
   splitTerminal: (paneId: string) => void;
+  /** Another new chat at the same place. */
+  newChatLike: (cwd: string) => void;
   stop: (sessionId: string) => void;
   /** Whether a recap goes to the next agent, and not the chat itself. */
   recapOnly: (sessionId: string, on: boolean) => void;

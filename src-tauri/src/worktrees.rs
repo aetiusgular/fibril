@@ -346,9 +346,11 @@ fn unused(
         let mut used_at = git_used_at(path);
         for id in ids {
             let at: Option<i64> = conn
-                .query_row("SELECT updated_at FROM sessions WHERE id = ?1", [&id], |row| {
-                    row.get(0)
-                })
+                .query_row(
+                    "SELECT updated_at FROM sessions WHERE id = ?1",
+                    [&id],
+                    |row| row.get(0),
+                )
                 .ok();
             used_at = used_at.max(at);
         }
@@ -1985,7 +1987,11 @@ mod tests {
     fn only_an_unused_worktree_that_holds_nothing_of_its_own_can_go() {
         let repo = repo();
         let root = repo.0.join("repo");
-        std::fs::write(root.join(".gitignore"), "node_modules\n.env*\ndata\ncache\n").unwrap();
+        std::fs::write(
+            root.join(".gitignore"),
+            "node_modules\n.env*\ndata\ncache\n",
+        )
+        .unwrap();
         commit_all(&root, "ignore");
         std::fs::write(root.join(".env"), "A=1").unwrap();
         let conn = rusqlite::Connection::open_in_memory().unwrap();
@@ -2020,7 +2026,12 @@ mod tests {
         commit_all(&clean, "work");
         assert_eq!(keep(&clean), None);
 
-        for (name, file) in [("new", "new.txt"), ("env", ".env"), ("own", ".env.local"), ("data", "data/a")] {
+        for (name, file) in [
+            ("new", "new.txt"),
+            ("env", ".env"),
+            ("own", ".env.local"),
+            ("data", "data/a"),
+        ] {
             let path = make(name);
             let file = path.join(file);
             std::fs::create_dir_all(file.parent().unwrap()).unwrap();
@@ -2056,9 +2067,18 @@ mod tests {
         assert!(!names(now).contains(&"clean".to_string()));
 
         let elsewhere = repo.0.join("mine");
-        git_checked(&root, &["worktree", "add", "-b", "mine", &path_to_js(&elsewhere)]).unwrap();
+        git_checked(
+            &root,
+            &["worktree", "add", "-b", "mine", &path_to_js(&elsewhere)],
+        )
+        .unwrap();
         let all = unused(&conn, &root, far, None).unwrap();
-        let ours = |name: &str| all.iter().find(|tree| tree.branch.as_deref() == Some(name)).unwrap().ours;
+        let ours = |name: &str| {
+            all.iter()
+                .find(|tree| tree.branch.as_deref() == Some(name))
+                .unwrap()
+                .ours
+        };
         assert!(ours("clean") && !ours("mine"));
     }
 

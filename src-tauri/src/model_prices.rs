@@ -8,7 +8,8 @@ use std::time::{Duration, SystemTime};
 use serde_json::{Map, Value};
 use tauri::{AppHandle, Manager};
 
-const LIST: &str = "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json";
+const LIST: &str =
+    "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json";
 const KEPT: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 const MOST_BYTES: u64 = 40 * 1024 * 1024;
 

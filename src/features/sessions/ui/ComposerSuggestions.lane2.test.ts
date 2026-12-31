@@ -177,3 +177,25 @@ it("keeps a pasted key out of the message, and the rest of the paste in", async 
     view.done();
   }
 });
+
+it("makes a file of a very long paste, and leaves a shorter one to the page", async () => {
+  const view = await mount({ harness: "claude" });
+  try {
+    const box = view.container.querySelector("textarea")!;
+    const paste = (text: string) => {
+      const event = new Event("paste", { bubbles: true, cancelable: true });
+      Object.assign(event, { clipboardData: { getData: (kind: string) => (kind === "text/plain" ? text : ""), files: [], items: [], types: ["text/plain"] } });
+      box.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    let taken = true;
+    await act(async () => { taken = paste("a line\n".repeat(100)); });
+    expect(taken).toBe(false);
+    await act(async () => { taken = paste("a line\n".repeat(6_000)); });
+    expect(taken).toBe(true);
+    await vi.waitFor(async () => { await act(async () => undefined); expect(view.container.textContent).toContain("pasted-text.txt"); });
+    expect(box.value).toBe("");
+  } finally {
+    view.done();
+  }
+});

@@ -51,10 +51,10 @@ mod mcp;
 mod menu;
 mod mobile_access;
 mod mobile_router;
+mod model_prices;
 mod model_setup;
 mod notes;
 mod notifications;
-mod model_prices;
 pub mod page_mcp;
 mod pasteboard;
 mod pi_files;
@@ -505,6 +505,7 @@ pub fn run() {
             automations::automation_run_update,
             automations::automation_run_begin,
             automations::automation_run_check,
+            automations::stay_awake,
             automations::automation_run_cancel,
             automations::automation_runs_pending,
             external_editor::list_external_editors,

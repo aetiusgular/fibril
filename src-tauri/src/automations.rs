@@ -343,7 +343,11 @@ fn validate_upsert(input: &AutomationUpsert, now: i64) -> Result<(), String> {
     if !matches!(input.if_busy.as_deref(), None | Some("skip" | "another")) {
         return Err("Unknown choice for a busy chat.".into());
     }
-    if input.only_if.as_ref().is_some_and(|check| check.len() > 4_000) {
+    if input
+        .only_if
+        .as_ref()
+        .is_some_and(|check| check.len() > 4_000)
+    {
         return Err("The check before a run is too long.".into());
     }
     if !(0..=43_200).contains(&input.missed_run_grace_minutes) {
@@ -1461,9 +1465,9 @@ fn check_passes(
             "The check before the run did not end within {} seconds.",
             timeout.as_secs()
         )),
-        Err(crate::harness::TimedRunError::Io(error)) => Err(format!(
-            "The check before the run could not start: {error}"
-        )),
+        Err(crate::harness::TimedRunError::Io(error)) => {
+            Err(format!("The check before the run could not start: {error}"))
+        }
     }
 }
 
@@ -1501,6 +1505,16 @@ pub fn automation_run_check(
 /// `caffeinate -i -w <Fibril pid>` holds while any run that asked for it
 /// is running, so it also ends if Fibril quits. Started from an argument
 /// list, never a shell. A no-op off macOS.
+/// The same while any agent works, when the person wants that.
+#[tauri::command(async)]
+pub fn stay_awake(on: bool) {
+    if on {
+        awake::hold("agents at work");
+    } else {
+        awake::release("agents at work");
+    }
+}
+
 mod awake {
     use std::collections::HashSet;
     use std::process::Child;

@@ -25,7 +25,7 @@ export function GeneralSettings() {
   const autocorrect = useComposerAutocorrect();
   const look = useLookChoice();
   const systemChooser = useSystemChooser();
-  const { search, guess } = useShellSettings();
+  const { search, guess, awake } = useShellSettings();
   return (
     <>
       <SettingRow title="A message sent while the agent works" note="The agent reads it between two steps and goes on, or it waits until the turn is over. Send now, on the message, goes before either.">
@@ -37,6 +37,11 @@ export function GeneralSettings() {
       <SettingRow title="Suggest the next message" note="Grey in the empty box when an answer is done. Tab takes it, nothing is sent. The chat's own agent writes it, which uses a little of your plan.">
         <Switch label="Suggest the next message" on={guess} onChange={(on) => saveShellSettings({ guess: on })} />
       </SettingRow>
+      {IS_MAC ? (
+        <SettingRow title="Keep the Mac awake while an agent works" note="Until the last agent on it is done. The screen may still turn off, and closing the lid still puts the Mac to sleep.">
+          <Switch label="Keep the Mac awake while an agent works" on={awake} onChange={(on) => saveShellSettings({ awake: on })} />
+        </SettingRow>
+      ) : null}
       <SettingRow title="Format files on save" note="Runs Prettier on files it knows, before writing them.">
         <Switch label="Format files on save" on={format} onChange={(on) => { saveFormatOnSave(on); setFormat(on); }} />
       </SettingRow>

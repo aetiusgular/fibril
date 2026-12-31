@@ -496,3 +496,15 @@ it("says so when a page cannot be asked, and stops pointing", async () => {
   expect(host.textContent).toContain("The page did not answer.");
   expect(host.textContent).not.toContain("Click what you mean");
 });
+
+it("shows a page as wide as a phone, and fills the tab again", async () => {
+  await draw(tab("phone", true));
+  await answers("phone");
+  await press("Screen size");
+  const pick = async (words: string) => act(async () => { [...document.querySelectorAll<HTMLElement>("[role^=menuitem]")].find((one) => one.textContent?.includes(words))!.click(); });
+  await pick("Phone, 390 by 844");
+  expect(pageOf("phone").size).toEqual({ width: 390, height: 844 });
+  await press("Screen size");
+  await pick("Fill the tab");
+  expect(pageOf("phone").size).toBeNull();
+});

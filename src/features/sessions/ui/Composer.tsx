@@ -333,6 +333,9 @@ function useListSide(box: RefObject<HTMLElement | null>, open: boolean): string 
   return below ? "top-full mt-1" : "bottom-full mb-1";
 }
 
+/** Characters from which a pasted text goes along as a file. Cmd+Shift+V keeps it as text. */
+const LONG_PASTE = 32 * 1024;
+
 type PlusLeaf = "connectors" | "tool-access" | "skills" | "plugins" | "pick-up";
 
 type Props = {
@@ -1698,7 +1701,7 @@ export function Composer({
   const submit = (value: string) => {
     if (disabled || worktreeRemoved || submitLockRef.current) return;
     submitLockRef.current = true;
-    void completeSubmit(value).finally(() => {
+    return completeSubmit(value).finally(() => {
       submitLockRef.current = false;
     });
   };
@@ -2062,7 +2065,11 @@ export function Composer({
 
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
-      submit(e.currentTarget.value);
+      // A first message with Cmd or Ctrl starts its chat, and leaves you in the next new one.
+      const another = (e.metaKey || e.ctrlKey) && !sessionUsed && !busy && !!shellContext && !!(e.currentTarget.value.trim() || attachments.length);
+      void submit(e.currentTarget.value)?.then(() => {
+        if (another && !ref.current?.value) shellContext.newChatLike(cwd ?? "");
+      });
     }
   };
 
@@ -2128,6 +2135,19 @@ export function Composer({
           addAttachments(pasted);
         }),
       );
+      return;
+    }
+    const long = e.clipboardData.getData("text/plain");
+    // So long a text buries the message, and would be read again with every turn.
+    if (!asIs && attachmentsSupported && long.length > LONG_PASTE && e.clipboardData.files.length === 0) {
+      e.preventDefault();
+      const generation = pasteGenerationRef.current;
+      rememberAttachmentRead(attachmentsFromFiles([new File([long], "pasted-text.txt", { type: "text/plain" })]).then((made) => {
+        if (pasteGenerationRef.current !== generation) { made.forEach(revokeAttachment); return; }
+        if (made.length) addAttachments(made);
+        // It is not lost when it cannot be a file.
+        else writeHere(long);
+      }, () => writeHere(long)));
       return;
     }
     const files = filesFromClipboard(e.clipboardData);

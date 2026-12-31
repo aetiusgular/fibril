@@ -523,6 +523,10 @@ import { compareProblem, consumeCompareCommand, handoffNote, modelsIn, namedMode
 import { useHandoffReports } from "../features/model-handoff/hooks/useHandoffReports";
 import { usePrWatches } from "../features/pr-watch/usePrWatches";
 import { askForKey } from "../features/private-keys/keyRequests";
+import { useShellSettings } from "../features/chat-shell/model/shellSettings";
+import { offerUndo } from "../features/undo/undo";
+import { UndoToast } from "../features/undo/UndoToast";
+import { openApproval } from "../features/sessions/model/openApproval";
 import { shouldGenerateSessionTitle } from "../features/sessions/model/sessionTitle";
 import {
   providerAccountExists,
@@ -5446,6 +5450,7 @@ function Workspace({
     ],
   );
 
+  const unarchiveRef = useRef<(sessionId: string, archived: boolean) => Promise<boolean | undefined>>(async () => false);
   const onArchiveHistorySession = useCallback(
     async (sessionId: string, archived: boolean) => {
       if (machineChat(sessionId)) {
@@ -5455,7 +5460,15 @@ function Workspace({
         if (done && archived) onRemoteSessionDeleted(sessionId);
         return done;
       }
-      if (archived) return onRemoveHistorySession(sessionId, "archive");
+      if (archived) {
+        const wasOpen = tabsRef.current.some((tab) => leafIds(tab.layout).includes(sessionId));
+        const done = await onRemoveHistorySession(sessionId, "archive");
+        if (done)
+          offerUndo("Archived", async () => {
+            if ((await unarchiveRef.current(sessionId, false)) && wasOpen) void onSelectHistorySession(sessionId);
+          });
+        return done;
+      }
       if (removingSessionIds.current.has(sessionId)) return false;
       try {
         await setSessionArchived(sessionId, false);
@@ -5478,6 +5491,8 @@ function Workspace({
     },
     [onRemoveHistorySession],
   );
+
+  unarchiveRef.current = onArchiveHistorySession;
 
   const onArchiveFocusedSession = useCallback(
     (event: KeyboardEvent) => {
@@ -6598,6 +6613,7 @@ function Workspace({
     [invalidateLoadedSession],
   );
 
+  const onApprovalRef = useRef<(sessionId: string, requestId: number, decision: ApprovalDecision) => void>(() => undefined);
   const submitSession = useCallback(
     (
       sessionId: string,
@@ -6867,6 +6883,10 @@ function Workspace({
         // For the running turn, unless it asks for a turn of its own or the
         // agent takes none. With only background work left, which may never
         // end (a dev server), waiting for the end would park it for good.
+        // What the person writes at a question is their answer: the step is not
+        // done, and the agent reads why.
+        const asked = options?.appRequestId || options?.managed || options?.queuedMessageId || rawCommand ? null : openApproval(current.blocks);
+        if (asked !== null) onApprovalRef.current(sessionId, asked, "deny");
         const soon =
           canSteerHarness(current.harness) &&
           !current.worktreePreparing &&
@@ -6876,6 +6896,7 @@ function Workspace({
           !handsOver &&
           !handoffCard &&
           (Boolean(current.backgroundTasks?.length) ||
+            asked !== null ||
             (options?.followUpBehavior ?? loadFollowUpBehavior()) === "steer");
         const queuedId = options?.appRequestId ?? crypto.randomUUID();
         updateSessionState(sessionsRef, setSessions, (sessions) =>
@@ -8293,6 +8314,12 @@ function Workspace({
   }, []);
   useHandoffReports({ sessions, load: getSession, tell: tellChat });
   usePrWatches(tellChat);
+  const stayAwake = useShellSettings().awake && sessions.some((session) => session.busy && !isRemoteProjectPath(session.cwd));
+  useEffect(() => {
+    if (!stayAwake) return;
+    void invoke("stay_awake", { on: true }).catch(() => undefined);
+    return () => void invoke("stay_awake", { on: false }).catch(() => undefined);
+  }, [stayAwake]);
 
   useMobileWorkspace({
     sessions,
@@ -9962,6 +9989,8 @@ function Workspace({
     },
     [],
   );
+
+  onApprovalRef.current = onApproval;
 
   useEffect(() => {
     for (const [id, answered] of neverAskNow.current) {
@@ -13405,6 +13434,7 @@ function Workspace({
         setComposerFocused(true);
       },
       addHarness: () => openSettings("providers"),
+      newChatLike: (cwd: string) => void startChat(isChatHome(cwd) ? null : (shellProjectOf(cwd)?.path ?? null)),
       openPage: (url: string) => openPageTab(url),
       handToChat: async (drop: ChatDrop) => {
         const open = lastChatRef.current;
@@ -14527,6 +14557,7 @@ sidebarOpener
             onPressureChange={transcriptPool.setResourcePressure}
             chipHost={sidebarNews}
           />
+          <UndoToast />
           <ApprovalToasts
             notices={hiddenApprovalToasts}
             overDialog={settingsOpen || filePickerOpen}

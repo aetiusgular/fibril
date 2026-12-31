@@ -5,10 +5,10 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEve
 import { createPortal } from "react-dom";
 import { copyText } from "../../../platform/tauri/clipboard";
 import { LAYER } from "../../../shared/lib/layers";
-import { ExplorerMenu } from "../../files/ui/ExplorerMenu";
 import { leavePage, offeredFile, openedElsewhere, pageHandBack, takePage } from "../../page-agent/model/pageAgent";
 import { callPage, type Picked } from "../../page-agent/model/pageCalls";
 import { pointedText } from "../../page-agent/model/pointed";
+import { ExplorerMenu } from "../../files/ui/ExplorerMenu";
 import { SEARCHES, searchUrl, typedAddress } from "../model/address";
 import { askPage, drivePage, leaveProblem, pageName, pageOf, pageSaid, problemWords, setPage, stopPage, usePage, type PageAgent, type PageDialog, type PageState, type PageWord } from "../model/pageTabs";
 import { useShellSettings } from "../model/shellSettings";
@@ -72,6 +72,8 @@ function placeIn({ left, top, width, height }: DOMRect, size: PageState["size"])
 
 const SMALL = "flex h-[26px] shrink-0 cursor-default items-center gap-1.5 rounded-lg px-2.5 text-[13px] text-cs-text outline-none focus-visible:ring-2 focus-visible:ring-cs-local";
 /** Who works in the page, above it: nothing of the app can be drawn over a page. */
+const SIZES: readonly [string, number, number][] = [["Fill the tab", 0, 0], ["Phone, 390 by 844", 390, 844], ["Phone on its side, 844 by 390", 844, 390], ["Tablet, 820 by 1180", 820, 1180], ["Laptop, 1280 by 800", 1280, 800]];
+
 function AgentLine({ agent, size, onStop, onFill }: { agent: PageAgent | null; size: PageState["size"]; onStop: () => void; onFill: () => void }) {
   const yours = agent?.phase === "yours";
   return (
@@ -301,6 +303,7 @@ export function BrowserTab({ id, start, visible, focused }: { id: string; start:
   /** `true` while the person looks for what to point at, and then what it was. */
   const [point, setPoint] = useState<true | Picked | null>(null);
   const [wish, setWish] = useState("");
+  const [sizes, setSizes] = useState<{ x: number; y: number } | null>(null);
   const pointing = point === true;
   useEffect(() => {
     if (!pointing) return;
@@ -354,6 +357,8 @@ export function BrowserTab({ id, start, visible, focused }: { id: string; start:
           />
           {page.loading ? <span role="status" className="shrink-0 text-xs text-cs-faint">Loading</span> : null}
         </label>
+        <HeadButton icon="phone" label="Screen size" disabled={!shown || late} active={!!size} onClick={(event) => { const box = event.currentTarget.getBoundingClientRect(); setSizes({ x: box.right - 200, y: box.bottom + 4 }); }} />
+        {sizes ? <ExplorerMenu x={sizes.x} y={sizes.y} width={200} ariaLabel="Screen size" onClose={() => setSizes(null)} items={SIZES.map(([label, width, height]) => ({ kind: "item" as const, id: label, label, checked: (size?.width ?? 0) === width && (size?.height ?? 0) === height }))} onPick={(label) => { const [, width, height] = SIZES.find(([name]) => name === label)!; setSizes(null); mine(); setPage(id, { size: width ? { width, height } : null }); }} /> : null}
         <button type="button" aria-pressed={!!point} disabled={!shown || !!problem || !!dialog || late || !!picture} onClick={() => setPoint(point ? null : true)} className={`flex h-[30px] shrink-0 cursor-default items-center gap-2 rounded-lg border px-3 text-[13px] outline-none enabled:hover:bg-cs-selected/55 focus-visible:border-cs-local disabled:opacity-50 ${point ? "border-cs-local bg-cs-selected" : "border-cs-line"}`} aria-label="Point" title="Point at something in this page and say what to change"><ShellIcon name="pointer" size={13} /><span className="hidden @[640px]:inline">Point</span></button>
         <button type="button" disabled={!shown || !!problem || !!dialog || late || !!picture} onClick={() => void annotate()} className="flex h-[30px] shrink-0 cursor-default items-center gap-2 rounded-lg border border-cs-line px-3 text-[13px] outline-none enabled:hover:bg-cs-selected/55 focus-visible:border-cs-local disabled:opacity-50" aria-label="Annotate" title="Draw on a picture of this page"><ShellIcon name="pencil" size={13} /><span className="hidden @[640px]:inline">Annotate</span></button>
         <HeadButton icon="more" label="More" onClick={(event) => { const box = event.currentTarget.getBoundingClientRect(); setMenu({ x: box.right - 210, y: box.bottom + 4 }); }} />
