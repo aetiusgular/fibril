@@ -303,6 +303,8 @@ export type QueuedMessage = {
   automatic?: boolean;
   /** The phone or app request that sent it. */
   appRequestId?: string;
+  /** As on a block. */
+  othersWords?: boolean;
 };
 
 export type MessageQueueStatus = "active" | "paused" | "resuming";

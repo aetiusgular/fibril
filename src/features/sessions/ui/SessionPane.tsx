@@ -87,6 +87,7 @@ import { KeyCards } from "../../private-keys/KeyCards";
 import { KeyGuard } from "../../private-keys/KeyGuard";
 import { useNextMessage } from "../../suggested-prompts/hooks/useNextMessage";
 import { useShellSettings } from "../../chat-shell/model/shellSettings";
+import { putAside } from "../model/putAside";
 import { getComposerDraft, getComposerFiles, setComposerDraft, setComposerFiles } from "../model/draftCache";
 import {
   defaultModelId, resolveModel } from "../model/models";
@@ -999,13 +1000,19 @@ const LocalSessionPane = memo(function LocalSessionPane({
         const accepted = onSubmit(session.id, text, attachments, options);
         const pending: unknown = accepted;
         if (pending instanceof Promise) {
-          // Refused after the box was cleared: the words go back, unless
-          // something new was typed meanwhile.
+          // Refused after the box was cleared: the words go back. When
+          // something new was typed meanwhile, they are put aside.
           const giveBack = () => {
-            if (options?.resendEdited || draftRef.current || getComposerDraft(session.id)) return;
-            draftRef.current = text;
-            setComposerDraft(session.id, text);
-            if (attachments?.length) setComposerFiles(session.id, attachments);
+            if (options?.resendEdited) return;
+            // The issue is still at the box, and stands before the words again when they are sent.
+            const issue = session.inboxCard?.prompt.trim();
+            const words = issue && text.startsWith(issue) ? text.slice(issue.length).trim() : text;
+            const newer = draftRef.current || getComposerDraft(session.id) || "";
+            if (newer.trim() && !putAside(words, attachments ?? [])) return;
+            const back = newer.trim() ? `${words}\n\n${newer}` : words;
+            draftRef.current = back;
+            setComposerDraft(session.id, back);
+            if (attachments?.length) setComposerFiles(session.id, [...attachments, ...getComposerFiles(session.id)]);
             setGivenBack((count) => count + 1);
           };
           void pending.then((ok) => { if (!ok) giveBack(); }, giveBack);

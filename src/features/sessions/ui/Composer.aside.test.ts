@@ -50,7 +50,7 @@ async function mount(extra: Record<string, unknown> = {}, shell?: Partial<ShellC
 }
 const settle = () => act(async () => { for (let at = 0; at < 20; at += 1) await new Promise((done) => setTimeout(done, 0)); });
 
-const picture = (id = "p") => ({ id, name: "shot.png", mimeType: "image/png", kind: "image", size: 3, data: "AAA", keep: true }) as Attachment;
+const picture = (id = "p") => ({ id, name: "shot.png", mimeType: "image/png", kind: "image", size: 3, data: "AAA" }) as Attachment;
 const alert = () => document.querySelector("[role=alert]")?.textContent ?? "";
 /** Opens a box with a picture in it, as one that was pasted. */
 const withPicture = async (extra: Record<string, unknown> = {}) => {
@@ -64,7 +64,7 @@ it("writes a pasted picture to disk before the message is put aside", async () =
   const view = await withPicture();
   await view.key("s", { metaKey: true });
   await settle();
-  expect(wrote).toHaveBeenCalledExactlyOnceWith({ name: "shot.png", data: "AAA", keep: true });
+  expect(wrote).toHaveBeenCalledExactlyOnceWith({ name: "shot.png", data: "AAA", keep: [] });
   expect(asideMessages()).toMatchObject([{ text: "look at this", files: ["/tmp/shot.png"] }]);
   expect(view.field().value).toBe("");
   expect(view.host.querySelector("img[src*='AAA']")).toBeNull();

@@ -6739,6 +6739,10 @@ function Workspace({
       let current = options?.buildTarget
         ? withPlanBuildTarget(draftCleared, options.buildTarget)
         : draftCleared;
+      // Sent again, a message holds the same words of somebody else.
+      const othersWords =
+        !!options?.othersWords ||
+        (!!options?.resendEdited && !!current.blocks.filter((block) => block.role === "user").pop()?.othersWords);
       const editedResend = options?.resendEdited
         ? createEditedResendAttempt(current, options.onResendRejected)
         : undefined;
@@ -6780,6 +6784,8 @@ function Workspace({
       }
       // What the app writes takes nothing along that waits at the box for the person.
       const leavesCards = !!options?.keyAnswer || appsOwnRequest(options?.appRequestId);
+      // One that waited in line has its own card with it.
+      const keepsBox = leavesCards || !!options?.queuedMessageId;
       const noteCard = leavesCards
         ? undefined
         : options && "noteCard" in options ? options.noteCard : current.noteCard;
@@ -6834,7 +6840,7 @@ function Workspace({
         !orchestrator.run(sessionId);
       const compare = forApp && intent === "default" && !options?.appRequestId ? consumeCompareCommand(submittedText) : null;
       // A task has nobody who would look at the answers, and an event's text names no models.
-      if (compare?.matched && (options?.onSettled || options?.othersWords)) {
+      if (compare?.matched && (options?.onSettled || othersWords)) {
         enqueueHarnessEvent(sessionId, { type: "status", text: "/compare works in a chat, not in a scheduled task." });
         flushHarnessEvents();
         return false;
@@ -6854,8 +6860,10 @@ function Workspace({
           if (!(await gitBranches(current.cwd).then(({ branches, detached }) => branches.length > 0 || detached, () => false))) {
             enqueueHarnessEvent(sessionId, { type: "status", text: "Comparing needs git: each model works in a copy of the folder, and this folder is no repository, or has no commit yet. Nothing was started." });
             flushHarnessEvents();
+            editedResend?.reject();
             return false;
           }
+          let started = 0;
           for (const model of models)
             await launchQuickSessionRef.current(
               { prompt, cwd: current.cwd, harness: model.harness, model: model.id, attachments, runtimeMode: current.runtimeMode, workspaceMode: "worktree", reveal: false },
@@ -6863,15 +6871,16 @@ function Workspace({
               undefined,
               undefined,
               true,
-            ).catch((error) => {
+            ).then(() => { started += 1; }, (error) => {
               void message(`${model.name} could not start: ${error instanceof Error ? error.message : String(error)}`, { title: "Fibril", kind: "error" });
             });
-          return true;
+          if (!started) editedResend?.reject();
+          return started > 0;
         })();
       }
       // Other models this message gives work to. An approved plan has them in the request it was made for.
       const named =
-        !forApp || intent === "orchestrate" || options?.appRequestId || options?.othersWords
+        !forApp || intent === "orchestrate" || options?.appRequestId || othersWords
           ? []
           : modelsIn(
               intent === "build"
@@ -6954,7 +6963,7 @@ function Workspace({
             s.id === sessionId
               ? {
                   ...s,
-                  ...(rawCommand || leavesCards ? {} : { inboxCard: undefined, noteCard: undefined, handoffCard: undefined }),
+                  ...(rawCommand || keepsBox ? {} : { inboxCard: undefined, noteCard: undefined, handoffCard: undefined }),
                   queuedMessages: [
                     ...(s.queuedMessages ?? []),
                     {
@@ -6966,6 +6975,7 @@ function Workspace({
                       handoffCard,
                       intent,
                       research: options?.research,
+                      ...(othersWords || current.inboxCard ? { othersWords: true } : {}),
                       ...(soon ? { soon } : {}),
                       ...(options?.appRequestId
                         ? { appRequestId: options.appRequestId }
@@ -7097,7 +7107,7 @@ function Workspace({
         ...(ciContext ? { ciContext } : {}),
         ...(operatorCommand.matched || handsOver ? { fibril: true } : {}),
         ...(options?.stopped ? { aside: true } : {}),
-        ...(options?.othersWords || current.inboxCard ? { othersWords: true } : {}),
+        ...(othersWords || current.inboxCard ? { othersWords: true } : {}),
         ...(intent === "plan" || intent === "orchestrate" ? { intent } : {}),
         ...(options?.research && !rawCommand
           ? { research: true }
@@ -7142,7 +7152,7 @@ function Workspace({
               worktreePreparing: createDraftWorktree
                 ? true
                 : selected.worktreePreparing,
-              ...(rawCommand || options?.ciRepair || leavesCards ? {} : { inboxCard: undefined, noteCard: undefined, handoffCard: undefined }),
+              ...(rawCommand || options?.ciRepair || keepsBox ? {} : { inboxCard: undefined, noteCard: undefined, handoffCard: undefined }),
             };
             // A Codex chat on a local model keeps its gateway connectors off
             // from its first message on (Mac 1.3); saved with the chat.
@@ -8732,6 +8742,7 @@ function Workspace({
                 research: head.research,
                 stopped: head.stopped,
                 appRequestId: head.appRequestId,
+                othersWords: head.othersWords,
               },
             );
             if (accepted || steering)
@@ -8828,6 +8839,7 @@ function Workspace({
         followUpBehavior: "steer",
         queuedMessageId: message.id,
         ...(message.appRequestId ? { appRequestId: message.appRequestId, followsUp: true } : {}),
+        othersWords: message.othersWords,
         noteCard: message.noteCard,
         handoffCard: message.handoffCard,
         intent: message.intent,
@@ -13420,9 +13432,12 @@ function Workspace({
       const session = sessionsRef.current.find((entry) => entry.id === args[0]);
       if (!session) return false;
       const sent = onSubmit(...args);
-      if (!sent) return false;
-      showProjectDraft(session.id);
-      return true;
+      const show = (ok: boolean) => {
+        if (ok) showProjectDraft(session.id);
+        return ok;
+      };
+      // Until the answer is there the words are only in this page's box.
+      return typeof sent === "boolean" ? show(sent) : sent.then(show);
     },
     [onSubmit, showProjectDraft],
   );

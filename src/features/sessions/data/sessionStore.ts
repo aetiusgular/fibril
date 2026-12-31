@@ -290,6 +290,11 @@ function sanitizeQueuedMessages(value: unknown): QueuedMessage[] {
           : {}),
         ...(research ? { research } : {}),
         ...(message.automatic === true ? { automatic: true } : {}),
+        // Without these two a report or an issue would count as the person's word after a restart.
+        ...(message.othersWords === true ? { othersWords: true } : {}),
+        ...(typeof message.appRequestId === "string" && /^[A-Za-z0-9_-]{1,512}$/.test(message.appRequestId)
+          ? { appRequestId: message.appRequestId }
+          : {}),
         ...(typeof message.error === "string" && message.error
           ? { error: message.error }
           : {}),

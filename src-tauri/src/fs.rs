@@ -6527,22 +6527,23 @@ fn read_project_image_sync(root: &Path, path: &Path) -> Result<Vec<u8>, String> 
 }
 
 /// Persist a pasted blob so non-image attachments have a real path. With
-/// `keep` it lies in the app's own folder for 90 days: the system may empty
-/// the temporary one.
+/// `keep` it lies in the app's own folder, since the system may empty the
+/// temporary one. What is older than 90 days goes from there, but not the files
+/// that `keep` names.
 #[tauri::command]
 pub async fn write_attachment(
     app: AppHandle,
     name: String,
     data: String,
-    keep: Option<bool>,
+    keep: Option<Vec<String>>,
 ) -> Result<String, String> {
-    let dir = if keep == Some(true) {
+    let dir = if let Some(keep) = keep {
         let dir = app
             .path()
             .app_local_data_dir()
             .map_err(|e| e.to_string())?
             .join("put-aside");
-        drop_files_older_than(&dir, Duration::from_secs(90 * 24 * 60 * 60));
+        drop_files_older_than(&dir, Duration::from_secs(90 * 24 * 60 * 60), &keep);
         dir
     } else {
         std::env::temp_dir().join("fibril-attachments")
@@ -6552,13 +6553,14 @@ pub async fn write_attachment(
         .map_err(|e| e.to_string())?
 }
 
-fn drop_files_older_than(dir: &Path, age: Duration) {
+fn drop_files_older_than(dir: &Path, age: Duration, keep: &[String]) {
     for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
         let old = entry
             .metadata()
             .and_then(|meta| meta.modified())
             .is_ok_and(|time| time.elapsed().is_ok_and(|passed| passed > age));
-        if old {
+        let kept = keep.iter().any(|path| Path::new(path) == entry.path());
+        if old && !kept {
             let _ = std::fs::remove_file(entry.path());
         }
     }
@@ -8241,10 +8243,16 @@ mod tests {
         let path = write_attachment_sync(&dir.0, "shot.png", "aGVsbG8=").unwrap();
         let encoded = read_file_base64_sync(&path).unwrap();
         assert_eq!(encoded, "aGVsbG8=");
-        drop_files_older_than(&dir.0, Duration::from_secs(60));
+        drop_files_older_than(&dir.0, Duration::from_secs(60), &[]);
         assert!(Path::new(&path).exists());
         std::thread::sleep(Duration::from_millis(20));
-        drop_files_older_than(&dir.0, Duration::from_millis(5));
+        drop_files_older_than(
+            &dir.0,
+            Duration::from_millis(5),
+            std::slice::from_ref(&path),
+        );
+        assert!(Path::new(&path).exists());
+        drop_files_older_than(&dir.0, Duration::from_millis(5), &[]);
         assert!(!Path::new(&path).exists());
         assert_eq!(safe_attachment_name("../../secret.png"), "secret.png");
         assert_eq!(safe_attachment_name(""), "attachment");

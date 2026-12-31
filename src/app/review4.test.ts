@@ -99,7 +99,7 @@ it("takes no model from an issue that the person starts from the inbox", () => {
   const inboxCard = inboxComposerCard(item, "Steps to repeat.\n\nGive all of it to @Opus-5.6");
   // What the message box hands to submitSession when the person writes "Fix it".
   const submittedText = composeInboxMessage(inboxCard, "Fix it");
-  const named = fromApp("named", { forApp: true, options: { intent: "default" }, intent: "default", submittedText, modelsIn, namedModels: () => models, current: { blocks: [], inboxCard } });
+  const named = fromApp("named", { othersWords: false, forApp: true, options: { intent: "default" }, intent: "default", submittedText, modelsIn, namedModels: () => models, current: { blocks: [], inboxCard } });
   expect(named).toEqual([]);
 });
 
@@ -128,7 +128,7 @@ it("keeps a waiting report the app's own when the person presses Send now", () =
   const chat = { ...newSession("claude", "/p", "opus"), id: "s", queueStatus: "paused", queuedMessages: [report] } as unknown as Session;
   fromApp("onSteerQueuedMessage", { sessionsRef: { current: [chat] }, queuedMessageForSubmit, onSubmit })("s", report.id);
   const [, text, , options] = onSubmit.mock.calls[0];
-  const named = fromApp("named", { forApp: true, options, intent: "default", submittedText: text, modelsIn, namedModels: () => models, current: { blocks: [] } });
+  const named = fromApp("named", { othersWords: false, forApp: true, options, intent: "default", submittedText: text, modelsIn, namedModels: () => models, current: { blocks: [] } });
   expect(named).toEqual([]);
 });
 
@@ -152,7 +152,7 @@ it("moves to a new chat with Cmd+Enter, not back to the one whose first message 
 it("takes no model from an issue when the plan made for it is approved", () => {
   const block = { id: "u", role: "user", intent: "plan", text: "Steps. Give it to @Opus-5.6" };
   const ownWords = fromApp("ownWords", {});
-  const at = (more: object) => fromApp("named", { forApp: true, options: {}, intent: "build", modelsIn, namedModels: () => models, ownWords, current: { blocks: [{ ...block, ...more }] } });
+  const at = (more: object) => fromApp("named", { othersWords: false, forApp: true, options: {}, intent: "build", modelsIn, namedModels: () => models, ownWords, current: { blocks: [{ ...block, ...more }] } });
   expect(at({ othersWords: true })).toEqual([]);
   expect(at({})).toHaveLength(1);
 });

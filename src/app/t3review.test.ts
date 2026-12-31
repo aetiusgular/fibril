@@ -83,7 +83,7 @@ it("skips the run when the bot's chat became busy while the check ran", async ()
 /** The models that submitSession gives work to, and with them the app's commands, for these arguments. */
 function namedBy(text: string, options: unknown) {
   const forApp = fromApp("forApp", { options, current: newSession("claude", "/p", "opus"), sessionId: "s", remoteProjectFor: () => null, orchestrator: { run: () => null } });
-  return fromApp("named", { forApp, options, intent: "default", submittedText: text, modelsIn, namedModels: () => models, current: { blocks: [] } });
+  return fromApp("named", { forApp, options, othersWords: !!(options as { othersWords?: boolean } | undefined)?.othersWords, intent: "default", submittedText: text, modelsIn, namedModels: () => models, current: { blocks: [] } });
 }
 
 it("takes no model from the title of an issue that a stranger wrote", async () => {

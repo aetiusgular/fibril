@@ -541,6 +541,7 @@ type UserTurnExtra = {
   intent?: Block["intent"];
   appRequestId?: string;
   automatic?: boolean;
+  othersWords?: boolean;
 };
 
 function userTurnFields(extra?: UserTurnExtra) {
@@ -553,6 +554,7 @@ function userTurnFields(extra?: UserTurnExtra) {
     ...(extra?.intent ? { intent: extra.intent } : {}),
     ...(extra?.appRequestId ? { appRequestId: extra.appRequestId } : {}),
     ...(extra?.automatic ? { automatic: true } : {}),
+    ...(extra?.othersWords ? { othersWords: true } : {}),
   };
 }
 

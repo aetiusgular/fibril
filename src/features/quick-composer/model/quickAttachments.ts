@@ -8,8 +8,8 @@ import type { Attachment } from "../../sessions/model/session";
 /** Paths survive the handoff to another webview; blob URLs do not. */
 export async function storeQuickAttachments(
   files: Attachment[],
-  /** In a folder of the app's own, which the system does not empty. */
-  keep = false,
+  /** Puts them in a folder of the app's own, which the system does not empty. Of the old files there it leaves these. */
+  keep?: string[],
 ): Promise<Attachment[]> {
   return Promise.all(
     files.map(async (file) => {
