@@ -17,6 +17,8 @@ type Props = {
   onEditingChange: (messageId: string, editing: boolean) => void;
   onSendNow: (messageId: string) => void;
   onResume: () => void;
+  /** The last answer is a plan that you have not decided on: what a program sent stays until then. */
+  planWaits?: boolean;
   onOpenFile?: (path: string) => void;
   /** Puts the keyboard back into the message box. */
   onLeave: () => void;
@@ -25,18 +27,18 @@ type Props = {
 const quiet = "rounded-md p-1 text-content/40 hover:bg-content/8 hover:text-content/70";
 
 /** Messages the agent has not read yet, in the chat under what it is doing. */
-export function WaitingBubbles({ messages, status, onResume, ...actions }: Props) {
+export function WaitingBubbles({ messages, status, onResume, planWaits, ...actions }: Props) {
   if (!messages.length) return null;
   const failed = messages.some(({ error }) => error);
   const paused = failed || status === "paused";
   return (
     <div data-waiting-messages className="flex flex-col pt-2">
       {messages.map((message) => (
-        <WaitingBubble key={message.id} message={message} paused={paused} {...actions} />
+        <WaitingBubble key={message.id} message={message} paused={paused} behindPlan={!!planWaits && !!message.automatic} {...actions} />
       ))}
       {paused ? (
         <div className="flex items-center justify-end gap-2 pr-4 pb-3 pl-14 font-sans text-xs text-content/50">
-          <span>{failed ? "A message couldn't be sent" : "Not sent, because the agent was stopped"}</span>
+          <span>{failed ? "A message couldn't be sent" : messages.every(({ automatic }) => automatic) ? "Not sent, because the last turn was stopped or failed" : "Not sent, because the agent was stopped"}</span>
           <button type="button" onClick={onResume} className="rounded-md px-1.5 py-0.5 text-content/80 hover:bg-content/8 hover:text-content">
             {failed ? "Retry" : "Send"}
           </button>
@@ -49,13 +51,14 @@ export function WaitingBubbles({ messages, status, onResume, ...actions }: Props
 function WaitingBubble({
   message,
   paused,
+  behindPlan,
   onDelete,
   onEdit,
   onEditingChange,
   onSendNow,
   onOpenFile,
   onLeave,
-}: Omit<Props, "messages" | "status" | "onResume"> & { message: QueuedMessage; paused: boolean }) {
+}: Omit<Props, "messages" | "status" | "onResume" | "planWaits"> & { message: QueuedMessage; paused: boolean; behindPlan: boolean }) {
   const { id, text, attachments, noteCard, handoffCard, error, automatic } = message;
   const [draft, setDraft] = useState<string>();
   const editing = draft !== undefined;
@@ -183,7 +186,7 @@ function WaitingBubble({
           </span>
           {paused ? null : (
             <>
-              <span>Waiting ·</span>
+              <span>{behindPlan ? "Waits until you decide on the plan ·" : "Waiting ·"}</span>
               <button type="button" aria-label="Send now" onClick={() => onSendNow(id)} className="rounded-md text-content/70 hover:text-content">
                 Send now <span className="text-content/40">{MOD}⏎</span>
               </button>

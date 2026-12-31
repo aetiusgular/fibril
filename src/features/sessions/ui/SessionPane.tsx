@@ -56,6 +56,7 @@ import { BtwSheet, useBtwConversation } from "./BtwSheet";
 import { TranscriptWithApprovalRules } from "../../tool-access/ui/TranscriptWithApprovalRules";
 import { useSessionApprovalRules } from "../../tool-access/ui/approvalRules";
 import type { ByItself } from "../model/session";
+import { planWaits } from "../model/automaticMessage";
 import type { SessionToolsPatch } from "../../session-tools/model/harnessInput";
 import { PooledTranscript, type TranscriptPool } from "./TranscriptPool";
 import { TranscriptFind } from "./TranscriptFind";
@@ -1340,6 +1341,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
                         <WaitingBubbles
                           messages={session.queuedMessages}
                           status={session.queueStatus}
+                          planWaits={!session.busy && planWaits(session)}
                           onDelete={(messageId) =>
                             onDeleteQueuedMessage(session.id, messageId)
                           }

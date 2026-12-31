@@ -7,11 +7,11 @@ const NOT_THE_PERSON =
 export const automaticPrompt = (text: string): string => `${NOT_THE_PERSON}\n\n${text}`;
 
 /** The last answer is a plan that the person has not decided on. */
-function planWaits({ blocks }: Pick<Session, "blocks">): boolean {
+export function planWaits({ blocks }: Pick<Session, "blocks">): boolean {
   for (let at = blocks.length - 1; at >= 0; at--) {
-    const { role, plan, draft, automatic, intent } = blocks[at];
-    // A program's message, or a question about the plan, decides nothing.
-    if (role === "user" && !draft && !automatic && intent !== "plan") return false;
+    const { role, plan, draft, automatic, unasked, intent, text } = blocks[at];
+    // What nobody wrote, a question about the plan or a compaction decides nothing.
+    if (role === "user" && !draft && !automatic && !unasked && intent !== "plan" && text !== "/compact") return false;
     if (role === "plan") return plan?.status === "ready";
   }
   return false;

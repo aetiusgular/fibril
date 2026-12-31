@@ -67,6 +67,7 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
   const open = useRef(changing);
   open.current = changing;
   const lineOpened = useRef<string>(undefined);
+  const saved = useRef(changing);
   // A task that is changed stays where it is, whatever is picked for a new one.
   const path = changing ? changing.cwd : outdated ? undefined : (only ?? (projects.find((project) => project.path === picked) ?? projects[0])?.path);
   const machine = path ? parseRemotePath(path)?.environmentId : undefined;
@@ -135,15 +136,16 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
   };
   const saveChange = async (task: Automation, read: NonNullable<ReturnType<typeof readSchedule>>) => {
     const same = choice.harness === task.harness && choice.model === task.model && (choice.settings ?? task.modelSettings) === task.modelSettings;
+    const opened = lineOpened.current ?? "";
     await changeMachineTask(task.id, (kept) => {
       const times = JSON.stringify(kept.triggers ?? [kept.trigger]);
-      if (kept.line !== (lineOpened.current ?? "") || kept.name !== task.name || kept.prompt !== task.prompt || times !== JSON.stringify(task.triggers))
+      if (kept.line !== opened || kept.name !== task.name || kept.prompt !== task.prompt || times !== JSON.stringify(task.triggers))
         throw new Error(`${task.name} was changed on another computer meanwhile. Nothing was saved. Open it again.`);
       // A name or a prompt that was not made from the line stays, unless other words are typed.
       const was = readSchedule(flat(kept.line || lineOf(task)));
       // Read again, "tomorrow" would be another day.
       const sameTimes = !!was && triggersLabel(was.triggers) === triggersLabel(read.triggers);
-      const words = flat(was?.prompt) !== flat(read.prompt);
+      const words = flat(was?.prompt ?? kept.prompt) !== flat(read.prompt);
       return {
         line: line.trim(),
         ...(sameTimes ? {} : { triggers: read.triggers }),
@@ -163,7 +165,11 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
     if (!choice.model) return setError(`${machine ? machineName(machine) : HARNESS_TITLE[choice.harness]} has not said yet which models it has. Try again in a moment.`);
     const access = bot?.access ?? loadShellSettings().access;
     act(async () => {
-      if (changing) await saveChange(changing, read);
+      if (changing)
+        await saveChange(changing, read).then(() => { saved.current = changing; }, (reason) => {
+          // Save was pressed twice, and the first one got through.
+          if (saved.current !== changing) throw reason;
+        });
       else if (machine && bot) await saveMachineBotTask(bot, line, read, undefined, ifBusy);
       else if (machine)
         await saveMachineTask({
@@ -179,6 +185,12 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
         });
       if (open.current === changing) stop();
     }, machine);
+  };
+  /** "Tomorrow" was a day when it was typed. As long as the times stay, so does that day. */
+  const timesNow = (read: NonNullable<ReturnType<typeof readSchedule>>) => {
+    const label = triggersLabel(read.triggers);
+    const was = changing && readSchedule(flat(machineTaskLine(changing.id) || lineOf(changing)));
+    return was && triggersLabel(was.triggers) === label ? labelOf(changing) : label;
   };
   /** One on a machine is changed here, in the words it was made with. One on this computer has a page. */
   const edit = (task: Automation) => {
@@ -250,7 +262,7 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
       </form> : null}
       {path || error ? <div className="@container flex min-h-[44px] items-start gap-3 px-1 pb-3 pt-2">
         <p className="min-w-0 flex-1 pt-1 text-[13px] leading-[19px] text-cs-muted" role={error ? "alert" : "status"}>
-          {error ? <span className="text-cs-wait">{error}</span> : read ? `${triggersLabel(read.triggers)}${machine ? `, started by ${machineName(machine)}, also while this computer is off` : ""}${repo ? `${machine ? "," : ""} in its own worktree` : ""}.${bot ? ` ${bot.name} does it in its chat and stays quiet when there is nothing to tell.` : ""} ${(changing?.runtimeMode ?? bot?.access ?? loadShellSettings().access) === "full-access" ? "It will not ask before it acts." : "It asks first, so it can wait for you."}` : line.trim() ? scheduleRefusal(line) : ""}
+          {error ? <span className="text-cs-wait">{error}</span> : read ? `${timesNow(read)}${machine ? `, started by ${machineName(machine)}, also while this computer is off` : ""}${repo ? `${machine ? "," : ""} in its own worktree` : ""}.${bot ? ` ${bot.name} does it in its chat and stays quiet when there is nothing to tell.` : ""} ${(changing?.runtimeMode ?? bot?.access ?? loadShellSettings().access) === "full-access" ? "It will not ask before it acts." : "It asks first, so it can wait for you."}` : line.trim() ? scheduleRefusal(line) : ""}
         </p>
         {path && line.trim() && !bot ? (
           <ModelSourceContext.Provider value={source}>

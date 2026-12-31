@@ -170,7 +170,7 @@ export async function moveMachineTasks(cwd: string, sessionId: string): Promise<
   const project = remoteProjectFor(cwd);
   if (!project) return;
   await refreshMachineTasks(project.environmentId);
-  for (const { id, projectId, cwd: _cwd, nextRunAt: _next, createdAt: _made, updatedAt: _changed, timeZone: _zone, trigger, ...task } of kept.get(project.environmentId)?.tasks ?? [])
+  for (const { id, projectId, cwd: _cwd, nextRunAt: _next, createdAt: _made, updatedAt: _changed, trigger, ...task } of kept.get(project.environmentId)?.tasks ?? [])
     if (projectId === project.projectId) await saveMachineTask({ ...task, triggers: task.triggers ?? [trigger], id: idOf(project.environmentId, id), cwd, sessionId });
 }
 
@@ -219,9 +219,10 @@ export async function saveMachineTask(task: {
   const preamble = await machinePreamble(
     { id: crypto.randomUUID(), cwd: task.cwd, harness: task.harness, model: task.model, blocks: [] },
     project.key,
-  ).catch((reason) => {
     // A change must not take its instructions away.
-    if (id) throw reason;
+    !!id,
+  ).catch((reason) => {
+    if (id) throw new Error(`The instructions for this task can't be read now, so nothing was saved: ${reason instanceof Error ? reason.message : String(reason)}`);
     return undefined;
   });
   await tell<HostTask>(project.environmentId, "tasks.save", {
