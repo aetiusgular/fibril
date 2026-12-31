@@ -128,7 +128,7 @@ it("catches up after a night with the machine off, and leaves out what is older"
 
   const next = tasks.list()[0].nextRunAt;
   tasks.look(next + 80 * HOUR);
-  expect(run()).toMatchObject({ status: "skipped", scheduledFor: next, error: "The machine was off at that time." });
+  expect(run()).toMatchObject({ status: "skipped", scheduledFor: next, error: "Skipped. The machine was asleep or off, and it was too late to run it." });
   expect(tasks.list()[0].nextRunAt).toBeGreaterThan(next + 80 * HOUR);
   expect(turns).toHaveLength(1);
 });

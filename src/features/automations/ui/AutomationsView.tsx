@@ -70,6 +70,7 @@ import {
   draftFromTemplate,
   formatAutomationRunAt,
   formatAutomationRunDuration,
+  ranLate,
   gmtOffsetLabel,
   intervalLabel,
   joinLocalMoment,
@@ -966,6 +967,7 @@ export function RunRow({
 }) {
   const trigger = runTriggerMeta(run, draft);
   const sessionId = run.sessionId;
+  const late = ranLate(run, isRemoteProjectPath(draft.cwd));
   return (
     <li className="relative">
       <button
@@ -1011,6 +1013,14 @@ export function RunRow({
         >
           Cancel
         </button>
+      ) : null}
+      {late || (run.status === "skipped" && run.error) ? (
+        <p
+          data-automation-run-late
+          className="px-4 pb-2.5 text-[11.5px] leading-4 text-content/55 [overflow-wrap:anywhere]"
+        >
+          {late ?? run.error}
+        </p>
       ) : null}
       {run.status === "failed" && run.error ? (
         <p

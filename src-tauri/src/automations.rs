@@ -1280,7 +1280,7 @@ pub fn automations_claim_due(
     if !dispatch {
         run.status = "skipped".into();
         run.completed_at = Some(now);
-        run.error = Some("Missed the scheduled run beyond its grace period.".into());
+        run.error = Some("Skipped. This computer was asleep or off, or Fibril was closed, and it was too late to run it.".into());
     }
     automation.last_run_at = Some(now);
     automation.last_run_status = Some(run.status.clone());

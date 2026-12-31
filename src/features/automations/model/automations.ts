@@ -162,6 +162,22 @@ export function formatAutomationRunDuration(
   return rest ? `${hours}h ${rest}m` : `${hours}h`;
 }
 
+/** The app looks for due tasks every half a minute or so. */
+const LATE_MS = 3 * 60_000;
+
+/** A scheduled run that started well after its time says so, and why. */
+export function ranLate(
+  run: Pick<AutomationRun, "trigger" | "scheduledFor" | "createdAt" | "status">,
+  onMachine: boolean,
+): string | null {
+  const minutes = Math.floor((run.createdAt - run.scheduledFor) / 60_000);
+  if (run.trigger !== "scheduled" || run.status === "skipped" || !run.scheduledFor || minutes * 60_000 < LATE_MS)
+    return null;
+  const hours = Math.floor(minutes / 60);
+  const by = hours ? `${hours} h${minutes % 60 ? ` ${minutes % 60} min` : ""}` : `${minutes} min`;
+  return `Ran ${by} late, because ${onMachine ? "the machine was asleep or off" : "this computer was asleep or off, or Fibril was closed"}.`;
+}
+
 export type AutomationDraft = {
   id?: string;
   name: string;

@@ -288,7 +288,7 @@ export class HostTasks {
         ...this.blank(task, scheduledFor, "scheduled"),
         status: "skipped",
         completedAt: now,
-        error: "The machine was off at that time.",
+        error: "Skipped. The machine was asleep or off, and it was too late to run it.",
       });
     else this.start(task, scheduledFor, "scheduled");
     return next;

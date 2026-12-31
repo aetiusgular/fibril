@@ -1,0 +1,75 @@
+# Looks at how far Fibril is from running on Windows. It may fail: each part goes on after the one
+# before it, and the job never turns a commit or a pull request red. The faults are in its summary.
+name: windows (may fail)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Windows, may fail
+    runs-on: windows-2025
+    continue-on-error: true
+    timeout-minutes: 120
+    # With this name for the shell a pipe keeps the result of the program before it.
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - uses: Swatinem/rust-cache@2201cc584a476d1b508be977bbe4b7d1c7a52e9c # v2.9.3
+      - run: mkdir -p windows-logs
+      - run: npm ci
+      - name: types
+        id: types
+        continue-on-error: true
+        run: npx tsc --noEmit 2>&1 | tee windows-logs/types.log
+      - name: tests of the interface
+        id: units
+        continue-on-error: true
+        run: npm test 2>&1 | tee windows-logs/units.log
+      - name: tests of the program for other machines
+        id: host
+        continue-on-error: true
+        run: npm run test:host 2>&1 | tee windows-logs/host.log
+      - name: clippy
+        id: clippy
+        continue-on-error: true
+        run: cargo clippy --workspace --all-targets -- -D warnings 2>&1 | tee windows-logs/clippy.log
+      - name: tests in Rust
+        id: rust
+        continue-on-error: true
+        run: cargo test --workspace --no-fail-fast 2>&1 | tee windows-logs/rust.log
+      - name: build the app
+        id: build
+        continue-on-error: true
+        run: npm run tauri -- build --no-bundle 2>&1 | tee windows-logs/build.log
+      - name: What breaks
+        if: always()
+        env:
+          PARTS: >-
+            types=${{ steps.types.outcome }} units=${{ steps.units.outcome }} host=${{ steps.host.outcome }}
+            clippy=${{ steps.clippy.outcome }} rust=${{ steps.rust.outcome }} build=${{ steps.build.outcome }}
+        run: node scripts/windows-summary.mjs >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: windows-logs
+          path: windows-logs/
+          retention-days: 30
