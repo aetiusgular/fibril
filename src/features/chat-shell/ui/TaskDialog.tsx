@@ -14,11 +14,12 @@ import { useMachineModels } from "../../connections/model/machineModels";
 import { changeMachineTask, machineTask, machineTaskHasChat, saveMachineTask } from "../../connections/model/machineTasks";
 import { startingModel } from "../../connections/model/remoteModels";
 import { parseRemotePath, remoteProjectFor, remoteProjectsOn } from "../../connections/model/remoteProjects";
-import { machineName, projectOn } from "../../connections/model/runsOn";
+import { machineName, newMachineChatHome, projectOn } from "../../connections/model/runsOn";
 import { showTaskIn } from "../../projects/model/shownTasks";
 import { defaultSessionChoice } from "../../sessions/model/models";
 import { HARNESS_TITLE, type HarnessId, type RuntimeMode } from "../../sessions/model/session";
 import { LOCAL_MODEL_SOURCE, ModelSourceContext } from "../../sessions/ui/modelSource";
+import { newChatHome } from "../model/chatHome";
 import { taskName, triggersLabel } from "../model/scheduleText";
 import { loadShellSettings } from "../model/shellSettings";
 import type { ShellProject } from "./ChatSidebar";
@@ -89,10 +90,12 @@ function folderThere(machine: string, project: string, known: string | undefined
 }
 
 /** Makes a scheduled task field by field, or changes one that a machine keeps. */
-export function TaskDialog({ projects, path: first, prompt: words = "", task, workedIn, blocked, onClose, onDone }: {
-  /** Where a new one can go. One project: nothing to choose. */
+export function TaskDialog({ projects, path: first, pick, prompt: words = "", task, workedIn, blocked, onClose, onDone }: {
   projects: readonly ShellProject[];
+  /** The project it starts with. Empty: none, the task has a folder of its own. */
   path: string;
+  /** Whether another project, or none, can be picked. */
+  pick?: boolean;
   /** What was typed before the form was opened. */
   prompt?: string;
   task?: Automation;
@@ -151,7 +154,7 @@ export function TaskDialog({ projects, path: first, prompt: words = "", task, wo
 
   const pickMachine = (environmentId: string) => {
     setWanted(environmentId);
-    setFolder(environmentId ? folderThere(environmentId, path, workedIn?.(path, environmentId)) : "");
+    setFolder(path && environmentId ? folderThere(environmentId, path, workedIn?.(path, environmentId)) : "");
     setError("");
   };
   /** What is not filled in yet, in a sentence. */
@@ -161,7 +164,7 @@ export function TaskDialog({ projects, path: first, prompt: words = "", task, wo
     if (prompt.length > PROMPT_MOST) return "These instructions are too long for a task.";
     if (!task && triggers.some((one) => one.scheduleKind === "once" && (one.at ?? 0) <= Date.now())) return "That time has passed.";
     if (new Set(triggers.map(({ id: _id, ...one }) => triggersLabel([one as AutomationTrigger]))).size < triggers.length) return "Two of these times are the same.";
-    if (on && !home && !folder.trim()) return `Say which folder on ${machineName(on)} it works in.`;
+    if (path && on && !home && !folder.trim()) return `Say which folder on ${machineName(on)} it works in.`;
     if (!choice.model) return `${on ? machineName(on) : HARNESS_TITLE[choice.harness]} has not said yet which models it has. Try again in a moment.`;
     return "";
   };
@@ -170,31 +173,33 @@ export function TaskDialog({ projects, path: first, prompt: words = "", task, wo
     const check = onlyIf.trim();
     if (task && was.current) {
       const same = choice.harness === task.harness && choice.model === task.model && !choice.settings === !task.modelSettings && JSON.stringify(choice.settings) === JSON.stringify(task.modelSettings);
-      const change = machineChange(was.current, {
+      const next = {
         ...was.current, name: title, prompt, triggers, ifBusy: keepsChat ? ifBusy : was.current.ifBusy, onlyIf: check || undefined,
         ...(same ? {} : { harness: choice.harness, model: choice.model, modelSettings: choice.settings ?? {} }),
         ...(goesOn === goesOnBy(was.current) ? {} : { byItself: goesOn ? { ...task.byItself, limit: true, restart: true } : undefined }),
-      });
+      };
+      if (!machineTask(task.id)) return void (await saveAutomation(next));
+      const change = machineChange(was.current, next);
       // Made or changed in the form, it stays one of the form.
-      if (change) await changeMachineTask(task.id, (kept) => { const next = change(kept); return "line" in next ? { ...next, line: "" } : next; });
+      if (change) await changeMachineTask(task.id, (kept) => { const changed = change(kept); return "line" in changed ? { ...changed, line: "" } : changed; });
       return;
     }
     const agent = { harness: choice.harness, model: choice.model, modelSettings: choice.settings ?? {} };
     if (bot && on) return saveMachineBotTask(bot, "", { name: title, prompt, triggers }, undefined, ifBusy, check);
     if (!on) {
       await saveAutomation({
-        ...newAutomationDraft(path, agent.harness, agent.model), ...agent,
+        ...newAutomationDraft(path || (await newChatHome()), agent.harness, agent.model), ...agent,
         name: title, prompt, triggers, runtimeMode: bot?.access ?? access, workspaceMode: repo && own ? "worktree" : "current", ...(bot ? { ifBusy } : {}), ...(check ? { onlyIf: check } : {}),
       });
       return;
     }
-    const cwd = home ? path : await projectOn(on, { folder: folder.trim() });
+    const cwd = home ? path : path ? await projectOn(on, { folder: folder.trim() }) : await newMachineChatHome(on);
     const made = await saveMachineTask({
-      cwd, name: title, prompt, line: "", triggers, ...agent, runtimeMode: access, ownWorktree: own && (home ? repo : !!remoteProjectFor(cwd)?.repo),
+      cwd, name: title, prompt, line: "", triggers, ...agent, runtimeMode: access, ownWorktree: !!path && own && (home ? repo : !!remoteProjectFor(cwd)?.repo),
       ...(goesOn ? { byItself: { limit: true, restart: true } } : {}), ...(check ? { onlyIf: check } : {}),
     });
     // It works in its folder there and stands under the project it was made in.
-    if (!home) showTaskIn(made, path);
+    if (path && !home) showTaskIn(made, path);
   };
   const go = async () => {
     if (busy) return;
@@ -235,7 +240,7 @@ export function TaskDialog({ projects, path: first, prompt: words = "", task, wo
               <div className="flex justify-end pt-1.5">
                 <ModelSourceContext.Provider value={source}>
                   <HarnessMenu
-                    harness={choice.harness} model={choice.model} values={choice.settings} project={path} allowed={on ? there.harnesses : undefined}
+                    harness={choice.harness} model={choice.model} values={choice.settings} project={path || undefined} allowed={on ? there.harnesses : undefined}
                     onChange={(harness, model) => setChosen({ of, harness, model })} onSettings={(settings) => setChosen({ ...choice, settings })} onClose={() => undefined}
                   />
                 </ModelSourceContext.Provider>
@@ -256,9 +261,9 @@ export function TaskDialog({ projects, path: first, prompt: words = "", task, wo
               <button type="button" disabled={busy} onClick={() => setTriggers((all) => { const { id: _id, ...last } = all[all.length - 1]; return [...all, createAutomationTrigger("time", last.scheduleKind, last)]; })} className="mt-1.5 flex h-8 cursor-default items-center gap-1.5 rounded-lg px-2 text-[13px] text-cs-muted outline-none hover:text-cs-text focus-visible:ring-2 focus-visible:ring-cs-local"><ShellIcon name="plus" size={14} />Add another time</button>
             ) : null}
 
-            {!task && projects.length > 1 ? <>
+            {!task && pick && projects.length ? <>
               <Label>Project</Label>
-              <Select label="Project" value={path} disabled={busy} options={projects.map((one) => [one.path, one.machine ? `${one.name} on ${machineName(one.machine)}` : one.name] as const)} onChange={(next) => { setPath(next); setWanted(""); setFolder(""); setError(""); }} />
+              <Select label="Project" value={path} disabled={busy} options={[["", "None"] as const, ...projects.map((one) => [one.path, one.machine ? `${one.name} on ${machineName(one.machine)}` : one.name] as const)]} onChange={(next) => { setPath(next); setWanted(""); setFolder(""); setError(""); }} />
             </> : null}
 
             {!task && !home && !bot && machines.length ? <>
@@ -270,13 +275,13 @@ export function TaskDialog({ projects, path: first, prompt: words = "", task, wo
                   </button>
                 ))}
               </div>
-              {on ? <label className="flex items-center gap-3 pt-3 text-[13px] text-cs-muted">
+              {on && path ? <label className="flex items-center gap-3 pt-3 text-[13px] text-cs-muted">
                 <span className="shrink-0">Folder there</span>
                 <input value={folder} disabled={busy} list={`${id}-folders`} aria-label={`Folder on ${machineName(on)}`} spellCheck={false} placeholder="/home/you/project" onChange={(event) => { setFolder(event.target.value); setError(""); }} className={`${FIELD} h-9 min-w-0 flex-1 font-mono text-[12px] text-cs-text`} />
                 <datalist id={`${id}-folders`}>{folders.map(({ cwd }) => <option key={cwd} value={cwd} />)}</datalist>
               </label> : null}
             </> : null}
-            <Note>{on ? `${machineName(on)} starts it, also while Fibril is closed and this computer is off.${home ? "" : ` It is listed under ${project?.name ?? "this project"}.`}` : "It starts while Fibril is open on this computer."}</Note>
+            <Note>{on ? `${machineName(on)} starts it, also while Fibril is closed and this computer is off.${home || !path ? "" : ` It is listed under ${project?.name ?? "this project"}.`}` : "It starts while Fibril is open on this computer."}{path ? "" : " It has a folder of its own, and each run is a chat without a project."}</Note>
 
             {bot ? null : <>
               <Label>Commands and changes</Label>
@@ -292,7 +297,7 @@ export function TaskDialog({ projects, path: first, prompt: words = "", task, wo
               <span className="flex-1">Advanced settings</span><ShellIcon name="down" size={12} className={more ? "rotate-180 text-cs-muted" : "text-cs-muted"} />
             </button>
             {more ? <div className="flex flex-col gap-3.5 pt-1 text-[13px] leading-[19px]">
-              {!task && !bot && (repo || (on && !home)) ? <div className="flex items-center gap-4"><p className="flex-1">Work in its own copy of the repository<span className="block text-cs-muted">A worktree for each run, so it never touches your files</span></p><Switch label="Work in its own copy of the repository" on={own} onChange={setOwn} /></div> : null}
+              {!task && !bot && (repo || (path && on && !home)) ? <div className="flex items-center gap-4"><p className="flex-1">Work in its own copy of the repository<span className="block text-cs-muted">A worktree for each run, so it never touches your files</span></p><Switch label="Work in its own copy of the repository" on={own} onChange={setOwn} /></div> : null}
               {on && !bot ? <div className="flex items-center gap-4"><p className="flex-1">Go on by itself<span className="block text-cs-muted">After a usage limit, or after the machine was restarted</span></p><Switch label="Go on by itself" on={goesOn} onChange={setGoesOn} /></div> : null}
               {bot || keepsChat ? <div className="flex items-center gap-4"><p className="flex-1">If its chat is busy</p><Select label="If its chat is busy" value={ifBusy} options={[["another", "Use another chat"], ["skip", "Skip the run"]]} onChange={(value) => setIfBusy(value as IfBusy)} /></div> : null}
               <label>Start only if this command ends with 0

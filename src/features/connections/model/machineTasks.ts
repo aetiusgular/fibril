@@ -190,8 +190,9 @@ export const machineTaskHasChat = (id: string): boolean => {
 };
 
 /** An older program there would keep only the first time, and drop the rest without a word. */
-async function knowsAllOf(environmentId: string, onlyIf?: string) {
+async function knowsAllOf(environmentId: string, onlyIf?: string, chat?: boolean) {
   const { capabilities } = await tell<HostDescriptor>(environmentId, "environment.describe", {});
+  if (chat && !capabilities.includes("tasks.noProject")) throw new Error("The program on this machine is from an earlier Fibril and can't keep a task without a project. Update it under Settings, Machines.");
   if (!capabilities.includes("tasks.times") || (onlyIf && !capabilities.includes("tasks.check")))
     throw new Error("The program on this machine is from an earlier Fibril and would keep only a part of this task. Update it under Settings, Machines.");
 }
@@ -224,7 +225,8 @@ export async function saveMachineTask(task: {
   const project = remoteProjectFor(task.cwd);
   if (!project) throw new Error("This project’s machine details are missing.");
   const { id, cwd: _cwd, triggers, ...rest } = task;
-  if (triggers.length > 1 || task.ifBusy === "skip" || task.byItself || task.onlyIf) await knowsAllOf(project.environmentId, task.onlyIf);
+  const chat = !id && !!project.chat;
+  if (chat || triggers.length > 1 || task.ifBusy === "skip" || task.byItself || task.onlyIf) await knowsAllOf(project.environmentId, task.onlyIf, chat);
   // The machine cannot ask this app for the project's instructions later.
   const preamble = await machinePreamble(
     { id: crypto.randomUUID(), cwd: task.cwd, harness: task.harness, model: task.model, blocks: [] },

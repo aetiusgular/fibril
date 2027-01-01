@@ -63,7 +63,7 @@ afterEach(() => { act(() => root.unmount()); box.remove(); vi.unstubAllGlobals()
 
 const draw = (path?: string) => act(async () => root.render(createElement(ProjectSchedule, {
   path, projects, projectOf: (cwd: string) => projects.find((entry) => entry.path === cwd) ?? null,
-  sayOf: () => "", needsYou: (id: string) => waiting.includes(id), onLaunch: () => undefined, onOpenChat: openChat, onEdit: edit, onAddProject: () => undefined,
+  sayOf: () => "", needsYou: (id: string) => waiting.includes(id), onLaunch: () => undefined, onOpenChat: openChat, onEdit: edit,
 })));
 const change = () => act(async () => local.changed());
 const list = () => box.querySelector('[aria-label="Scheduled tasks"]')!;

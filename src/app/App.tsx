@@ -482,6 +482,7 @@ import {
 } from "../features/chat-shell/model/allChats";
 import {
   isChatHome,
+  keepChatHome,
   loadChatsRoot,
   newChatHome,
 } from "../features/chat-shell/model/chatHome";
@@ -8137,6 +8138,8 @@ function Workspace({
         const begun = await beginAutomationRun(run.id);
         if (!begun) return;
         automation = begun.automation;
+        // The folder of a task without a project is cleared at launch while it is empty.
+        await keepChatHome(automation.cwd);
         const ownChrome = taskOwnChrome(automation.modelSettings);
         const taskSettings = modelSettingsOnly(automation.modelSettings);
         const eventRun = run.trigger === "event";
@@ -14220,7 +14223,7 @@ sidebarOpener
   };
   const shellPageView =
     shellPage?.kind === "scheduled" ? (
-      <SchedulePage {...scheduleProps} start={shellCurrentProject?.path} onAddProject={() => setNewProjectOpen({})} onExamples={() => { showExamplesNext(); onOpenAutomations(); }} />
+      <SchedulePage {...scheduleProps} onExamples={() => { showExamplesNext(); onOpenAutomations(); }} />
     ) : shellPage?.kind === "agents" ? (
       <AgentsPage
         sessions={agentChats}

@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { mkdirSync, realpathSync } from "node:fs";
+import { join } from "node:path";
 import type {
   HostPreamble,
   HostTask,
@@ -7,6 +9,7 @@ import type {
 import type { AutomationTrigger } from "../src/features/automations/model/automations";
 import { nextTriggersRunAt } from "../src/features/automations/model/automationSchedule";
 import { firstSentence } from "../src/features/chat-shell/model/firstSentence";
+import { isEqualOrInside } from "../src/shared/lib/paths";
 import { checkPasses } from "./check";
 import { createHostWorktree, dropUnusedWorktree } from "./git-worktrees";
 import { parseCommand, type HostEngine } from "./engine";
@@ -357,7 +360,18 @@ export class HostTasks {
     return ifBusy === "skip" && !!sessionId && this.store.has(sessionId) && this.store.session(sessionId).status === "running";
   }
 
+  /**
+   * The folder of a task without a project is cleared away while it is empty, as
+   * that of a chat. At once, not awaited: a wait here would let a second run
+   * for the same chat begin.
+   */
+  private keepFolder(cwd: string): void {
+    const chats = join(realpathSync(this.store.directory), "chats");
+    if (isEqualOrInside(cwd, chats)) mkdirSync(cwd, { recursive: true });
+  }
+
   private async begin(task: HostTask, run: HostTaskRun): Promise<void> {
+    this.keepFolder(this.store.project(task.projectId).cwd);
     // A cheap command first, so an agent is not paid to find out that nothing happened.
     if (task.onlyIf && run.trigger !== "manual") {
       const yes = await checkPasses(task.onlyIf, this.store.project(task.projectId).cwd, this.checkTimeout, this.closing.signal);

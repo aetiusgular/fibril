@@ -28,6 +28,8 @@ Object.assign(window, {
     metadata: { currentWindow: { label: "main" }, currentWebview: { label: "main" } },
     transformCallback: () => 1,
     invoke: async (command: string, args?: Args) => {
+      calls.push([command, args]);
+      if (command === "chat_home") return `/app/chats/${args!.name}`;
       if (command === "automation_list") return [];
       if (command === "remote_machines") return [oslo];
       if (command === "remote_request") return onOslo(args!.method as string, args!.params as Args);
@@ -43,6 +45,6 @@ const shop = { path: "/Users/ada/shop", key: "/Users/ada/shop", name: "shop", co
 const nothing = () => undefined;
 createRoot(document.getElementById("root")!).render(
   <div className="cs-canvas min-h-screen px-8 text-cs-text"><div className="mx-auto max-w-[860px]">
-    <ProjectSchedule path={shop.path} projects={[shop]} projectOf={(cwd) => (cwd === shop.path ? shop : null)} sayOf={() => ""} needsYou={() => false} onLaunch={nothing} onOpenChat={nothing} onEdit={nothing} />
+    <ProjectSchedule path={new URLSearchParams(location.search).has("all") ? undefined : shop.path} projects={[shop]} projectOf={(cwd) => (cwd === shop.path ? shop : null)} sayOf={() => ""} needsYou={() => false} onLaunch={nothing} onOpenChat={nothing} onEdit={nothing} />
   </div></div>,
 );

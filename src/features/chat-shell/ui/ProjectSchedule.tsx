@@ -9,6 +9,7 @@ import { saveMachineBotTask } from "../../bots/model/createBot";
 import { defaultSessionChoice, sessionModelLabel } from "../../sessions/model/models";
 import { HARNESS_TITLE, type HarnessId } from "../../sessions/model/session";
 import { readSchedule, scheduleRefusal, triggersLabel, whenLabel } from "../model/scheduleText";
+import { isChatHome, newChatHome } from "../model/chatHome";
 import { loadShellSettings } from "../model/shellSettings";
 import { knownRemoteMachine } from "../../connections/model/connections";
 import { useMachineModels } from "../../connections/model/machineModels";
@@ -43,13 +44,11 @@ const goesOnBy = ({ byItself }: Automation) => !!(byItself?.limit || byItself?.r
 const RUN_TEXT: Record<AutomationRun["status"], string> = { pending: "Waiting to start", running: "Running now", succeeded: "Finished", failed: "Failed", skipped: "Skipped", cancelled: "Stopped" };
 
 /** What runs on a schedule and what the last runs came to, for one project or for all of them. */
-export function ProjectSchedule({ path: only, projects: all, projectOf, start, sayOf, needsYou, onLaunch, onOpenChat, onEdit, onAddProject }: {
-  /** One project's page. Without it, every project's tasks are listed and you pick where a new one goes. */
+export function ProjectSchedule({ path: only, projects: all, projectOf, sayOf, needsYou, onLaunch, onOpenChat, onEdit }: {
+  /** One project's page. Without it, every task is listed, and a new one has no project unless you pick one. */
   path?: string;
   projects: readonly ShellProject[];
   projectOf: (cwd: string) => ShellProject | null;
-  /** The project a new task goes to at first. */
-  start?: string;
   /** The last thing a chat said, for a finished run's line. */
   sayOf: (sessionId: string) => string;
   /** Whether a chat waits for an answer: its run goes on only then. */
@@ -57,9 +56,8 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
   onLaunch: (task: Automation, run: AutomationRun) => void | Promise<void>;
   onOpenChat: (sessionId: string) => void;
   onEdit: (id: string) => void;
-  onAddProject?: () => void;
 }) {
-  const [picked, setPicked] = useState(start);
+  const [picked, setPicked] = useState("");
   const theirs = useMachineTasks();
   // A machine starts the tasks of its own projects, as soon as its program knows how to.
   const old = only ? parseRemotePath(only)?.environmentId : undefined;
@@ -73,7 +71,7 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
   /** Each task as it was when it was opened here, or last saved here, and the save on its way. */
   const bases = useRef(new Map<string, { task: Automation; line: string; save?: Promise<unknown> }>());
   // A task that is changed stays where it is, whatever is picked for a new one.
-  const path = changing ? changing.cwd : outdated ? undefined : (only ?? (projects.find((project) => project.path === picked) ?? projects[0])?.path);
+  const path = changing ? changing.cwd : outdated ? undefined : (only ?? projects.find((project) => project.path === picked)?.path ?? "");
   const machine = path ? parseRemotePath(path)?.environmentId : undefined;
   // In a repo a task works in its own worktree, so it never touches your files.
   const repo = changing ? changing.workspaceMode === "worktree" : !!path && !!projectOf(path)?.repo;
@@ -145,7 +143,7 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
   useEffect(() => { if (gone) stop(); }, [gone]);
   /** Why a machine's task can't be changed here, when its folder is no project on this computer. */
   const notHere = (task: Automation) => {
-    if (putIn(task.id)) return "";
+    if (putIn(task.id) || isChatHome(task.cwd)) return "";
     const key = projectKey(task.cwd);
     if ((only && projectKey(only) === key) || botAt(task.cwd) || all.some((project) => projectKey(project.path) === key)) return "";
     const at = parseRemotePath(task.cwd);
@@ -184,7 +182,7 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
     base.line = line.trim();
   };
   const add = () => {
-    if (!path) return;
+    if (path === undefined) return;
     if (!line.trim()) return setForm({});
     const missing = changing && notHere(changing);
     if (missing) return setError(missing);
@@ -207,7 +205,7 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
         });
       else
         await saveAutomation({
-          ...newAutomationDraft(path, choice.harness, choice.model),
+          ...newAutomationDraft(path || (await newChatHome()), choice.harness, choice.model),
           ...(choice.settings ? { modelSettings: choice.settings } : {}),
           name: read.name, prompt: read.prompt, triggers: read.triggers, runtimeMode: access, workspaceMode: repo ? "worktree" : "current", ...(bot ? { ifBusy } : {}), ...(onlyIf?.trim() ? { onlyIf: onlyIf.trim() } : {}),
         });
@@ -225,7 +223,8 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
   };
   /** One on a machine is changed here, in the words it was made with. One on this computer has a page. */
   const edit = (task: Automation) => {
-    if (!machineTask(task.id)) return onEdit(task.id);
+    // The other page knows only tasks with a project. An event needs one, so these have times.
+    if (!machineTask(task.id)) return isChatHome(task.cwd) ? (stop(), setForm({ task })) : onEdit(task.id);
     const missing = notHere(task);
     if (missing) { stop(); return setError(missing); }
     const words = machineTaskLine(task.id);
@@ -264,9 +263,11 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
   const owner = (task: Automation) => {
     if (only) return null;
     const { cwd } = task;
+    const far = machineTask(task.id)?.environmentId;
+    if (isChatHome(cwd) && !putIn(task.id)) return far ? `On ${machineName(far)}, ` : null;
     const put = putIn(task.id);
     const project = put ?? projectOf(cwd);
-    const on = put ? machineTask(task.id)?.environmentId : project?.machine;
+    const on = put ? far : project?.machine;
     return (
       <>
         <span aria-hidden className="cs-project-mark mr-1.5 inline-block h-3 w-[3px] translate-y-[1.5px] rounded-sm" style={{ background: project?.color ?? "var(--color-cs-faint)" }} />
@@ -296,32 +297,25 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
       ? <button type="button" title={words} aria-label={`Open the chat of ${task.name}: ${words}`} onClick={() => onOpenChat(sessionId)} className={`${look} cursor-default text-left outline-none focus-visible:underline`}>{words}</button>
       : <span title={words} className={look}>{words}</span>;
   };
-  if (!path && !outdated && tasks && !mine.length)
-    return (
-      <p className="pt-7 text-[13px] leading-[19px] text-cs-muted">
-        A scheduled task works in a project, and there is none yet.
-        <button type="button" onClick={onAddProject} className="mt-3 block h-8 cursor-default rounded-lg bg-cs-selected px-3.5 font-medium text-cs-text outline-none hover:brightness-110 focus-visible:ring-2 focus-visible:ring-cs-local">Open a folder</button>
-      </p>
-    );
   return (
     <div className="pb-12 pt-7">
       {outdated ? <p className="text-[13px] leading-[19px] text-cs-muted">The program on {machineName(outdated)} is from an earlier Fibril and cannot start tasks yet. Update it under Settings, Machines.</p> : null}
-      {path ? <form onSubmit={(event) => { event.preventDefault(); add(); }} className="flex h-[52px] items-center gap-3 rounded-xl border border-cs-line bg-cs-raised pl-4 pr-2.5 focus-within:border-cs-local">
+      {path !== undefined ? <form onSubmit={(event) => { event.preventDefault(); add(); }} className="flex h-[52px] items-center gap-3 rounded-xl border border-cs-line bg-cs-raised pl-4 pr-2.5 focus-within:border-cs-local">
         <ShellIcon name="clock" size={16} className="text-cs-muted" />
         <input value={line} onChange={(event) => { setLine(event.target.value); setError(""); }} aria-label="Schedule a task" placeholder="Every weekday at 8:40, check that main is green and tell me what broke" className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-cs-faint" />
-        {only || changing || projects.length < 2 ? null : <Filter label="Project" value={path} options={projects.map((project) => [project.path, project.machine ? `${project.name} on ${machineName(project.machine)}` : project.name] as const)} onChange={setPicked} />}
+        {only || changing || !projects.length ? null : <Filter label="Project" value={path} all="No project" options={projects.map((project) => [project.path, project.machine ? `${project.name} on ${machineName(project.machine)}` : project.name] as const)} onChange={setPicked} />}
         {changing ? <button type="button" onClick={stop} className="h-8 shrink-0 cursor-default rounded-lg px-2.5 text-[13px] text-cs-muted outline-none hover:text-cs-text focus-visible:ring-2 focus-visible:ring-cs-local">Cancel</button> : null}
         <button type="submit" className="h-8 shrink-0 cursor-default rounded-lg bg-cs-selected px-3.5 text-[13px] font-medium outline-none hover:brightness-110 focus-visible:ring-2 focus-visible:ring-cs-local">{changing ? "Save" : line.trim() ? "Schedule" : "New task"}</button>
       </form> : null}
-      {path || error ? <div className="@container flex min-h-[44px] items-start gap-3 px-1 pb-3 pt-2">
+      {path !== undefined || error ? <div className="@container flex min-h-[44px] items-start gap-3 px-1 pb-3 pt-2">
         <p className="min-w-0 flex-1 pt-1 text-[13px] leading-[19px] text-cs-muted" role={error ? "alert" : "status"}>
           {error ? <span className="text-cs-wait">{error}</span> : read ? `${timesNow(read)}${machine ? `, started by ${machineName(machine)}, also while this computer is off` : ""}${repo ? `${machine ? "," : ""} in its own worktree` : ""}.${bot ? ` ${bot.name} does it in its chat and stays quiet when there is nothing to tell.` : ""} ${(changing?.runtimeMode ?? bot?.access ?? loadShellSettings().access) === "full-access" ? "It will not ask before it acts." : "It asks first, so it can wait for you."}${changing && choice.harness !== changing.harness && machineTaskHasChat(changing.id) ? ` With ${HARNESS_TITLE[choice.harness]} it goes on in a new chat. The one it had stays as it is.` : ""}` : line.trim() ? scheduleRefusal(line) : ""}
         </p>
-        {path && line.trim() && !read && !changing ? <button type="button" onClick={() => setForm({ prompt: line.trim() })} className="h-7 shrink-0 cursor-default rounded-md px-2 text-[13px] text-cs-text underline outline-none focus-visible:ring-1 focus-visible:ring-cs-local">Use the form</button> : null}
-        {path && line.trim() && !bot ? (
+        {path !== undefined && line.trim() && !read && !changing ? <button type="button" onClick={() => setForm({ prompt: line.trim() })} className="h-7 shrink-0 cursor-default rounded-md px-2 text-[13px] text-cs-text underline outline-none focus-visible:ring-1 focus-visible:ring-cs-local">Use the form</button> : null}
+        {path !== undefined && line.trim() && !bot ? (
           <ModelSourceContext.Provider value={source}>
             <HarnessMenu
-              harness={choice.harness} model={choice.model} values={choice.settings} project={path} allowed={machine ? there.harnesses : undefined}
+              harness={choice.harness} model={choice.model} values={choice.settings} project={path || undefined} allowed={machine ? there.harnesses : undefined}
               onChange={(harness, model) => setChosen({ of: path, harness, model })}
               onSettings={(settings) => setChosen({ ...choice, of: path, settings })}
               onClose={() => undefined}
@@ -330,9 +324,9 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
         ) : null}
         {machine && line.trim() && !bot ? <Filter label="After a usage limit or a restart" value={goesOn ? "on" : "stop"} options={[["stop", "Cut off: stop"], ["on", "Cut off: go on by itself"]]} onChange={(value) => setGoesOn(value === "on")} /> : null}
         {path && line.trim() && bot ? <Filter label={`If ${bot.name}’s chat is busy`} value={ifBusy} options={[["another", "Busy: another chat"], ["skip", "Busy: skip the run"]]} onChange={(value) => setIfBusy(value as IfBusy)} /> : null}
-        {path && line.trim() && onlyIf === undefined ? <button type="button" onClick={() => setOnlyIf("")} title="A command that runs first. The agent starts only when it ends with 0" className="h-7 shrink-0 cursor-default rounded-md px-2 text-[13px] text-cs-muted outline-none hover:bg-cs-selected hover:text-cs-text focus-visible:ring-1 focus-visible:ring-cs-local">Check first</button> : null}
+        {path !== undefined && line.trim() && onlyIf === undefined ? <button type="button" onClick={() => setOnlyIf("")} title="A command that runs first. The agent starts only when it ends with 0" className="h-7 shrink-0 cursor-default rounded-md px-2 text-[13px] text-cs-muted outline-none hover:bg-cs-selected hover:text-cs-text focus-visible:ring-1 focus-visible:ring-cs-local">Check first</button> : null}
       </div> : null}
-      {path && line.trim() && onlyIf !== undefined ? <label className="flex items-center gap-3 px-1 pb-4 text-[13px] leading-[19px] text-cs-muted">
+      {path !== undefined && line.trim() && onlyIf !== undefined ? <label className="flex items-center gap-3 px-1 pb-4 text-[13px] leading-[19px] text-cs-muted">
         <span className="shrink-0">Start only if this command ends with 0</span>
         <input autoFocus={!onlyIf} value={onlyIf} onChange={(event) => setOnlyIf(event.target.value)} aria-label="Check before a run" spellCheck={false} maxLength={4000} placeholder='test -n "$(git log --since=1.day --oneline)"' className="h-8 min-w-0 flex-1 rounded-lg border border-cs-line bg-cs-raised px-2.5 font-mono text-[12px] text-cs-text outline-none placeholder:text-cs-faint focus:border-cs-local" />
         <button type="button" onClick={() => setOnlyIf(undefined)} className="h-7 shrink-0 cursor-default rounded-md px-2 outline-none hover:text-cs-text focus-visible:ring-1 focus-visible:ring-cs-local">Remove</button>
@@ -346,7 +340,7 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
               <div className="min-w-0">
                 <button type="button" onClick={() => edit(task)} className="block w-full cursor-default text-left outline-none focus-visible:underline">
                   <span className={`block truncate text-sm font-medium ${task.enabled ? "" : "text-cs-muted"}`}>{task.name}</span>
-                  {need ? null : <span className="block truncate text-cs-muted">{owner(task)}{only ? `${labelOf(task)}${putIn(task.id) ? `, on ${machineName(machineTask(task.id)!.environmentId)}` : ""}` : labelOf(task).replace(/^./, (first) => first.toLowerCase())}</span>}
+                  {need ? null : <span className="block truncate text-cs-muted">{owner(task)}{only ? `${labelOf(task)}${putIn(task.id) ? `, on ${machineName(machineTask(task.id)!.environmentId)}` : ""}` : owner(task) ? labelOf(task).replace(/^./, (first) => first.toLowerCase()) : labelOf(task)}</span>}
                 </button>
                 {need ? <div className="flex gap-1 text-cs-muted">{only ? null : <span className="max-w-[50%] shrink-0 truncate">{owner(task)}</span>}{needLine(task, need)}</div> : null}
               </div>
@@ -358,7 +352,7 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
           )),
         ])}
       </ul>
-      {tasks && !mine.length && !outdated ? <p className="py-3 text-[13px] leading-[19px] text-cs-muted">{bot ? `Nothing is scheduled. ${bot.name} does a task in its chat${machine ? `. ${machineName(machine)} starts it, also while this computer is off.` : ", while the app is open."}` : only ? `Nothing is scheduled here. A task runs as a new chat in this project${machine ? `. ${machineName(machine)} starts it, also while this computer is off.` : ", while the app is open."}` : `Nothing is scheduled. A task runs as a new chat in its project, while the app is open.${projects.some((project) => project.machine) ? " In a project on another machine, that machine starts it, also while this computer is off." : ""}`}</p> : null}
+      {tasks && !mine.length && !outdated ? <p className="py-3 text-[13px] leading-[19px] text-cs-muted">{bot ? `Nothing is scheduled. ${bot.name} does a task in its chat${machine ? `. ${machineName(machine)} starts it, also while this computer is off.` : ", while the app is open."}` : only ? `Nothing is scheduled here. A task runs as a new chat in this project${machine ? `. ${machineName(machine)} starts it, also while this computer is off.` : ", while the app is open."}` : "Nothing is scheduled. Each run is a new chat. A task starts while the app is open, or on one of your machines also while this computer is off."}</p> : null}
       {lastRuns.length ? (
         <section aria-label="Last runs" className="pt-8">
           <h2 className="border-b border-cs-line pb-2 text-[13px] text-cs-faint">Last runs, each one is a chat</h2>
@@ -382,10 +376,10 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
           </ul>
         </section>
       ) : null}
-      {form && (path || form.task) ? (
+      {form && (path !== undefined || form.task) ? (
         <TaskDialog
-          key={form.task?.id ?? "new"} projects={only ? projects.filter((project) => projectKey(project.path) === key) : projects} path={path ?? ""} prompt={form.prompt} task={form.task}
-          blocked={form.task && !theirs.tasks.some(({ id }) => id === form.task?.id) ? `${form.task.name} was deleted on its machine. Nothing can be saved to it any more.` : undefined}
+          key={form.task?.id ?? "new"} projects={only ? projects.filter((project) => projectKey(project.path) === key) : projects} path={path ?? ""} pick={!only} prompt={form.prompt} task={form.task}
+          blocked={form.task && machineTask(form.task.id) && !theirs.tasks.some(({ id }) => id === form.task?.id) ? `${form.task.name} was deleted on its machine. Nothing can be saved to it any more.` : undefined}
           workedIn={(project, on) => {
             const cwd = theirs.tasks.find((task) => machineTask(task.id)?.environmentId === on && projectKey(shownIn[task.id] ?? "") === projectKey(project))?.cwd;
             return cwd && parseRemotePath(cwd)?.hostPath;
@@ -413,7 +407,7 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
   );
 }
 
-/** The sidebar's Scheduled page: every project's tasks in one list. */
+/** The sidebar's Scheduled page: all tasks in one list. */
 export function SchedulePage({ onExamples, ...schedule }: Omit<Parameters<typeof ProjectSchedule>[0], "path"> & { onExamples: () => void }) {
   return (
     <div data-schedule-page className="cs-canvas cs-scroll flex min-h-0 flex-1 flex-col overflow-y-auto px-8 text-cs-text">

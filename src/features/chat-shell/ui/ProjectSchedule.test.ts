@@ -35,6 +35,7 @@ vi.mock("../../connections/model/connections", async (original) => ({
   ...(await original<typeof import("../../connections/model/connections")>()),
   knownRemoteMachine: (environmentId: string) => ({ id: "m", environmentId, name: environmentId }),
 }));
+vi.mock("../model/chatHome", () => ({ isChatHome: (path: string) => path.startsWith("/app/chats/"), newChatHome: async () => "/app/chats/new", keepChatHome: async () => undefined }));
 const { ProjectSchedule } = await import("./ProjectSchedule");
 
 let box: HTMLDivElement;
@@ -54,7 +55,7 @@ const projects = [project("gate-kit"), project("search-kit")];
 const task = (id: string, cwd: string) => ({ id, name: `Task ${id}`, prompt: "p", cwd, enabled: true, nextRunAt: 5, updatedAt: 1, harness: "pi", model: "pi:default", triggers: [{ kind: "time", scheduleKind: "daily", time: "03:40", timezone: "UTC", weekdays: [] }] }) as unknown as Automation;
 const show = (path?: string) => act(async () => root.render(createElement(ProjectSchedule, {
   path, projects, projectOf: (cwd: string) => projects.find((entry) => entry.path === cwd) ?? null,
-  sayOf: () => "", needsYou: () => false, onLaunch: () => undefined, onOpenChat: () => undefined, onEdit: () => undefined, onAddProject: () => undefined,
+  sayOf: () => "", needsYou: () => false, onLaunch: () => undefined, onOpenChat: () => undefined, onEdit: () => undefined,
 })));
 const rows = () => [...box.querySelectorAll("[data-scheduled-task]")].map((row) => row.textContent ?? "");
 const type = (text: string) => act(() => {
@@ -89,18 +90,37 @@ it("schedules in the project picked there", async () => {
   expect(store.save).toHaveBeenCalledWith(expect.objectContaining({ cwd: "/code/search-kit", workspaceMode: "worktree" }));
 });
 
-it("asks for a folder where there is no project to run in", async () => {
-  await act(async () => root.render(createElement(ProjectSchedule, {
-    projects: [], projectOf: () => null, sayOf: () => "", needsYou: () => false, onLaunch: () => undefined, onOpenChat: () => undefined, onEdit: () => undefined, onAddProject: () => undefined,
-  })));
-  expect(box.textContent).toContain("Open a folder");
-  expect(box.querySelector('input[aria-label="Schedule a task"]')).toBeNull();
+it("needs no project: a task typed there gets a folder of its own", async () => {
+  store.tasks = [];
+  for (const some of [[], projects]) {
+    await act(async () => root.render(createElement(ProjectSchedule, {
+      projects: some, projectOf: () => null, sayOf: () => "", needsYou: () => false, onLaunch: () => undefined, onOpenChat: () => undefined, onEdit: () => undefined,
+    })));
+    type("every day at 9:05, say hello");
+    await submit();
+    expect(store.save).toHaveBeenLastCalledWith(expect.objectContaining({ cwd: "/app/chats/new", workspaceMode: "current" }));
+  }
+  expect(store.save).toHaveBeenCalledTimes(2);
+});
+
+it("says nothing of a folder for a task without a project, and changes it in the form", async () => {
+  store.tasks = [task("a", "/app/chats/m1-abcd")];
+  await draw();
+  expect(rows()[0]).toContain("Every day at");
+  expect(rows()[0]).not.toContain("m1-abcd");
+  await act(async () => box.querySelector<HTMLElement>('[data-scheduled-task="a"] button')!.click());
+  expect(far.page).not.toHaveBeenCalled();
+  const form = document.querySelector("[data-task-dialog]")!;
+  const words = form.querySelector<HTMLTextAreaElement>('[aria-label="Instructions"]')!;
+  await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(words, "Something else"); words.dispatchEvent(new Event("input", { bubbles: true })); });
+  await act(async () => void form.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+  expect(store.save).toHaveBeenCalledWith(expect.objectContaining({ id: "a", cwd: "/app/chats/m1-abcd", prompt: "Something else" }));
 });
 
 const there: ShellProject = { ...project("build-kit"), path: "remote://rig/home/node/build-kit", key: "remote://rig/home/node/build-kit", machine: "rig" };
 const draw = (path?: string) => act(async () => root.render(createElement(ProjectSchedule, {
   path, projects: [there, ...projects], projectOf: (cwd: string) => [there, ...projects].find((entry) => entry.path === cwd) ?? null,
-  sayOf: () => "All green", needsYou: (id: string) => id === "chat-9", onLaunch: () => undefined, onOpenChat: far.open, onEdit: far.page, onAddProject: () => undefined,
+  sayOf: () => "All green", needsYou: (id: string) => id === "chat-9", onLaunch: () => undefined, onOpenChat: far.open, onEdit: far.page,
 })));
 const button = (name: string) => [...document.querySelectorAll("button")].find((entry) => entry.textContent === name)!;
 const field = () => box.querySelector<HTMLInputElement>('input[aria-label="Schedule a task"]')!;
@@ -206,7 +226,7 @@ it("says when the program on a machine is too old to start tasks", async () => {
   expect(box.textContent).toContain("Update it under Settings, Machines");
   // On the page of all projects it cannot be picked either.
   await draw();
-  expect([...box.querySelectorAll('select[aria-label="Project"] option')].map((option) => option.textContent)).toEqual(["gate-kit", "search-kit"]);
+  expect([...box.querySelectorAll('select[aria-label="Project"] option')].map((option) => option.textContent)).toEqual(["No project", "gate-kit", "search-kit"]);
 });
 
 it("says of a run that it came late, and why", async () => {

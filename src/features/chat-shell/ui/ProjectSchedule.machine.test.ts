@@ -71,7 +71,7 @@ afterEach(() => { act(() => root.unmount()); box.remove(); vi.unstubAllGlobals()
 
 const draw = (projects: ShellProject[], path?: string) => act(async () => root.render(createElement(ProjectSchedule, {
   path, projects, projectOf: (cwd: string) => projects.find((entry) => entry.path === cwd) ?? null,
-  sayOf: () => "", needsYou: () => false, onLaunch: () => undefined, onOpenChat: () => undefined, onEdit: () => undefined, onAddProject: () => undefined,
+  sayOf: () => "", needsYou: () => false, onLaunch: () => undefined, onOpenChat: () => undefined, onEdit: () => undefined,
 })));
 const open = () => act(async () => box.querySelector<HTMLElement>('[data-scheduled-task="rig:d"] button')!.click());
 const field = () => box.querySelector<HTMLInputElement>('input[aria-label="Schedule a task"]');
@@ -257,6 +257,36 @@ describe("a new task in the form", () => {
     expect(form()).toBeNull();
     expect(labels()).toHaveLength(1);
     expect(labels()[0]).toContain("Look around");
+  });
+
+  it("makes one on a machine with no project at all, and changes it there", async () => {
+    const own = "/home/ada/.fibril-host/chats/m1-abcd";
+    rig.ask.mockImplementation(async (_machine: string, method: string, input: Record<string, unknown>) => {
+      if (method === "tasks.list") return { tasks: rig.tasks, runs: [] };
+      if (method === "projects.chat") return { id: "p-chat", cwd: own, chat: true };
+      if (method !== "tasks.save") return { capabilities: rig.can };
+      const made = { ...driver, ...input, id: "d", cwd: own, sessionId: undefined };
+      rig.tasks = [made];
+      return made;
+    });
+    rig.tasks = [];
+    await act(async () => refreshMachineTasks());
+    await draw([here]);
+    await press("New task");
+    fill("Instructions", "Read the news");
+    await press("rig");
+    expect(inForm("Folder on rig")).toBeNull();
+    await press("Create");
+    // An older program there would lose the folder while it is empty.
+    expect(form()!.querySelector("[role=alert]")!.textContent).toContain("Update it under Settings, Machines");
+    rig.can = [...rig.can, "tasks.noProject"];
+    await press("Create");
+    expect(saved()).toEqual([expect.objectContaining({ projectId: "p-chat", prompt: "Read the news", ownWorktree: false })]);
+    expect(labels()[0]).toContain("On rig, every day");
+    await open();
+    fill("Time", "06:10");
+    await press("Save");
+    expect(saved()[1]).toMatchObject({ id: "d", projectId: "p-chat", trigger: { time: "06:10" } });
   });
 
   it("keeps the form and its words when the machine refuses", async () => {

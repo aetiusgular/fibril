@@ -93,7 +93,7 @@ const start = async (...tasks: object[]) => {
   await refreshMachineTasks();
   await act(async () => root.render(createElement(ProjectSchedule, {
     projects: [there], projectOf: (cwd: string) => (cwd === PATH ? there : null),
-    sayOf: () => "", needsYou: () => false, onLaunch: () => undefined, onOpenChat: () => undefined, onEdit: () => undefined, onAddProject: () => undefined,
+    sayOf: () => "", needsYou: () => false, onLaunch: () => undefined, onOpenChat: () => undefined, onEdit: () => undefined,
   })));
 };
 const open = (id = "d") => act(async () => box.querySelector<HTMLElement>(`[data-scheduled-task="rig:${id}"] button`)!.click());

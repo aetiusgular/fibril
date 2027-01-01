@@ -49,7 +49,9 @@ function launcher(chat: Session | null, { check = () => {}, ifBusy }: { check?: 
   const sessionsRef = { current: chat ? [chat] : [] };
   const submitSession = vi.fn((..._: unknown[]) => true);
   const updateAutomationRun = vi.fn(async (..._: unknown[]) => undefined);
+  const keepChatHome = vi.fn(async (_path: string) => undefined);
   const launch = fromApp("launchAutomation", {
+    keepChatHome,
     sessionsRef, submitSession, updateAutomationRun, newSession,
     CHECK_SAID_NO: "no", HARNESS_LABEL: {},
     automationSessionReservations: { current: new Set() },
@@ -64,7 +66,7 @@ function launcher(chat: Session | null, { check = () => {}, ifBusy }: { check?: 
     taskOwnChrome: () => false, modelSettingsOnly: () => ({}), linkedWorkItemFromAutomationEvent: () => undefined,
     appendTab: () => {}, setSessions: () => {}, setOwnChrome: () => {}, announceApp: () => {}, changeBot: () => {},
   });
-  return { launch, automation, sessionsRef, submitSession, updateAutomationRun };
+  return { launch, automation, sessionsRef, submitSession, updateAutomationRun, keepChatHome };
 }
 const says = (id: string, role: Block["role"], text: string) => ({ id, role, text }) as Block;
 
@@ -75,6 +77,14 @@ it("keeps what was written in a bot's chat while the check of its task ran", asy
   });
   await launch(automation, { id: "r", trigger: "scheduled" });
   expect(sessionsRef.current[0].blocks.map((block) => block.text)).toEqual(["Before", "Meanwhile", "Done"]);
+});
+
+it("puts the folder of a task without a project back before its check runs in it", async () => {
+  const seen: number[] = [];
+  const all = launcher(null, { check: () => seen.push(all.keepChatHome.mock.calls.length) });
+  await all.launch(all.automation, { id: "r", trigger: "scheduled" });
+  expect(all.keepChatHome).toHaveBeenCalledWith(all.automation.cwd);
+  expect(seen).toEqual([1]);
 });
 
 it("skips the run when the bot's chat became busy while the check ran", async () => {

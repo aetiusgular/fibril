@@ -37,3 +37,15 @@ test("Escape closes an open menu first and then the form", async ({ page }) => {
   await page.keyboard.press("Escape");
   await expect(form).toBeHidden();
 });
+
+test("without any project there is still a task to make", async ({ page }) => {
+  await page.goto("/tests/browser/task-form.html?all");
+  await page.getByRole("button", { name: "New task" }).click();
+  const form = page.getByRole("dialog", { name: "New scheduled task" });
+  await expect(form.getByLabel("Project")).toHaveValue("");
+  await form.getByLabel("Instructions").fill("Read the news");
+  await form.getByRole("button", { name: "Create" }).click();
+  await expect(form).toBeHidden();
+  const saved = await page.evaluate(() => (window as unknown as { played: [string, { automation: object }][] }).played.find(([method]) => method === "automations_upsert")![1]);
+  expect(JSON.stringify(saved)).toContain("/app/chats/");
+});

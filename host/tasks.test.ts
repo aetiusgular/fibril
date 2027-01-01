@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -82,6 +82,22 @@ it("starts a chat at the time meant by the person who wrote it, and then waits f
   turns[0].finish();
   await ended("succeeded");
   expect(store.session(sessionId!).status).toBe("idle");
+});
+
+it("gives a task without a project its folder back, which is cleared away while it is empty", async () => {
+  const home = await folder("chats/m1-abcd");
+  const { id } = await task({ projectId: home.id });
+  rmSync(home.cwd, { recursive: true });
+  tasks.runNow(id);
+  await begun();
+  expect(existsSync(home.cwd)).toBe(true);
+  // A project's folder that is gone stays gone: that is the person's to know.
+  const kit = await folder("other");
+  const second = await task({ projectId: kit.id });
+  rmSync(kit.cwd, { recursive: true });
+  tasks.runNow(second.id);
+  await new Promise((next) => setTimeout(next, 50));
+  expect(existsSync(kit.cwd)).toBe(false);
 });
 
 it("says how a run ended", async () => {

@@ -381,6 +381,7 @@ export function createHostServer(
                 "tasks.times",
                 "tasks.check",
                 "tasks.agent",
+                "tasks.noProject",
                 ...(orchestration ? ["orchestration", "orchestration.answers"] : []),
                 ...features.capabilities,
               ],
