@@ -536,3 +536,15 @@ it("keeps a bot's task in the chat that the bot was given, whatever agent that h
   expect(again(saved, { sessionId: chat, model: "pi:old" }).sessionId).toBe(chat);
   expect(store.session(chat).session.model).toBe("pi:other");
 });
+
+it("names the chat of a run after its task, and asks no model for another name", async () => {
+  provider.generateTitle = vi.fn(async () => ({ title: "Some other name" }) as never);
+  const saved = await task();
+  tasks.runNow(saved.id);
+  await begun();
+  expect(store.session(run().sessionId!).session.title).toBe("Check main");
+  turns[0].finish();
+  await ended("succeeded");
+  expect(store.session(run().sessionId!).session.title).toBe("Check main");
+  expect(provider.generateTitle).not.toHaveBeenCalled();
+});

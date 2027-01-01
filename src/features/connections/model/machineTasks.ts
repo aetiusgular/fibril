@@ -107,10 +107,12 @@ export async function refreshMachineTasks(only?: string): Promise<void> {
   const machines = knownRemoteMachines();
   for (const environmentId of [...kept.keys()])
     if (!machines.some((machine) => machine.environmentId === environmentId)) kept.delete(environmentId);
+  // What was known last shows at once, also while a machine takes its time.
+  for (const { environmentId } of machines) recall(environmentId);
+  if (!now.tasks.length) rebuild();
   await Promise.all(
     machines.map(async ({ id, environmentId }) => {
       if (only && only !== environmentId) return;
-      recall(environmentId);
       try {
         take(environmentId, await remoteRequest<HostTaskList>(id, "tasks.list", {}));
         away.delete(environmentId);
@@ -131,14 +133,14 @@ const subscribe = (listener: () => void) => {
 };
 
 /** The tasks of all machines, asked for again and again while a page shows them. */
-export function useMachineTasks(): MachineTasks {
+export function useMachineTasks(every = ASK_AGAIN_MS): MachineTasks {
   useEffect(() => {
     void refreshMachineTasks();
     const timer = setInterval(() => {
       if (!document.hidden) void refreshMachineTasks();
-    }, ASK_AGAIN_MS);
+    }, every);
     return () => clearInterval(timer);
-  }, []);
+  }, [every]);
   return useSyncExternalStore(subscribe, () => now);
 }
 

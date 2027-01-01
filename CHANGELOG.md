@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - A Projects page in the sidebar: every project, pinned or not, with its folder, its chats and when you last used it. Find one by name or folder, pin it, or put back one you removed from the sidebar. Back from a project you opened there leads to the list again.
-- A task that another machine runs can stand under one of your projects: "Show in project" in its menu. It keeps working in its own folder on that machine, also while this computer is off.
+- A task that another machine runs can stand under one of your projects: "Show in project" in its menu. It keeps working in its own folder on that machine, also while this computer is off. The chats of its runs stand among that project's chats, in the sidebar too, and carry the name of the task. One that is at work says which step it is on.
 
 ### Fixed
 

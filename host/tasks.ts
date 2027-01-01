@@ -403,6 +403,8 @@ export class HostTasks {
       ...(task.byItself ? { byItself: task.byItself } : {}),
       ...(own ? { worktreeCwd: own.path, autoWorktreeBranch: branch } : {}),
     });
+    // Named after its task, not anew by a model from the same words each time.
+    this.engine.updateSession(sessionId, { title: task.name });
     this.keepRun({ ...run, status: "running", startedAt: Date.now(), sessionId });
     this.engine.command({ type: "send", commandId: `task-send-${run.id}`, sessionId, text: task.prompt }, "scheduled");
   }

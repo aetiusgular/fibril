@@ -62,3 +62,11 @@ const subscribe = (listener: () => void) => {
 };
 /** The project that each of these tasks is listed under, by the task's ID. */
 export const useShownTasks = (): Shown => useSyncExternalStore(subscribe, load);
+
+/**
+ * The folders whose chats count to another project, by key: the runs of a task
+ * that is listed under a project are chats of that project too.
+ */
+export function shownFolders(tasks: readonly { id: string; cwd: string }[], shown: Shown): ReadonlyMap<string, string> {
+  return new Map(tasks.flatMap(({ id, cwd }) => (shown[id] ? [[projectKey(cwd), shown[id]] as const] : [])));
+}

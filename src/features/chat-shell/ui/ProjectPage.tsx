@@ -20,7 +20,7 @@ const TABS: { id: ProjectTab; label: string }[] = [
 ];
 
 /** One project: its chats, its instructions, what it runs on a schedule, and its files. */
-export function ProjectPage({ path, project, chats, stateOf, tab, onTab, composer, pinned, onPin, onMenu, onOpenChat, lineOf, instructions, scheduled, files }: {
+export function ProjectPage({ path, project, chats, stateOf, tab, onTab, composer, pinned, onPin, onMenu, onOpenChat, lineOf, projectOf, stepOf, instructions, scheduled, files }: {
   path: string;
   project: ShellProject | null;
   chats: readonly SessionSummary[];
@@ -34,6 +34,10 @@ export function ProjectPage({ path, project, chats, stateOf, tab, onTab, compose
   onOpenChat: (id: string) => void;
   /** What a chat's last reply said, in a line. */
   lineOf: (id: string) => string;
+  /** The project a chat is listed under, where that is not simply its folder. */
+  projectOf?: (cwd: string) => ShellProject | null;
+  /** The step a chat at work is on. */
+  stepOf?: (id: string) => string;
   instructions: ReactNode;
   scheduled: ReactNode;
   files: ReactNode;
@@ -69,7 +73,7 @@ export function ProjectPage({ path, project, chats, stateOf, tab, onTab, compose
           <>
             {/* Its lists of files and skills open over the chats below. */}
             <div className="relative z-10 pt-7">{composer}</div>
-            <ProjectChats chats={chats} projectId={project?.key ?? projectKey(path)} stateOf={stateOf} lineOf={lineOf} onOpenChat={onOpenChat} />
+            <ProjectChats projectOf={projectOf} stepOf={stepOf} chats={chats} projectId={project?.key ?? projectKey(path)} stateOf={stateOf} lineOf={lineOf} onOpenChat={onOpenChat} />
           </>
         ) : tab === "instructions" ? instructions : tab === "scheduled" ? scheduled : files}
       </div>
@@ -77,7 +81,9 @@ export function ProjectPage({ path, project, chats, stateOf, tab, onTab, compose
   );
 }
 
-function ProjectChats({ chats, projectId, stateOf, lineOf, onOpenChat }: {
+function ProjectChats({ chats, projectId, projectOf, stepOf, stateOf, lineOf, onOpenChat }: {
+  projectOf?: (cwd: string) => ShellProject | null;
+  stepOf?: (id: string) => string;
   lineOf: (id: string) => string;
   chats: readonly SessionSummary[]; projectId: string; stateOf: (id: string) => ChatState; onOpenChat: (id: string) => void;
 }) {
@@ -90,8 +96,8 @@ function ProjectChats({ chats, projectId, stateOf, lineOf, onOpenChat }: {
     return () => window.clearInterval(id);
   }, []);
   const mine = useMemo(
-    () => chats.filter((chat) => !chat.archived && projectKey(chat.cwd) === projectId).sort((a, b) => b.updatedAt - a.updatedAt),
-    [chats, projectId],
+    () => chats.filter((chat) => !chat.archived && (projectOf ? projectOf(chat.cwd)?.key : projectKey(chat.cwd)) === projectId).sort((a, b) => b.updatedAt - a.updatedAt),
+    [chats, projectId, projectOf],
   );
   const branches = [...new Set(mine.flatMap((chat) => chat.branch ?? []))];
   const harnesses = [...new Set(mine.map((chat) => chat.harness))];
@@ -120,7 +126,7 @@ function ProjectChats({ chats, projectId, stateOf, lineOf, onOpenChat }: {
       <ul>
         {shown.map((chat) => {
           const state = stateOf(chat.id);
-          const said = state === "idle" || state === "done" ? lineOf(chat.id) : "";
+          const said = state === "idle" || state === "done" ? lineOf(chat.id) : state === "working" ? (stepOf?.(chat.id) ?? "") : "";
           return (
             <li key={chat.id} className="border-b border-cs-line last:border-0">
               <button

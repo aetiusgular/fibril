@@ -804,7 +804,10 @@ import {
   showMachineChats,
   useMachineChats,
 } from "../features/connections/model/machineChats";
+import { useMachineTasks } from "../features/connections/model/machineTasks";
+import { shownFolders, useShownTasks } from "../features/projects/model/shownTasks";
 import { agentSessions } from "../features/connections/model/agentSessions";
+import { liveAgentsFromSessions } from "../features/sessions/model/liveAgents";
 import { deleteMachineProject } from "../features/connections/model/machineProjects";
 import {
   loadRunsOn,
@@ -13075,6 +13078,8 @@ function Workspace({
       failedTurnErrors,
     ],
   );
+  const machineTaskList = useMachineTasks(60_000).tasks;
+  const shownTaskProjects = useShownTasks();
   const { projects: shellProjects, removed: removedProjects, projectOf: shellProjectOf } =
     useShellProjects(recents);
   // Closing a tab stays in its pane, so no other pane changes what it shows.
@@ -13681,6 +13686,16 @@ function Workspace({
               !notesViewOpen
             ? "new"
             : "chat";
+  /** The project a chat is listed under. One that is a project here itself stays its own. */
+  const chatProjectOf = useMemo(() => {
+    const under = shownFolders(machineTaskList, shownTaskProjects);
+    const own = new Set(shellProjects.map(({ key }) => key));
+    return (cwd: string) => {
+      const key = projectKey(cwd);
+      const other = own.has(key) ? undefined : under.get(key);
+      return shellProjectOf(other && own.has(projectKey(other)) ? other : cwd);
+    };
+  }, [machineTaskList, shownTaskProjects, shellProjects, shellProjectOf]);
   const shellCurrentProject = shellProjectOf(sidebarCwd);
   // From a bot's chat it is an ordinary one: a bot has one chat.
   newChatRef.current = () => void startChat(botAt(shellCurrentProject?.path) ? null : (shellCurrentProject?.path ?? null));
@@ -13692,7 +13707,7 @@ function Workspace({
         page={shellPageName}
         chats={allChats}
         stateOf={chatStateOf}
-        projectOf={shellProjectOf}
+        projectOf={chatProjectOf}
         projects={shellProjects}
         bots={{
           onNew: () => setBotDialog({}),
@@ -14210,7 +14225,7 @@ sidebarOpener
       <AgentsPage
         sessions={agentChats}
         stateOf={chatStateOf}
-        projectOf={shellProjectOf}
+        projectOf={chatProjectOf}
         projects={shellProjects}
         lineOf={lastLine}
         full={!sessionSidebarOpen}
@@ -14225,7 +14240,7 @@ sidebarOpener
         pinned={pinnedProjectKeys}
         openedAt={new Map(recents.map((entry) => [projectKey(entry.path), entry.openedAt]))}
         chats={allChats}
-        projectOf={shellProjectOf}
+        projectOf={chatProjectOf}
         onOpen={(path) => {
           setProjectTab("chats");
           setShellPage({ kind: "project", path, fromList: true });
@@ -14241,6 +14256,11 @@ sidebarOpener
         path={shellPage.path}
         project={shellProjectOf(shellPage.path)}
         chats={allChats}
+        projectOf={chatProjectOf}
+        stepOf={(id) => {
+          const session = agentChats.find((entry) => entry.id === id);
+          return session ? (liveAgentsFromSessions([session])[0]?.activity ?? "") : "";
+        }}
         stateOf={chatStateOf}
         tab={projectTab}
         onTab={setProjectTab}
