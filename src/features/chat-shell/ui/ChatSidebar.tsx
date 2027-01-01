@@ -28,7 +28,7 @@ export type ShellProject = {
   /** The machine it is on, where that is not this computer. */
   machine?: string;
 };
-export type ShellPage = "chat" | "new" | "search" | "agents" | "artifacts" | "scheduled";
+export type ShellPage = "chat" | "new" | "search" | "agents" | "projects" | "artifacts" | "scheduled";
 
 const GROUP_KEY = "fibril.chatGroupBy";
 const FOLDED_KEY = "fibril.foldedProjects";
@@ -78,6 +78,7 @@ export type ChatSidebarProps = {
   onNewChat: () => void;
   onSearch: () => void;
   onAgents: () => void;
+  onProjects: () => void;
   onArtifacts: () => void;
   onScheduled: () => void;
   onOpenProject: (path: string) => void;
@@ -321,6 +322,7 @@ function ChatSidebarView(props: ChatSidebarProps) {
           icon="agents" label="Agents" wait on={props.page === "agents"} onClick={props.onAgents}
           end={props.needsCount > 0 ? String(props.needsCount) : undefined}
         />
+        <NavRow icon="folder" label="Projects" on={props.page === "projects"} onClick={props.onProjects} />
         <NavRow icon="artifact" label="Artifacts" on={props.page === "artifacts"} onClick={props.onArtifacts} />
         <NavRow icon="clock" label="Scheduled" on={props.page === "scheduled"} onClick={props.onScheduled} />
       </nav>

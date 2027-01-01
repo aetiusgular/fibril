@@ -325,7 +325,7 @@ test("pressing a notification brings its chat to the front, from any page", asyn
   await expect(pane).toBeVisible({ timeout: 30_000 });
   const id = await pane.getAttribute("data-session-drop");
   const press = () => page.evaluate((chat) => (window as unknown as Fixture).fire("fibril:notification-click", chat), id);
-  for (const name of [/^Artifacts/, /^Agents/, /^Scheduled/, /^Search/]) {
+  for (const name of [/^Projects$/, /^Artifacts/, /^Agents/, /^Scheduled/, /^Search/]) {
     await page.getByRole("button", { name }).first().click();
     await expect(pane).toBeHidden();
     await press();
@@ -394,4 +394,50 @@ test("in a very narrow chat box nothing runs out of the model button", async ({ 
   });
   expect(over.count).toBeGreaterThan(0);
   expect(over.by).toBeLessThanOrEqual(0);
+});
+
+test("the Projects page shows every project, and the way back from one leads to it", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.addInitScript(() => {
+    if (localStorage.getItem("fibril.testProjects")) return;
+    localStorage.setItem("fibril.testProjects", "1");
+    localStorage.setItem("fibril.recentProjects", JSON.stringify(["agora", "poc-concur", "a project whose name goes on for much longer than there is room for in one line of a narrow window"].map((name, i) => ({ path: `/work/${name}`, openedAt: 100 - i }))));
+    localStorage.setItem("fibril.projectRailPinned", JSON.stringify(["/work/agora"]));
+    localStorage.setItem("fibril.archivedProjects", JSON.stringify([{ path: "/work/old", archivedAt: 1 }]));
+  });
+  await page.goto("/tests/browser/workspace-performance.html");
+  await expect(page.locator("[data-deck]")).toBeVisible({ timeout: 30_000 });
+  const nav = page.getByRole("navigation", { name: "Pages" }).getByRole("button", { name: "Projects" });
+  await nav.click();
+  await expect(nav).toHaveAttribute("aria-current", "page");
+  const list = page.locator("[data-projects-page]");
+  const inSection = (name: string) => list.getByRole("region", { name, exact: true }).locator("[data-projects-row]");
+  await expect(inSection("Pinned")).toHaveCount(1);
+  await expect(inSection("Not pinned").filter({ hasText: "poc-concur" })).toHaveCount(1);
+  await expect(inSection("Removed from the sidebar")).toHaveCount(1);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/projects.png` });
+
+  await list.getByRole("button", { name: "Pin poc-concur", exact: true }).click();
+  await expect(inSection("Pinned")).toHaveCount(2);
+  await list.getByRole("button", { name: "Put old back" }).click();
+  await expect(inSection("Removed from the sidebar")).toHaveCount(0);
+  await expect(page.locator('[data-project-row="/work/old"]')).toBeVisible();
+
+  // Out again from its menu: the page stays, and says where it went.
+  await list.getByRole("button", { name: "Actions for old" }).click();
+  await page.getByRole("menuitem", { name: "Archive" }).click();
+  await expect(inSection("Removed from the sidebar")).toHaveCount(1);
+
+  await list.getByRole("button", { name: /^poc-concur/ }).click();
+  await expect(page.locator("[data-project-page]")).toBeVisible();
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(list).toBeVisible();
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(list).toBeHidden();
+  await nav.click();
+  await page.setViewportSize({ width: 820, height: 700 });
+  expect(await list.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/projects-narrow.png` });
+  expect(errors).toEqual([]);
 });

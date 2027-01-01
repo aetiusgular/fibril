@@ -114,7 +114,7 @@ test("at full opacity nothing shows through", async ({ page }) => {
 
 test("quiet text gets lighter as more shows through", async ({ page }) => {
   await open(page, 1);
-  const label = page.locator("[data-chat-sidebar]").getByText("Projects", { exact: true });
+  const label = page.locator("[data-chat-sidebar]").getByRole("heading", { name: "Projects" });
   const lightness = () => label.evaluate((element) => {
     const paint = document.createElement("canvas").getContext("2d")!;
     paint.fillStyle = getComputedStyle(element).color;

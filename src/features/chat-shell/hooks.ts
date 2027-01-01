@@ -2,7 +2,7 @@ import { useShellSettings } from "./model/shellSettings";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { gitBranches } from "../../platform/tauri/fs";
-import { isLocalProject, loadPinnedProjects, loadProjectRailOrder, subscribeProjectPathsChanged, type RecentProject } from "../projects/model/recents";
+import { isLocalProject, loadArchivedProjects, loadPinnedProjects, loadProjectRailOrder, subscribeProjectPathsChanged, type RecentProject } from "../projects/model/recents";
 import { projectKey } from "../../shared/lib/paths";
 import { useProjectTabLook } from "../workspace/ui/ProjectTabStub";
 import { machineIsGone, useRemoteMachines } from "../connections/model/connections";
@@ -116,7 +116,13 @@ export function useShellProjects(recents: readonly RecentProject[]) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [paths, projectOf, known, bots],
   );
-  return { projects, projectOf };
+  // Read again whenever the list changes: taking a project out changes both.
+  const removed = useMemo(
+    () => loadArchivedProjects().flatMap(({ path }) => projectOf(path) ?? []).filter(({ path, key, machine }) => !botAt(path, bots) && (!machine || !machineIsGone(machine)) && !projects.some((project) => project.key === key)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [projects, projectOf, known, bots],
+  );
+  return { projects, removed, projectOf };
 }
 
 /** When each tab was last on screen, for the card on top of a folded project. */

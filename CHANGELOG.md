@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- A Projects page in the sidebar: every project, pinned or not, with its folder, its chats and when you last used it. Find one by name or folder, pin it, or put back one you removed from the sidebar. Back from a project you opened there leads to the list again.
+
+### Fixed
+
+- The project you had not opened for the longest time fell off the list once you had more than 20. It now keeps 100.
+
 ## [0.1.4] - 2026-12-31
 
 Much of this follows [T3 Code](https://github.com/pingdotgg/t3code), which does it well. Its price calculation and its detection of pasted keys are copied (MIT, see NOTICE).

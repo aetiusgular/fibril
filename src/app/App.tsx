@@ -516,6 +516,7 @@ import { GeneralSettings } from "../features/chat-shell/ui/GeneralSettings";
 import { ShellUsage } from "../features/chat-shell/ui/ShellUsage";
 import { AgentsPage } from "../features/chat-shell/ui/AgentsPage";
 import { ProjectPage, type ProjectTab } from "../features/chat-shell/ui/ProjectPage";
+import { ProjectsPage } from "../features/chat-shell/ui/ProjectsPage";
 import { WindowControls } from "./shell/WindowControls";
 import { useTrafficLightsVisible } from "../platform/tauri/useTrafficLightsVisible";
 import { getPopOutHost } from "./model/windowTransfer";
@@ -1403,9 +1404,12 @@ function Workspace({
   const [notesViewOpen, setNotesViewOpen] = useState(false);
   const [automationsViewOpen, setAutomationsViewOpen] = useState(false);
   const [artifactsViewOpen, setArtifactsOpenRaw] = useState(false);
-  /** The window's own pages: the agents board, the schedule, or one project's page. */
+  /** The window's own pages: the agents board, the schedule, the projects, or one project's page. */
   const [shellPage, setShellPage] = useState<
-    { kind: "agents" | "scheduled" } | { kind: "project"; path: string } | null
+    | { kind: "agents" | "scheduled" | "projects" }
+    // Back from a project that was opened from the list goes to the list.
+    | { kind: "project"; path: string; fromList?: boolean }
+    | null
   >(null);
   // Every way of leaving a page closes Artifacts, so it closes these too.
   const setArtifactsViewOpen = useCallback((open: boolean) => {
@@ -1415,6 +1419,7 @@ function Workspace({
   /** Automations, Artifacts or one of the window's pages covers the workspace. */
   const laterPageOpen =
     automationsViewOpen || artifactsViewOpen || shellPage !== null;
+  const backToList = shellPage?.kind === "project" && !!shellPage.fromList;
   const [openAppViews, setOpenAppViews] = useState<AppView[]>([]);
   const [titleTabOrder, setTitleTabOrder] = useState(() =>
     tabs.map((tab) => tab.id),
@@ -11601,10 +11606,11 @@ function Workspace({
     if (laterPageOpen) {
       setAutomationsViewOpen(false);
       setArtifactsViewOpen(false);
+      if (backToList) setShellPage({ kind: "projects" });
       return;
     }
     onVisitBack();
-  }, [onCloseSettings, onVisitBack, searchViewOpen, settingsOpen, inboxViewOpen, notesViewOpen, laterPageOpen]);
+  }, [onCloseSettings, onVisitBack, searchViewOpen, settingsOpen, inboxViewOpen, notesViewOpen, laterPageOpen, backToList]);
 
   const onRailForward = useCallback(() => {
     setSearchViewOpen(false);
@@ -13061,7 +13067,7 @@ function Workspace({
       failedTurnErrors,
     ],
   );
-  const { projects: shellProjects, projectOf: shellProjectOf } =
+  const { projects: shellProjects, removed: removedProjects, projectOf: shellProjectOf } =
     useShellProjects(recents);
   // Closing a tab stays in its pane, so no other pane changes what it shows.
   if (!settingsOpen && activeTabId)
@@ -13657,8 +13663,8 @@ function Workspace({
       ? "artifacts"
       : automationsViewOpen || shellPage?.kind === "scheduled"
         ? "scheduled"
-        : shellPage?.kind === "agents"
-          ? "agents"
+        : shellPage?.kind === "agents" || shellPage?.kind === "projects"
+          ? shellPage.kind
           : active &&
               isBlankSession(active) &&
               !botAt(active.cwd) &&
@@ -13730,6 +13736,10 @@ function Workspace({
         onAgents={() => {
           leavePages();
           setShellPage({ kind: "agents" });
+        }}
+        onProjects={() => {
+          leavePages();
+          setShellPage({ kind: "projects" });
         }}
         onArtifacts={onOpenArtifacts}
         onScheduled={() => {
@@ -14196,6 +14206,23 @@ sidebarOpener
         onOpen={onSelectLiveAgent}
         onApproval={onApproval}
       />
+    ) : shellPage?.kind === "projects" ? (
+      <ProjectsPage
+        projects={shellProjects}
+        removed={removedProjects}
+        pinned={pinnedProjectKeys}
+        openedAt={new Map(recents.map((entry) => [projectKey(entry.path), entry.openedAt]))}
+        chats={allChats}
+        projectOf={shellProjectOf}
+        onOpen={(path) => {
+          setProjectTab("chats");
+          setShellPage({ kind: "project", path, fromList: true });
+        }}
+        onPin={toggleProjectPin}
+        onMenu={shellProjectMenu.open}
+        onPutBack={(path) => setRecents(rememberProject(path))}
+        onNew={() => setNewProjectOpen({})}
+      />
     ) : shellPage?.kind === "project" ? (
       <ProjectPage
         key={shellPage.path}
@@ -14626,7 +14653,7 @@ sidebarOpener
           {newProjectDialog}
             {botWindow}
           <FilesWindowHost projects={shellProjects} actions={filesActions} />
-          {shellPage?.kind === "project" ? shellProjectMenu.element : null}
+          {shellPage?.kind === "project" || shellPage?.kind === "projects" ? shellProjectMenu.element : null}
           {filePickerOpen ? (
             <FilePicker
               key={filePickerResetToken}

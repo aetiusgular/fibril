@@ -8,7 +8,8 @@ const RAIL_PINNED_KEY = "fibril.projectRailPinned";
 const ARCHIVED_KEY = "fibril.archivedProjects";
 const ARCHIVED_CHANGED = "fibril:archived-projects-changed";
 const PROJECT_PATHS_CHANGED = "fibril:project-paths-changed";
-const MAX = 20;
+// More than anybody keeps: what falls off the end is gone from every list.
+const MAX = 100;
 
 export type RecentProject = {
   path: string;

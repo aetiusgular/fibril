@@ -8,7 +8,7 @@ import { ChatSidebar } from "./ChatSidebar";
 let host: HTMLDivElement;
 let root: Root;
 const acts = {
-  onGoBack: vi.fn(), onGoForward: vi.fn(), onToggle: vi.fn(), onNewChat: vi.fn(), onSearch: vi.fn(), onAgents: vi.fn(), onArtifacts: vi.fn(),
+  onGoBack: vi.fn(), onGoForward: vi.fn(), onToggle: vi.fn(), onNewChat: vi.fn(), onSearch: vi.fn(), onAgents: vi.fn(), onProjects: vi.fn(), onArtifacts: vi.fn(),
   onScheduled: vi.fn(), onOpenProject: vi.fn(), onNewChatIn: vi.fn(), onAddProject: vi.fn(), onRemoveProject: vi.fn(), onOpenChat: vi.fn(),
   onRenameChat: vi.fn(), onPinChat: vi.fn(), onArchiveChat: vi.fn(), onDeleteChat: vi.fn(), onSettings: vi.fn(), onArchived: vi.fn(),
   onSaveChat: vi.fn(), onRemindChat: vi.fn(),
