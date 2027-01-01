@@ -145,3 +145,20 @@ it("stays at the harness that was picked when a machine answers with its models"
   expect(asked).toEqual(["pi", "codex"]);
   vi.useRealTimers();
 });
+
+it("says when no one is signed in to a program on the machine, and what to run there", () => {
+  const there = (signedIn?: boolean): ModelSource => ({ ...source, id: "remote:rig", machine: "rig", signedIn: (id) => (id === "claude" ? signedIn : undefined) });
+  const showOn = (value: ModelSource) => act(() => root.render(createElement(ModelSourceContext.Provider, { value }, createElement(HarnessMenu, {
+    harness: "claude", model: "claude:Mystery", onChange: () => undefined, onSettings: () => undefined, onClose: () => undefined,
+  }))));
+  showOn(there(false));
+  act(() => box.querySelector<HTMLButtonElement>("[data-harness-menu]")!.click());
+  const note = () => document.querySelector('[data-signed-out="claude"]')?.textContent;
+  expect(note()).toContain("Claude Code is not signed in on rig.");
+  expect(note()).toContain("claude auth login");
+  expect([...document.querySelectorAll('[data-menu-column="harnesses"] button')].map((one) => one.textContent).filter((text) => text?.endsWith("sign in"))).toEqual(["Claude Codesign in"]);
+  for (const said of [true, undefined]) {
+    showOn(there(said));
+    expect(note()).toBeUndefined();
+  }
+});

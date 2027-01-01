@@ -24,6 +24,8 @@ export type ModelSource = {
   resolve(harness: HarnessId, id?: string): AgentModel;
   find(id: string): AgentModel | undefined;
   available(harness: HarnessId): boolean;
+  /** Whether a program there is signed in, where the machine can tell. */
+  signedIn?(harness: HarnessId): boolean | undefined;
   probed(): boolean;
   /** Refresh availability and catalogs, when the source supports it. */
   refresh(harnesses: HarnessId[]): void;

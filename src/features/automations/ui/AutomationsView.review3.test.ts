@@ -58,7 +58,7 @@ beforeEach(async () => {
   rig.ask.mockReset().mockImplementation(async (_machine: string, method: string, input: Record<string, unknown>) => {
     await rig.before?.(method);
     if (method === "tasks.list") return { tasks: rig.tasks, runs: [] };
-    if (method === "environment.describe") return { capabilities: ["tasks.chat", "tasks.times"] };
+    if (method === "environment.describe") return { capabilities: ["tasks.chat", "tasks.times", "tasks.agent"] };
     if (method === "tasks.delete") { rig.tasks = (rig.tasks as Kept[]).filter(({ id }) => id !== input.id); return { deleted: true }; }
     if (method !== "tasks.save") return input;
     const old = (rig.tasks as Kept[]).find(({ id }) => id === input.id);

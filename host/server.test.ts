@@ -4,7 +4,9 @@ import {
   mkdtempSync,
   realpathSync,
   rmSync,
+  statSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { execFileSync } from "node:child_process";
@@ -299,6 +301,30 @@ describe("remote host API", () => {
       { id: "codex:test", name: "Test" },
     ]);
     expect(modelProbe).toHaveBeenCalledTimes(2);
+  });
+  it("says which program no one is signed in to, and lists the models anew once someone is", async () => {
+    const s = await setup(["codex", "pi"]);
+    cleanups.push(async () => { delete binaries.codex; });
+    const file = join(s.directory, "codex.js");
+    const says = (text: string, code: number) => writeFileSync(file, `if (process.argv.slice(2).join(" ") !== "login status") process.exit(9); console.error(${JSON.stringify(text)}); process.exitCode = ${code};`);
+    says("Not logged in", 1);
+    binaries.codex = file;
+    const list = async () => (await s.call("models.list", { projectId: s.project.id })).value.result;
+    modelProbe.mockResolvedValue([{ id: "codex:old", name: "Old" }]);
+    expect(await list()).toMatchObject({ models: { codex: [{ id: "codex:old" }] }, signedIn: { codex: false } });
+    expect((await list()).signedIn).not.toHaveProperty("pi");
+    // The same file, so only the sign-in tells that the list can be another.
+    const { atime, mtime } = statSync(file);
+    says("Logged in using ChatGPT", 0);
+    utimesSync(file, atime, mtime);
+    modelProbe.mockResolvedValue([{ id: "codex:new", name: "New" }]);
+    const now = Date.now();
+    vi.spyOn(Date, "now").mockReturnValue(now + 6_000);
+    try {
+      expect(await list()).toMatchObject({ models: { codex: [{ id: "codex:new" }] }, signedIn: { codex: true } });
+    } finally {
+      vi.mocked(Date.now).mockRestore();
+    }
   });
   it("offers a program that was installed after the host started", async () => {
     const installed: RemoteProvider[] = ["codex"];

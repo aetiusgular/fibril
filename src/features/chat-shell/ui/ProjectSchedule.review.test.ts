@@ -61,7 +61,7 @@ beforeEach(() => {
   rig.ask.mockReset().mockImplementation(async (_machine: string, method: string, input: Record<string, unknown>) => {
     await rig.before?.(method);
     if (method === "tasks.list") return { tasks: rig.tasks, runs: [] };
-    if (method === "environment.describe") return { capabilities: ["tasks.chat", "tasks.times"] };
+    if (method === "environment.describe") return { capabilities: ["tasks.chat", "tasks.times", "tasks.agent"] };
     return input;
   });
   rememberRemoteProjects("rig", [{ id: "p-kit", cwd: FOLDER, repo: true }] as never);

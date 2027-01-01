@@ -16,6 +16,9 @@ import { HarnessSetup } from "./HarnessSetup";
 import { ShellIcon } from "./ShellIcon";
 import { useShell } from "./ShellContext";
 
+/** What signs in to a program in a terminal, for those that can tell whether they are. */
+const SIGN_IN_THERE: Partial<Record<HarnessId, string>> = { claude: "claude auth login", codex: "codex login" };
+
 /** The chat box's harness and model, and the two-column menu that changes them. */
 export function HarnessMenu({ harness, model, values, project, allowed, disabled, hotkeys = false, onChange, onSettings, onClose }: {
   harness: HarnessId; model: string; values?: Record<string, string>; project?: string; allowed?: readonly HarnessId[]; disabled?: boolean;
@@ -59,6 +62,8 @@ export function HarnessMenu({ harness, model, values, project, allowed, disabled
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [allowed, harness, project, source, open, getHarnessAvailabilitySnapshot(), getPickerVisibilitySnapshot()]);
   // Your own machines first; a sort keeps the rest as it was.
+  /** A program there that no one is signed in to. Codex needs no account for models of your own. */
+  const signedOut = (id: HarnessId) => !!source.machine && source.available(id) && source.signedIn?.(id) === false && !(id === "codex" && source.modelsFor(id).some((item) => isYours(modelPlace(item))));
   const all = [...source.modelsFor(shown)].sort((a, b) => Number(isYours(modelPlace(b))) - Number(isYours(modelPlace(a))));
   const models = query.trim() ? all.filter((item) => `${item.name} ${item.provider?.name ?? ""}`.toLowerCase().includes(query.trim().toLowerCase())) : all;
   // A long list opens at the model in use.
@@ -156,7 +161,7 @@ export function HarnessMenu({ harness, model, values, project, allowed, disabled
                       className={`flex h-[34px] w-full cursor-default items-center gap-2 rounded-lg px-2.5 text-left text-[13px] outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-cs-local ${id === shown ? "bg-cs-selected font-medium" : ready ? "hover:bg-cs-selected/55" : "text-cs-muted hover:bg-cs-selected/55"}`}
                     >
                       <span className="flex-1 truncate">{HARNESS_TITLE[id]}</span>
-                      <span className="text-xs font-normal text-cs-faint">{!ready ? "install" : !source.machine && signedIn[id] === false ? "sign in" : id === harness ? "in use" : ""}</span>
+                      <span className="text-xs font-normal text-cs-faint">{!ready ? "install" : (source.machine ? signedOut(id) : signedIn[id] === false) ? "sign in" : id === harness ? "in use" : ""}</span>
                     </button>
                   );
                 })}
@@ -177,6 +182,12 @@ export function HarnessMenu({ harness, model, values, project, allowed, disabled
                 ) : null}
               </div>
               <div ref={list} className="cs-scroll min-h-0 flex-1 overflow-y-auto">
+                {signedOut(shown) ? (
+                  <div role="status" data-signed-out={shown} className="cs-selectable mx-1 mb-1.5 rounded-[10px] border border-cs-line px-3.5 py-2 text-[13px] leading-5">
+                    <p>{HARNESS_TITLE[shown]} is not signed in on {source.machine}. A sign-in on this computer does not count there.</p>
+                    <p className="text-cs-muted">In a terminal on {source.machine}, run <code className="font-mono text-xs text-cs-text">{SIGN_IN_THERE[shown]}</code> and open this menu again. Until then the list can be out of date.</p>
+                  </div>
+                ) : null}
                 {source.machine ? null : <HarnessSetup key={shown} harness={shown} className="mx-1 mb-1.5" onConnect={(id) => { close(); setConnecting(id); }} />}
                 {source.available(shown) || !source.probed() ? (
                   models.map((item) => {

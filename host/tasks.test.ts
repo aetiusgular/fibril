@@ -468,3 +468,71 @@ it("lets the person start it whatever its check says, and tells of a check that 
   expect(trouble).toHaveBeenCalledWith("Check main");
   expect(turns).toHaveLength(1);
 });
+
+const BOT_CHAT = "95ee1b01-34ba-4a44-a8e6-128c3fa17d6a";
+const again = (saved: { id: string; projectId: string }, more: Record<string, unknown>) => {
+  const { nextRunAt: _next, createdAt: _made, updatedAt, ...shown } = tasks.shown().find(({ id }) => id === saved.id)!;
+  return tasks.save({ ...shown, madeFrom: updatedAt, ...more });
+};
+
+it.each(["skip", undefined])("goes on with another agent in a new chat of its own once the person picks one (busy: %s)", async (ifBusy) => {
+  const claude = { ...provider, send: vi.fn(provider.send) };
+  await engine.close();
+  engine = new HostEngine(store, { pi: provider, claude });
+  tasks.close();
+  tasks = new HostTasks(store, engine);
+  const chat = chatIn((await folder()).id);
+  const saved = await task({ sessionId: chat, ifBusy });
+  const changed = again(saved, { harness: "claude", model: "claude:opus-5-6", modelSettings: { effort: "medium" } });
+  expect(changed.sessionId).not.toBe(chat);
+  // The one it had stays as it is.
+  expect(store.session(chat).session).toMatchObject({ harness: "pi", model: "pi:other" });
+  expect(tasks.shown()[0]).toMatchObject({ harness: "claude", model: "claude:opus-5-6" });
+  tasks.runNow(saved.id);
+  await begun();
+  expect(claude.send).toHaveBeenCalledOnce();
+  expect(turns[0].input).toMatchObject({ sessionId: changed.sessionId, model: "claude:opus-5-6", modelSettings: { effort: "medium" }, runtimeMode: "full-access" });
+  turns[0].finish();
+  await ended("succeeded");
+  // And it is a lasting one again.
+  tasks.runNow(saved.id);
+  await begun(2);
+  expect(turns[1].input.sessionId).toBe(changed.sessionId);
+  turns[1].finish();
+  await ended("succeeded");
+});
+
+it("changes the model of its chat when only the model is changed", async () => {
+  const chat = chatIn((await folder()).id);
+  const saved = await task({ sessionId: chat, ifBusy: "skip" });
+  const changed = again(saved, { model: "pi:qwen", modelSettings: { thinking: "high" } });
+  expect(changed.sessionId).toBe(chat);
+  expect(store.session(chat).session).toMatchObject({ model: "pi:qwen", modelSettings: { thinking: "high" }, runtimeMode: "supervised" });
+});
+
+it("shows the agent and the model its chat has, and leaves them when something else is changed", async () => {
+  const chat = chatIn((await folder()).id);
+  const saved = await task({ sessionId: chat });
+  expect(tasks.shown()[0]).toMatchObject({ harness: "pi", model: "pi:other" });
+  expect(again(saved, { name: "Check it" })).toMatchObject({ name: "Check it", sessionId: chat });
+  expect(store.session(chat).session).toMatchObject({ model: "pi:other", runtimeMode: "supervised" });
+});
+
+it("saves nothing when its chat is at work and its model can't be changed", async () => {
+  const chat = chatIn((await folder()).id);
+  const saved = await task({ sessionId: chat });
+  engine.command({ type: "send", commandId: "mine", sessionId: chat, text: "Talk to me" });
+  await begun();
+  expect(() => again(saved, { name: "Other", model: "pi:qwen" })).toThrow("Wait for the current turn");
+  expect(tasks.list()[0]).toMatchObject({ name: "Check main" });
+  turns[0].finish();
+  await vi.waitFor(() => expect(store.session(BOT_CHAT).status).toBe("idle"));
+});
+
+it("keeps a bot's task in the chat that the bot was given, whatever agent that has", async () => {
+  const project = (await folder()).id;
+  const saved = await task({ harness: "pi" });
+  const chat = chatIn(project);
+  expect(again(saved, { sessionId: chat, model: "pi:old" }).sessionId).toBe(chat);
+  expect(store.session(chat).session.model).toBe("pi:other");
+});

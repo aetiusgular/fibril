@@ -79,6 +79,7 @@ export function useMachineModels(machine: RemoteMachine | undefined, projectId?:
         },
         find: (id) => harnesses.flatMap(models).find((model) => model.id === id),
         available: (harness) => harnesses.includes(harness as RemoteProvider),
+        signedIn: (harness) => known?.signedIn?.[harness as RemoteProvider],
         probed: () => !!known,
         refresh,
       },

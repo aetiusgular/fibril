@@ -295,7 +295,7 @@ export class HostAppAccess implements TurnAccess {
       runAutomation: async (id) => void tasks.runNamed(id),
       automations: {
         list: async () =>
-          tasks.list().map((task) => ({ ...task, triggers: task.triggers ?? [task.trigger], cwd: store.project(task.projectId).cwd, lastRunStatus: tasks.runs(task.id)[0]?.status }) as unknown as Automation),
+          tasks.shown().map((task) => ({ ...task, triggers: task.triggers ?? [task.trigger], cwd: store.project(task.projectId).cwd, lastRunStatus: tasks.runs(task.id)[0]?.status }) as unknown as Automation),
         propose: none,
         waiting: async () => [],
       },

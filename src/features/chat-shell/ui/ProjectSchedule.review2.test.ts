@@ -70,7 +70,7 @@ beforeEach(() => {
     await rig.before?.(method);
     // As host/server.ts: the instructions stay there.
     if (method === "tasks.list") return { tasks: (rig.tasks as (Kept & { preamble?: unknown })[]).map(({ preamble: _told, ...one }) => one), runs: [] };
-    if (method === "environment.describe") return { capabilities: ["tasks.chat", "tasks.times"] };
+    if (method === "environment.describe") return { capabilities: ["tasks.chat", "tasks.times", "tasks.agent"] };
     if (method !== "tasks.save") return input;
     const old = (rig.tasks as Kept[]).find(({ id }) => id === input.id)!;
     if (input.madeFrom !== undefined && input.madeFrom !== old.updatedAt) throw new Error("Host rejected request: This task was changed meanwhile. Nothing was saved. Open it again.");

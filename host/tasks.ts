@@ -170,6 +170,37 @@ export class HostTasks {
     return rows.map((row) => JSON.parse(String(row.value)) as HostTaskRun);
   }
 
+  /** The tasks with the agent that does them: one that goes on in a chat has that chat's. */
+  shown(): HostTask[] {
+    return this.list().map((task) => this.withItsAgent(task));
+  }
+
+  private withItsAgent(task: HostTask): HostTask {
+    if (!task.sessionId || !this.store.has(task.sessionId)) return task;
+    const { harness, model, modelSettings } = this.store.session(task.sessionId).session;
+    return { ...task, harness: harness as HostTask["harness"], model, modelSettings: modelSettings ?? {} };
+  }
+
+  /**
+   * The chat that a changed task goes on in. Another agent cannot go on in the
+   * chat of this one, so the task gets a new chat, which its next run begins.
+   * Another model is told to the chat.
+   */
+  private chatFor(before: HostTask | undefined, chat: Pick<HostTask, "harness" | "model" | "modelSettings">, sessionId?: string): Pick<HostTask, "sessionId" | "ownChat"> {
+    if (!sessionId) return {};
+    // A bot that began a new chat gives its tasks that one, as it is.
+    if (before?.sessionId !== sessionId) return { sessionId };
+    if (!this.store.has(sessionId)) return { sessionId, ...(before.ownChat ? { ownChat: true } : {}) };
+    const now = this.withItsAgent(before);
+    if (chat.harness !== now.harness) return { sessionId: randomUUID(), ownChat: true };
+    if (chat.model !== now.model || JSON.stringify(chat.modelSettings) !== JSON.stringify(now.modelSettings))
+      this.engine.command({
+        type: "configure", commandId: randomUUID(), sessionId, model: chat.model, modelSettings: chat.modelSettings,
+        runtimeMode: this.store.session(sessionId).session.runtimeMode,
+      });
+    return { sessionId, ...(before.ownChat ? { ownChat: true } : {}) };
+  }
+
   /** Makes a task, or changes the one with this ID. */
   save(input: Record<string, unknown>): HostTask {
     const id = input.id === undefined ? randomUUID() : text(input.id, "task ID", 200);
@@ -206,7 +237,7 @@ export class HostTasks {
       // A computer that has no instructions for this project takes none away.
       ...((chat.preamble ?? before?.preamble) ? { preamble: chat.preamble ?? before?.preamble } : {}),
       ownWorktree: input.ownWorktree === true,
-      ...(sessionId ? { sessionId } : {}),
+      ...this.chatFor(before, { harness: chat.harness, model: chat.model, modelSettings: chat.modelSettings ?? {} }, sessionId),
       ...(chat.byItself ? { byItself: chat.byItself } : {}),
       ...(input.ifBusy === "skip" ? { ifBusy: "skip" as const } : {}),
       ...(typeof input.onlyIf === "string" && input.onlyIf.trim() ? { onlyIf: text(input.onlyIf.trim(), "check before a run", 4_000) } : {}),
@@ -363,7 +394,7 @@ export class HostTasks {
       commandId: `task-${run.id}`,
       projectId: project.id,
       // One that may never have a second lead gets its own chat back.
-      ...(task.ifBusy === "skip" && lasting && !this.store.has(lasting) ? { sessionId: lasting } : {}),
+      ...((task.ifBusy === "skip" || task.ownChat) && lasting && !this.store.has(lasting) ? { sessionId: lasting } : {}),
       harness: task.harness,
       model: task.model,
       modelSettings: task.modelSettings,

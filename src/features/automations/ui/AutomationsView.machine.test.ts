@@ -16,7 +16,7 @@ vi.mock("../model/automations", async (original) => ({
   peekAutomations: () => local.tasks, listAutomations: async () => local.tasks, listAutomationRuns: local.runsOf, subscribeAutomations: () => () => undefined,
   saveAutomation: local.save, deleteAutomation: local.remove, setAutomationEnabled: local.enable, createManualAutomationRun: local.run, cancelAutomationRun: local.cancel,
 }));
-const rig = vi.hoisted(() => ({ tasks: [] as unknown[], runs: [] as unknown[], ask: vi.fn(), trouble: "", can: ["tasks.chat", "tasks.times"] }));
+const rig = vi.hoisted(() => ({ tasks: [] as unknown[], runs: [] as unknown[], ask: vi.fn(), trouble: "", can: ["tasks.chat", "tasks.times", "tasks.agent"] }));
 vi.mock("../../connections/model/connections", async (original) => {
   const machine = { id: "m", environmentId: "rig", name: "Big rig" };
   return {
@@ -61,7 +61,7 @@ beforeEach(async () => {
   localStorage.clear();
   for (const spy of [local.save, local.remove, local.enable, local.run, local.cancel, local.runsOf, opened, launched]) spy.mockClear();
   local.tasks = [mine];
-  Object.assign(rig, { tasks: [driver], runs: [run()], trouble: "", can: ["tasks.chat", "tasks.times"] });
+  Object.assign(rig, { tasks: [driver], runs: [run()], trouble: "", can: ["tasks.chat", "tasks.times", "tasks.agent"] });
   rig.ask.mockReset().mockImplementation(async (_machine: string, method: string, input: Record<string, unknown>) => {
     if (rig.trouble) throw new Error(rig.trouble);
     if (method === "tasks.list") return { tasks: rig.tasks, runs: rig.runs };

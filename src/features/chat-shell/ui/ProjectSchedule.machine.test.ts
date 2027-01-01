@@ -12,7 +12,7 @@ vi.mock("../../automations/model/automations", async (original) => ({
   peekAutomations: () => [], listAutomations: async () => [], listAutomationRuns: async () => [], subscribeAutomations: () => () => undefined,
   saveAutomation: local.save,
 }));
-const rig = vi.hoisted(() => ({ tasks: [] as unknown[], ask: vi.fn(), down: false }));
+const rig = vi.hoisted(() => ({ tasks: [] as unknown[], ask: vi.fn(), down: false, can: [] as string[] }));
 vi.mock("../../connections/model/connections", async (original) => {
   const machine = { id: "m", environmentId: "rig", name: "rig" };
   return {
@@ -54,10 +54,11 @@ beforeEach(async () => {
   local.save.mockClear();
   rig.tasks = [driver];
   rig.down = false;
+  rig.can = ["tasks.chat", "tasks.times", "tasks.agent"];
   rig.ask.mockReset().mockImplementation(async (_machine: string, method: string, input: Record<string, unknown>) => {
     if (rig.down) throw new Error("Machine is unreachable.");
     if (method === "tasks.list") return { tasks: rig.tasks, runs: [] };
-    if (method === "environment.describe") return { capabilities: ["tasks.chat", "tasks.times"] };
+    if (method === "environment.describe") return { capabilities: rig.can };
     return input;
   });
   rememberRemoteProjects("rig", [{ id: "p-driver", cwd: FOLDER, repo: true }] as never);
@@ -233,4 +234,23 @@ it("changes a bot's task from the page of all projects, in the bot's chat", asyn
   expect(local.save).not.toHaveBeenCalled();
   // The task's own chat, agent and access, not what the bot has got since.
   expect(saved()[0]).toMatchObject({ id: "d", sessionId: "chat-lead", model: "pi:opus", runtimeMode: "auto-accept-edits", enabled: false, prompt: expect.stringContaining("ead DRIVER.md") });
+});
+
+it("says that another agent goes on in a new chat, and saves nothing where the machine can't do that", async () => {
+  const pick = async () => {
+    await open();
+    await act(async () => box.querySelector<HTMLElement>("[data-harness-menu]")!.click());
+    await act(async () => document.querySelector<HTMLElement>('[data-model-row="pi:qwen"]')!.click());
+  };
+  rig.can = ["tasks.chat", "tasks.times"];
+  await draw([here, there]);
+  await pick();
+  // The same agent, so the chat stays.
+  expect(box.textContent).not.toContain("in a new chat");
+  await submit();
+  expect(saved()).toEqual([]);
+  expect(box.querySelector('[role="alert"]')!.textContent).toContain("Nothing was saved");
+  rig.can = [...rig.can, "tasks.agent"];
+  await submit();
+  expect(saved()[0]).toMatchObject({ id: "d", model: "pi:qwen", sessionId: "chat-lead" });
 });

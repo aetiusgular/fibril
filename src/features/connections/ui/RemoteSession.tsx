@@ -1187,6 +1187,7 @@ function ConnectedRemoteSession({
     return {
       id: `remote:${machine.environmentId}`,
       machine: machine.name,
+      signedIn: (harness) => catalog?.signedIn?.[harness as RemoteProvider],
       modelsFor: models,
       resolve: (harness, id = "") => {
         const provider = harness as RemoteProvider;

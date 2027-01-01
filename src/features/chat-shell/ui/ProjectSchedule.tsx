@@ -12,7 +12,7 @@ import { readSchedule, scheduleRefusal, triggersLabel, whenLabel } from "../mode
 import { loadShellSettings } from "../model/shellSettings";
 import { knownRemoteMachine } from "../../connections/model/connections";
 import { useMachineModels } from "../../connections/model/machineModels";
-import { changeMachineTask, deleteMachineTask, enableMachineTask, machineTask, machineTaskLine, runMachineTask, saveMachineTask, useMachineTasks } from "../../connections/model/machineTasks";
+import { changeMachineTask, deleteMachineTask, enableMachineTask, machineTask, machineTaskHasChat, machineTaskLine, runMachineTask, saveMachineTask, useMachineTasks } from "../../connections/model/machineTasks";
 import { startingModel } from "../../connections/model/remoteModels";
 import { parseRemotePath, remoteProjectFor } from "../../connections/model/remoteProjects";
 import { machineName } from "../../connections/model/runsOn";
@@ -306,7 +306,7 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
       </form> : null}
       {path || error ? <div className="@container flex min-h-[44px] items-start gap-3 px-1 pb-3 pt-2">
         <p className="min-w-0 flex-1 pt-1 text-[13px] leading-[19px] text-cs-muted" role={error ? "alert" : "status"}>
-          {error ? <span className="text-cs-wait">{error}</span> : read ? `${timesNow(read)}${machine ? `, started by ${machineName(machine)}, also while this computer is off` : ""}${repo ? `${machine ? "," : ""} in its own worktree` : ""}.${bot ? ` ${bot.name} does it in its chat and stays quiet when there is nothing to tell.` : ""} ${(changing?.runtimeMode ?? bot?.access ?? loadShellSettings().access) === "full-access" ? "It will not ask before it acts." : "It asks first, so it can wait for you."}` : line.trim() ? scheduleRefusal(line) : ""}
+          {error ? <span className="text-cs-wait">{error}</span> : read ? `${timesNow(read)}${machine ? `, started by ${machineName(machine)}, also while this computer is off` : ""}${repo ? `${machine ? "," : ""} in its own worktree` : ""}.${bot ? ` ${bot.name} does it in its chat and stays quiet when there is nothing to tell.` : ""} ${(changing?.runtimeMode ?? bot?.access ?? loadShellSettings().access) === "full-access" ? "It will not ask before it acts." : "It asks first, so it can wait for you."}${changing && choice.harness !== changing.harness && machineTaskHasChat(changing.id) ? ` With ${HARNESS_TITLE[choice.harness]} it goes on in a new chat. The one it had stays as it is.` : ""}` : line.trim() ? scheduleRefusal(line) : ""}
         </p>
         {path && line.trim() && !bot ? (
           <ModelSourceContext.Provider value={source}>

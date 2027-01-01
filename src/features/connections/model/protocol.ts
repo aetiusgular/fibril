@@ -81,6 +81,8 @@ export type HostDirectory = {
 export type HostModelCatalog = {
   models: Partial<Record<RemoteProvider, AgentModel[]>>;
   errors: Partial<Record<RemoteProvider, string>>;
+  /** What the programs say that can tell whether someone is signed in. */
+  signedIn?: Partial<Record<RemoteProvider, boolean>>;
 };
 export type HostWorktree = {
   path: string;
@@ -164,6 +166,8 @@ export type HostTask = {
   ownWorktree: boolean;
   /** A bot's lasting chat: runs go on in it, unless it is busy or gone. */
   sessionId?: string;
+  /** The task began that chat itself, and begins it again when it is gone. */
+  ownChat?: boolean;
   /** What a run does then. Without it, it starts another chat. */
   ifBusy?: IfBusy;
   /** A command. A run by the clock starts its agent only when this exits with 0. */

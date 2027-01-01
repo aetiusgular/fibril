@@ -20,6 +20,7 @@ import {
 import { HostEngine } from "./engine";
 import { HostPhone } from "./phone";
 import { HostTasks } from "./tasks";
+import { signedInHere } from "./signed-in";
 import { HostFeatures } from "./features";
 import type { HostOrchestrator } from "./orchestrator";
 import { type HostControl, HostAppAccess } from "./app-access";
@@ -85,6 +86,7 @@ import {
 const exec = promisify(execFile);
 // Providers also add models server-side, without a CLI update.
 const CATALOG_MAX_AGE_MS = 5 * 60_000;
+const SIGN_IN_MAX_AGE_MS = 5_000;
 const resolveBinary: Record<RemoteProvider, () => Promise<{ path: string }>> = {
   codex: () => resolveCodexBinary(),
   claude: () => resolveClaudeBinary(),
@@ -222,6 +224,20 @@ export function createHostServer(
       catalogs.set(cwd, { binaries, probed: Date.now(), catalog });
     }
     return catalog;
+  };
+  let signIns: { at: number; said: Promise<HostModelCatalog["signedIn"]>; key?: string } | undefined;
+  /** The models, and which programs here say that no one is signed in to them. */
+  const withSignIns = async (projectId?: unknown): Promise<HostModelCatalog> => {
+    if (!signIns || Date.now() - signIns.at > SIGN_IN_MAX_AGE_MS) {
+      const before = signIns?.key;
+      const asked: NonNullable<typeof signIns> = { at: Date.now(), said: installed().then((here) => signedInHere(here, resolveBinary)) };
+      signIns = asked;
+      asked.key = JSON.stringify(await asked.said);
+      // Signed in or out since: a program can offer other models then.
+      if (before !== undefined && before !== asked.key) catalogs.clear();
+    }
+    const [catalog, signedIn] = await Promise.all([models(projectId), signIns.said]);
+    return { ...catalog, signedIn };
   };
   const treesChanged = () => workspace.invalidateRoots();
   const access = new HostAppAccess(engine, tasks, {
@@ -364,6 +380,7 @@ export function createHostServer(
                 "tasks.chat",
                 "tasks.times",
                 "tasks.check",
+                "tasks.agent",
                 ...(orchestration ? ["orchestration", "orchestration.answers"] : []),
                 ...features.capabilities,
               ],
@@ -444,7 +461,7 @@ export function createHostServer(
             result = await engine.openProject(String(params.cwd ?? ""));
             break;
           case "models.list":
-            result = await models(params.projectId);
+            result = await withSignIns(params.projectId);
             break;
           case "sessions.list": {
             const projectId = String(params.projectId ?? "");
@@ -562,7 +579,7 @@ export function createHostServer(
             break;
           case "tasks.list":
             result = {
-              tasks: tasks.list().map(({ preamble: _told, ...task }) => ({
+              tasks: tasks.shown().map(({ preamble: _told, ...task }) => ({
                 ...task,
                 cwd: engine.store.project(task.projectId).cwd,
               })),

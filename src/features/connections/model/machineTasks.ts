@@ -181,6 +181,12 @@ export const machineTaskLine = (id: string): string | undefined => {
   return task && kept.get(task.environmentId)?.tasks.find((entry) => entry.id === task.id)?.line;
 };
 
+/** The agent of a task's lasting chat can't change. With another one the task goes on in a new chat. */
+export const machineTaskHasChat = (id: string): boolean => {
+  const task = machineTask(id);
+  return !!task && !!kept.get(task.environmentId)?.tasks.find((entry) => entry.id === task.id)?.sessionId;
+};
+
 /** An older program there would keep only the first time, and drop the rest without a word. */
 async function knowsAllOf(environmentId: string, onlyIf?: string) {
   const { capabilities } = await tell<HostDescriptor>(environmentId, "environment.describe", {});
@@ -254,6 +260,12 @@ export async function changeMachineTask(id: string, change: (task: HostTask) => 
   const { projectId: _project, cwd, trigger, nextRunAt: _next, createdAt: _made, updatedAt, timeZone, ...rest } = task;
   const triggers = task.triggers ?? [trigger];
   const changes = change(task);
+  const otherAgent = (changes.harness ?? task.harness) !== task.harness || (changes.model ?? task.model) !== task.model || (!!changes.modelSettings && JSON.stringify(changes.modelSettings) !== JSON.stringify(task.modelSettings));
+  if (otherAgent && task.sessionId) {
+    const { capabilities } = await tell<HostDescriptor>(at.environmentId, "environment.describe", {});
+    // It would save the choice and go on in the chat as that is.
+    if (!capabilities.includes("tasks.agent")) throw new Error("The program on this machine is from an earlier Fibril and can't change the agent or model of this task. Nothing was saved. Update it under Settings, Machines.");
+  }
   const sameTimes = !changes.triggers || JSON.stringify(changes.triggers) === JSON.stringify(triggers);
   await saveMachineTask({ ...rest, triggers, ...changes, ...(sameTimes ? { timeZone } : {}), madeFrom: updatedAt, id, cwd: remotePath(at.environmentId, cwd) });
 }
