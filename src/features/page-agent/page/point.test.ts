@@ -38,3 +38,10 @@ it("keeps the place short with long class names too, and uses an id of a usual l
   button.className = "a".repeat(5_000);
   expect(point(button).path.length).toBeLessThanOrEqual(400);
 });
+
+it("leaves out what Fibril itself draws over the page", () => {
+  document.body.innerHTML = "<p>Words</p>";
+  const all = point(document.documentElement);
+  expect(all.code).toContain("<p>Words</p>");
+  expect(all.code).not.toContain("2147483647");
+});

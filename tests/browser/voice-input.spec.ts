@@ -172,7 +172,8 @@ test("words appear while speaking and leave the user's own typing alone", async 
   await hear("the login bug");
   await expect(field).toHaveValue("Fix the login bug");
   // Typed at the start while the text goes on.
-  await page.keyboard.press("Home");
+  // Not the Home key: on a Mac it leaves the cursor where it is.
+  await field.evaluate((box: HTMLTextAreaElement) => box.setSelectionRange(0, 0));
   await page.keyboard.type("Now: ");
   await hear("the login bug on Linux");
   await expect(field).toHaveValue("Now: Fix the login bug on Linux");

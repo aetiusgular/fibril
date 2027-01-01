@@ -487,6 +487,29 @@ it("hands what the person points at to the chat, with what should change", async
   expect(host.querySelector("[aria-label='What should change']")).toBeNull();
 });
 
+it("leaves no old picture beside a page of another size", async () => {
+  const box = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ left: 10, top: 20, width: 400, height: 300, right: 410, bottom: 320, x: 10, y: 20 } as DOMRect);
+  const menu = document.createElement("div");
+  let covered = true;
+  document.elementFromPoint = () => (covered ? menu : host.querySelector("[data-page-space]"));
+  const urls = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:still");
+  const freed = vi.spyOn(URL, "revokeObjectURL").mockReturnValue(undefined);
+  const still = () => host.querySelector("[data-page-space] img");
+  invoke.mockImplementation(async (command: string) => (command === "browser_tab_picture" ? new ArrayBuffer(4) : undefined));
+  covered = false;
+  await draw(tab("beside", true));
+  await answers("beside");
+  await act(async () => vi.advanceTimersByTime(100));
+  covered = true;
+  await act(async () => vi.advanceTimersByTimeAsync(100));
+  expect(still()).not.toBeNull();
+  covered = false;
+  await act(async () => setPage("beside", { size: { width: 390, height: 844 } }));
+  await act(async () => vi.advanceTimersByTimeAsync(1_000));
+  expect(still()).toBeNull();
+  for (const spy of [box, urls, freed]) spy.mockRestore();
+});
+
 it("says so when a page cannot be asked, and stops pointing", async () => {
   invoke.mockImplementation(async (command: string) => { if (command === "browser_tab_ask") throw new Error("The page did not answer."); });
   await draw(tab("mute", true));

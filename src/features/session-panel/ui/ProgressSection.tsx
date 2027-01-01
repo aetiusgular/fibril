@@ -52,9 +52,15 @@ export function ProgressSection({
     const row = runningRow(scroller);
     following.current = !row || rowInView(scroller, row);
   }, [scroller, showEarlier]);
+  // The step that ran before, and whether it is in view now: the event of a
+  // scroll comes a frame later, and the next step can come before it.
+  const ranBefore = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
-    if (!scroller || !following.current) return;
+    if (!scroller) return;
+    const before = ranBefore.current;
     const row = runningRow(scroller);
+    ranBefore.current = row;
+    if (!following.current && !(before?.isConnected && rowInView(scroller, before))) return;
     if (row && !rowInView(scroller, row)) bringIntoView(scroller, row);
   }, [scroller, running]);
 

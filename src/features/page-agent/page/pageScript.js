@@ -544,6 +544,8 @@
     const copy = el.cloneNode(true);
     const own = withAll(el);
     for (const [at, one] of withAll(copy).entries()) {
+      // What Fibril draws over the page is not the page's.
+      if (own[at] === pick.el || own[at] === hand.el) { one.remove(); continue; }
       if (["script", "style"].includes(one.localName) || own[at].isContentEditable) one.textContent = "";
       if (one.localName === "input" || one.localName === "textarea") { one.removeAttribute("value"); if (one.localName === "textarea") one.textContent = ""; }
       for (const name of ["src", "href", "srcset", "poster", "d"]) if ((one.getAttribute(name) || "").length > 120) one.setAttribute(name, "\u2026");

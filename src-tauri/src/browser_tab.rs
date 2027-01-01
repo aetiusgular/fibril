@@ -505,8 +505,41 @@ mod apple {
         load(view, "about:blank");
     }
 
+    extern "C-unwind" fn first_click(_: &AnyObject, _: Sel, _: *mut AnyObject) -> Bool {
+        // AppKit asks on the main thread, before the click brings the app to the front.
+        let front = objc2::MainThreadMarker::new()
+            .is_some_and(|main| objc2_app_kit::NSApplication::sharedApplication(main).isActive());
+        Bool::new(front)
+    }
+
+    /// A page is a window of its own, so a click on the app's bar after one on
+    /// the page, or the other way round, only brought that window to the front
+    /// and did nothing else. Within the app that click counts. From another app
+    /// it does not, as everywhere on a Mac.
+    fn let_first_click_count(view: &WKWebView) {
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        let object: &AnyObject = view;
+        ONCE.call_once(|| {
+            // Every web view here is of the one class that the library around it
+            // makes, which answers this question with a fixed value.
+            if let Some(method) = AnyClass::get(c"WryWebView")
+                .or(Some(object.class()))
+                .and_then(|class| class.instance_method(sel!(acceptsFirstMouse:)))
+            {
+                // SAFETY: the same arguments and answer as the method it replaces.
+                unsafe {
+                    method.set_implementation(std::mem::transmute::<
+                        extern "C-unwind" fn(&AnyObject, Sel, *mut AnyObject) -> Bool,
+                        objc2::runtime::Imp,
+                    >(first_click));
+                }
+            }
+        });
+    }
+
     pub fn watch(app: &AppHandle, name: &str, view: &WKWebView, url: &str) {
         let _ = APP.set(app.clone());
+        let_first_click_count(view);
         if let Some(page) = app.state::<Pages>().0.lock().unwrap().get_mut(name) {
             page.view = key(view);
         }

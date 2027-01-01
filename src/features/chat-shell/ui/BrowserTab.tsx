@@ -255,7 +255,8 @@ export function BrowserTab({ id, start, visible, focused }: { id: string; start:
       frame = requestAnimationFrame(tick);
     };
     tick();
-    return () => { gone = true; cancelAnimationFrame(frame); };
+    // The next run does not know of this picture, and it may be of another size.
+    return () => { gone = true; cancelAnimationFrame(frame); setStill(""); };
   }, [id, visible, picture, late, problem, dialog, shown, size]);
 
   /** Sending the page somewhere yourself takes it from the agent. */
