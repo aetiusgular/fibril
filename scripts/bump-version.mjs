@@ -55,5 +55,16 @@ replaceFirst(
   /(name = "fibril"\nversion = ")[^"]+(")/,
   `$1${version}$2`,
 );
+// This one takes the workspace's version.
+replaceFirst(
+  join(root, "Cargo.lock"),
+  /(name = "fibril-voice"\nversion = ")[^"]+(")/,
+  `$1${version}$2`,
+);
+replaceFirst(
+  join(root, ".github/ISSUE_TEMPLATE/bug_report.yml"),
+  /(placeholder: ")\d[^"]*(")/,
+  `$1${version}$2`,
+);
 
 console.log(`version ${version}`);
