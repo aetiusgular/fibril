@@ -1,5 +1,6 @@
 import { pathKey, prettyCwd, slash } from "../../../shared/lib/paths";
 import { isChatHome } from "../../chat-shell/model/chatHome";
+import { moveShownTasks } from "./shownTasks";
 import { REMOTE_PATH_PREFIX } from "../../../shared/lib/remotePaths";
 
 const KEY = "fibril.recentProjects";
@@ -110,6 +111,7 @@ export function replaceProjectPath(from: string, to: string): RecentProject[] {
   save(recents);
   saveProjectRailOrder(replacePath(loadProjectRailOrder(), previous, nextPath));
   savePinnedProjects(replacePath(loadPinnedProjects(), previous, nextPath));
+  moveShownTasks(previous, nextPath);
 
   const archived = loadArchivedProjects();
   if (archived.some((item) => sameProjectPath(item.path, previous))) {

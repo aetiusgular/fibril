@@ -16,6 +16,7 @@ import { changeMachineTask, deleteMachineTask, enableMachineTask, machineTask, m
 import { startingModel } from "../../connections/model/remoteModels";
 import { parseRemotePath, remoteProjectFor } from "../../connections/model/remoteProjects";
 import { machineName } from "../../connections/model/runsOn";
+import { showTaskIn, useShownTasks } from "../../projects/model/shownTasks";
 import { ExplorerMenu } from "../../files/ui/ExplorerMenu";
 import { LOCAL_MODEL_SOURCE, ModelSourceContext } from "../../sessions/ui/modelSource";
 import { Filter } from "./AgentsPage";
@@ -97,7 +98,13 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
     return subscribeAutomations(refresh);
   }, [refresh]);
   const key = only ? projectKey(only) : null;
-  const mine = useMemo(() => [...(tasks ?? []), ...theirs.tasks].filter((task) => !key || projectKey(task.cwd) === key).sort((a, b) => Number(b.enabled) - Number(a.enabled) || a.nextRunAt - b.nextRunAt), [tasks, theirs.tasks, key]);
+  const shownIn = useShownTasks();
+  /** The project a machine's task was put under, while that is among the projects here. */
+  const putIn = useCallback((id: string) => {
+    const under = machineTask(id) && shownIn[id] ? projectKey(shownIn[id]) : undefined;
+    return under ? all.find((project) => projectKey(project.path) === under) : undefined;
+  }, [shownIn, all]);
+  const mine = useMemo(() => [...(tasks ?? []), ...theirs.tasks].filter((task) => !key || projectKey(putIn(task.id)?.path ?? task.cwd) === key).sort((a, b) => Number(b.enabled) - Number(a.enabled) || a.nextRunAt - b.nextRunAt), [tasks, theirs.tasks, key, putIn]);
   useEffect(() => {
     let on = true;
     void Promise.all(mine.filter((task) => !machineTask(task.id)).map((task) => listAutomationRuns(task.id).catch(() => []))).then((lists) => on && setRuns(lists.flat()));
@@ -133,6 +140,7 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
   useEffect(() => { if (gone) stop(); }, [gone]);
   /** Why a machine's task can't be changed here, when its folder is no project on this computer. */
   const notHere = (task: Automation) => {
+    if (putIn(task.id)) return "";
     const key = projectKey(task.cwd);
     if ((only && projectKey(only) === key) || botAt(task.cwd) || all.some((project) => projectKey(project.path) === key)) return "";
     const at = parseRemotePath(task.cwd);
@@ -244,15 +252,32 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
   const groups = ["Needs you", "Active", "Paused"].map((name) => ({ name, rows: rows.filter(({ group }) => group === name) })).filter(({ rows }) => rows.length);
   const headed = groups.length > 1 || groups[0]?.name === "Needs you";
   /** On the page of all projects, whose task it is. */
-  const owner = (cwd?: string) => {
-    if (only || !cwd) return null;
-    const project = projectOf(cwd);
+  const owner = (task: Automation) => {
+    if (only) return null;
+    const { cwd } = task;
+    const put = putIn(task.id);
+    const project = put ?? projectOf(cwd);
+    const on = put ? machineTask(task.id)?.environmentId : project?.machine;
     return (
       <>
         <span aria-hidden className="cs-project-mark mr-1.5 inline-block h-3 w-[3px] translate-y-[1.5px] rounded-sm" style={{ background: project?.color ?? "var(--color-cs-faint)" }} />
-        {project?.name ?? cwd.split("/").pop()}{project?.machine ? ` on ${machineName(project.machine)}` : ""},{" "}
+        {project?.name ?? cwd.split("/").pop()}{on ? ` on ${machineName(on)}` : ""},{" "}
       </>
     );
+  };
+  /** Where a machine's task can be listed. It works where it did, whatever is picked. */
+  const places = (task: Automation) => {
+    const at = machineTask(task.id);
+    const local = at ? all.filter((project) => !project.machine) : [];
+    if (!at || !local.length) return [];
+    const put = putIn(task.id);
+    return [{
+      kind: "item" as const, id: "in", label: "Show in project",
+      submenu: [
+        ...local.map((project) => ({ kind: "item" as const, id: `in:${project.path}`, label: project.name, checked: project === put })),
+        { kind: "item" as const, id: "in:", label: `Its own folder on ${machineName(at.environmentId)}`, checked: !put },
+      ],
+    }];
   };
   const needLine = (task: Automation, run: AutomationRun) => {
     const { sessionId } = run;
@@ -311,9 +336,9 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
               <div className="min-w-0">
                 <button type="button" onClick={() => edit(task)} className="block w-full cursor-default text-left outline-none focus-visible:underline">
                   <span className={`block truncate text-sm font-medium ${task.enabled ? "" : "text-cs-muted"}`}>{task.name}</span>
-                  {need ? null : <span className="block truncate text-cs-muted">{owner(task.cwd)}{only ? labelOf(task) : labelOf(task).replace(/^./, (first) => first.toLowerCase())}</span>}
+                  {need ? null : <span className="block truncate text-cs-muted">{owner(task)}{only ? `${labelOf(task)}${putIn(task.id) ? `, on ${machineName(machineTask(task.id)!.environmentId)}` : ""}` : labelOf(task).replace(/^./, (first) => first.toLowerCase())}</span>}
                 </button>
-                {need ? <div className="flex gap-1 text-cs-muted">{only ? null : <span className="max-w-[50%] shrink-0 truncate">{owner(task.cwd)}</span>}{needLine(task, need)}</div> : null}
+                {need ? <div className="flex gap-1 text-cs-muted">{only ? null : <span className="max-w-[50%] shrink-0 truncate">{owner(task)}</span>}{needLine(task, need)}</div> : null}
               </div>
               <span className="truncate text-cs-muted">{HARNESS_TITLE[task.harness]}, {sessionModelLabel(task.harness, task.model)}</span>
               <span className="min-w-0 text-cs-muted">{task.enabled && Number.isFinite(task.nextRunAt) && task.nextRunAt > 0 ? <><span className="block text-xs text-cs-faint">Next run</span><span className="block truncate">{whenLabel(task.nextRunAt)}</span></> : task.enabled ? "On an event" : (task.triggers?.[0] ?? task).scheduleKind === "once" && task.lastRunAt ? "Done" : "Paused"}</span>
@@ -350,14 +375,15 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
       {menu ? (
         <ExplorerMenu
           x={menu.x} y={menu.y} width={190} ariaLabel={`${menu.task.name} actions`} onClose={() => setMenu(null)}
-          items={[{ kind: "item", id: "run", label: "Run now" }, { kind: "item", id: "edit", label: "Edit" }, { kind: "sep" }, { kind: "item", id: "delete", label: "Delete, with its runs", danger: true }]}
+          items={[{ kind: "item", id: "run", label: "Run now" }, { kind: "item", id: "edit", label: "Edit" }, ...places(menu.task), { kind: "sep" }, { kind: "item", id: "delete", label: "Delete, with its runs", danger: true }]}
           onPick={(id) => {
             const { task } = menu;
             setMenu(null);
             const far = machineTask(task.id)?.environmentId;
             if (id === "run") act(async () => (far ? void (await runMachineTask(task.id)) : onLaunch(task, await createManualAutomationRun(task.id))), far);
             else if (id === "edit") edit(task);
-            else act(() => (far ? deleteMachineTask(task.id) : deleteAutomation(task.id)), far);
+            else if (id.startsWith("in:")) showTaskIn(task.id, id.slice(3) || undefined);
+            else act(async () => { await (far ? deleteMachineTask(task.id) : deleteAutomation(task.id)); if (far) showTaskIn(task.id); }, far);
           }}
         />
       ) : null}

@@ -29,6 +29,7 @@ vi.mock("../../session-preamble/model/sessionPreamble", () => ({ machinePreamble
 const { ProjectSchedule } = await import("./ProjectSchedule");
 const { refreshMachineTasks } = await import("../../connections/model/machineTasks");
 const { rememberRemoteProjects } = await import("../../connections/model/remoteProjects");
+const { replaceProjectPath } = await import("../../projects/model/recents");
 const { saveBots } = await import("../../bots/model/bots");
 
 const FOLDER = "/home/ada/Fibril/Bots/driver";
@@ -78,6 +79,59 @@ const type = (text: string) => act(() => {
 });
 const submit = () => act(async () => void box.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
 const saved = () => rig.ask.mock.calls.filter(([, method]) => method === "tasks.save").map(([, , input]) => input);
+
+const labels = () => [...box.querySelectorAll("[data-scheduled-task]")].map((row) => row.textContent!);
+const item = (name: string) => [...document.querySelectorAll<HTMLElement>("[role^=menuitem]")].find((entry) => entry.textContent === name)!;
+const showIn = async (name: string) => {
+  await act(async () => box.querySelector<HTMLElement>('[aria-label="derm driver actions"]')!.click());
+  await act(async () => item("Show in project").click());
+  await act(async () => item(name).click());
+};
+
+it("lists a machine's task under a project here, and changes nothing on the machine", async () => {
+  await draw([here], here.path);
+  expect(labels()).toEqual([]);
+  await draw([here]);
+  await showIn("kit");
+  expect(labels()[0]).toContain("kit on ");
+  await draw([here], here.path);
+  expect(labels()).toHaveLength(1);
+  expect(labels()[0]).toMatch(/, on rig/);
+  // It is in one place only.
+  await draw([here, there], PATH);
+  expect(labels()).toEqual([]);
+  expect(rig.ask.mock.calls.every(([, method]) => method === "tasks.list")).toBe(true);
+  await draw([here], here.path);
+  await showIn("Its own folder on rig");
+  expect(labels()).toEqual([]);
+  await draw([here, there], PATH);
+  expect(labels()).toHaveLength(1);
+});
+
+it("shows the task in its own folder again when the project it stood under is gone", async () => {
+  await draw([here, there]);
+  await showIn("kit");
+  await draw([there], PATH);
+  expect(labels()).toHaveLength(1);
+});
+
+it("goes along when the project's folder is renamed", async () => {
+  await draw([here]);
+  await showIn("kit");
+  await act(async () => void replaceProjectPath("/code/kit", "/code/kit-2"));
+  await draw([{ ...here, path: "/code/kit-2", key: "/code/kit-2" }], "/code/kit-2");
+  expect(labels()).toHaveLength(1);
+});
+
+it("changes the task under the project it is shown in", async () => {
+  await draw([here]);
+  await showIn("kit");
+  await draw([here], here.path);
+  await open();
+  await type("every day at 6:10 and 11:40, read DRIVER.md");
+  await submit();
+  expect(saved()[0]).toMatchObject({ id: "d", projectId: "p-driver", sessionId: "chat-lead", enabled: false });
+});
 
 it("keeps everything of the task but what was typed", async () => {
   await draw([here, there]);
