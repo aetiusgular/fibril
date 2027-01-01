@@ -12,8 +12,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A Projects page in the sidebar: every project, pinned or not, with its folder, its chats and when you last used it. Find one by name or folder, pin it, or put back one you removed from the sidebar. Back from a project you opened there leads to the list again.
 - A task that another machine runs can stand under one of your projects: "Show in project" in its menu. It keeps working in its own folder on that machine, also while this computer is off. The chats of its runs stand among that project's chats, in the sidebar too, and carry the name of the task. One that is at work says which step it is on.
 
+- A form for a scheduled task: its name, instructions, agent and model, one or more times, what it may do without asking, and where it runs. For a project on this computer you can pick one of your machines and the folder there; the task is then listed under your project. "New task" opens it. A long task on a machine opens in it too, instead of in one line.
+
 ### Fixed
 
+- The Schedule button did nothing until you had typed a whole line, and did not say so. With an empty line it now opens the form.
 - The Agents page shows the chats on your machines, with their questions to answer, also when they are open in a tab. The number beside Agents in the sidebar counts them too.
 - Another agent or model that you pick for a task on a machine is used from its next run. Before, the choice was saved, but a task with a chat of its own went on in that chat with the old agent. With another agent it now goes on in a new chat, and the old one stays. The machine needs the new program for it, under Settings, Machines.
 - The model menu says when a program is not signed in on the machine, and what to run there. Before, it showed an old list without a word.

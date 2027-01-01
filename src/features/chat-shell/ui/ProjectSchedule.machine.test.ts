@@ -2,7 +2,7 @@
 // Changing a task that another machine keeps, down to what that machine is told.
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HostTask } from "../../connections/model/protocol";
 import type { ShellProject } from "./ChatSidebar";
 
@@ -18,6 +18,7 @@ vi.mock("../../connections/model/connections", async (original) => {
   return {
     ...(await original<typeof import("../../connections/model/connections")>()),
     knownRemoteMachines: () => [machine], knownRemoteMachine: () => machine, remoteMachineFor: async () => machine, remoteRequest: rig.ask,
+    useRemoteMachines: () => ({ machines: [machine], loaded: true }),
   };
 });
 vi.mock("../../connections/model/machineModels", () => {
@@ -81,6 +82,18 @@ const type = (text: string) => act(() => {
 const submit = () => act(async () => void box.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
 const saved = () => rig.ask.mock.calls.filter(([, method]) => method === "tasks.save").map(([, , input]) => input);
 
+const form = () => document.querySelector<HTMLElement>("[data-task-dialog]");
+const inForm = <T extends HTMLElement>(label: string) => form()!.querySelector<T>(`[aria-label="${label}"]`)!;
+const fill = (label: string, value: string) => act(() => {
+  const input = inForm<HTMLInputElement>(label);
+  Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), "value")!.set!.call(input, value);
+  input.dispatchEvent(new Event(input.tagName === "SELECT" ? "change" : "input", { bubbles: true }));
+});
+const press = (text: string) => act(async () => {
+  const button = [...(form() ?? box).querySelectorAll<HTMLButtonElement>("button")].find((one) => one.textContent === text)!;
+  if (button.type === "submit") button.form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  else button.click();
+});
 const labels = () => [...box.querySelectorAll("[data-scheduled-task]")].map((row) => row.textContent!);
 const item = (name: string) => [...document.querySelectorAll<HTMLElement>("[role^=menuitem]")].find((entry) => entry.textContent === name)!;
 const showIn = async (name: string) => {
@@ -152,18 +165,117 @@ it("keeps everything of the task but what was typed", async () => {
   });
 });
 
-it("keeps a name and a prompt that were not made from the line, unless other words are typed", async () => {
+it("opens the form for a task that was not made from a line, and keeps what is not touched", async () => {
   rig.tasks = [{ ...driver, line: "", prompt: "Read DRIVER.md.\nThen go on." }];
   await act(async () => refreshMachineTasks());
   await draw([here, there]);
   await open();
-  await type(field()!.value.replace("5:40", "6:10"));
-  await submit();
-  expect(saved()[0]).toMatchObject({ name: "derm driver", prompt: "Read DRIVER.md.\nThen go on." });
+  expect(field()!.value).toBe("");
+  expect(inForm<HTMLTextAreaElement>("Instructions").value).toBe("Read DRIVER.md.\nThen go on.");
+  fill("Time", "06:10");
+  await press("Save");
+  expect(saved()[0]).toMatchObject({
+    id: "d", projectId: "p-driver", name: "derm driver", prompt: "Read DRIVER.md.\nThen go on.", line: "", sessionId: "chat-lead", enabled: false, runtimeMode: "auto-accept-edits",
+    byItself: { limit: true, restart: true, later: true }, triggers: [expect.objectContaining({ time: "06:10" }), expect.objectContaining({ time: "11:40" })],
+  });
+  expect(form()).toBeNull();
+});
+
+it("opens the form for a line that is too long for the field", async () => {
+  const words = `Read DRIVER.md. ${"Then go on with the next step. ".repeat(12)}`.trim();
+  rig.tasks = [{ ...driver, prompt: words, line: `every day at 5:40 and 11:40, ${words}` }];
+  await act(async () => refreshMachineTasks());
+  await draw([here, there]);
   await open();
-  await type("every day at 6:10, look at the logs");
-  await submit();
-  expect(saved()[1]).toMatchObject({ name: "derm driver", prompt: "Look at the logs", sessionId: "chat-lead" });
+  expect(inForm<HTMLTextAreaElement>("Instructions").value).toBe(words);
+  // Nothing was changed, so the machine is told nothing.
+  await press("Save");
+  expect(saved()).toEqual([]);
+});
+
+it("saves nothing of a task that was deleted while its form was open", async () => {
+  rig.tasks = [{ ...driver, line: "" }];
+  await act(async () => refreshMachineTasks());
+  await draw([here, there]);
+  await open();
+  rig.tasks = [];
+  await act(async () => refreshMachineTasks());
+  fill("Time", "06:10");
+  await press("Save");
+  expect(form()!.querySelector("[role=alert]")!.textContent).toContain("was deleted");
+  expect(saved()).toEqual([]);
+});
+
+describe("a new task in the form", () => {
+  it("opens from the button while the field is empty, and says what is missing", async () => {
+    await draw([here], here.path);
+    await press("New task");
+    expect(form()).not.toBeNull();
+    await press("Create");
+    expect(form()!.querySelector("[role=alert]")!.textContent).toContain("Instructions");
+    expect(local.save).not.toHaveBeenCalled();
+  });
+
+  it("makes one on this computer, named after its words", async () => {
+    await draw([here], here.path);
+    await press("New task");
+    fill("Instructions", "Check that main is green.\nTell me what broke.");
+    fill("How often", "weekly");
+    fill("Day", "5");
+    fill("Time", "08:40");
+    await press("Add another time");
+    await press("Create");
+    expect(form()!.querySelector("[role=alert]")!.textContent).toContain("the same");
+    fill("Time 2", "17:00");
+    await press("Create");
+    expect(local.save).toHaveBeenCalledWith(expect.objectContaining({
+      cwd: here.path, name: "Check that main is green", prompt: "Check that main is green.\nTell me what broke.", workspaceMode: "worktree", runtimeMode: "supervised",
+      triggers: [expect.objectContaining({ scheduleKind: "weekly", dayOfWeek: 5, time: "08:40" }), expect.objectContaining({ scheduleKind: "weekly", dayOfWeek: 5, time: "17:00" })],
+    }));
+    expect(form()).toBeNull();
+  });
+
+  it("makes one on a machine for a project here, and lists it there", async () => {
+    await draw([here], here.path);
+    await press("New task");
+    fill("Instructions", "Look around");
+    await press("rig");
+    // The one folder that is known there.
+    expect(inForm<HTMLInputElement>("Folder on rig").value).toBe(FOLDER);
+    await press("Auto");
+    rig.ask.mockImplementation(async (_machine: string, method: string, input: Record<string, unknown>) => {
+      if (method === "tasks.list") return { tasks: rig.tasks, runs: [] };
+      if (method === "projects.open") return { id: "p-driver", cwd: input.cwd, repo: true };
+      if (method !== "tasks.save") return { capabilities: rig.can };
+      const made = { ...driver, ...input, id: "new", sessionId: undefined };
+      rig.tasks = [driver, made];
+      return made;
+    });
+    await press("Create");
+    expect(local.save).not.toHaveBeenCalled();
+    expect(saved()[0]).toMatchObject({ projectId: "p-driver", prompt: "Look around", line: "", model: "pi:opus", runtimeMode: "auto", ownWorktree: true, enabled: true, trigger: { scheduleKind: "daily", time: "09:00" } });
+    expect(form()).toBeNull();
+    expect(labels()).toHaveLength(1);
+    expect(labels()[0]).toContain("Look around");
+  });
+
+  it("keeps the form and its words when the machine refuses", async () => {
+    await draw([here], here.path);
+    await press("New task");
+    fill("Instructions", "Look around");
+    await press("rig");
+    rig.down = true;
+    await press("Create");
+    expect(form()!.querySelector("[role=alert]")!.textContent).toContain("unreachable");
+    expect(inForm<HTMLTextAreaElement>("Instructions").value).toBe("Look around");
+  });
+
+  it("takes along what could not be read as a line", async () => {
+    await draw([here], here.path);
+    await type("check the logs each morning");
+    await press("Use the form");
+    expect(inForm<HTMLTextAreaElement>("Instructions").value).toBe("check the logs each morning");
+  });
 });
 
 it("takes another model when one is picked, and keeps the rest", async () => {

@@ -150,14 +150,15 @@ describe("fault: what nobody changed", () => {
     for (const one of saved()) expect(String(JSON.stringify(one.preamble)), one.name).toContain("Always answer in German.");
   });
 
-  it("keeps the lines of the words when only an unreadable time is replaced", async () => {
+  it("keeps the lines of the words when only a time with no words is replaced", async () => {
     const prompt = "Read the log.\n\n- errors\n- warnings";
-    // As the other page saves "Hourly", with no line.
+    // As the other page saves "Hourly", with no line: it opens in the form.
     await start({ ...task, prompt, line: "", trigger: trigger("09:00", { scheduleKind: "hourly", minute: 15 }) });
     await open();
-    expect(field().value).toBe("Hourly at :15, Read the log. - errors - warnings");
-    await type(field().value.replace("Hourly at :15", "Every day at 9:00"));
-    await submit();
+    const often = document.querySelector<HTMLSelectElement>('[data-task-dialog] select[aria-label="How often"]')!;
+    expect(often.value).toBe("hourly");
+    await act(async () => { often.value = "daily"; often.dispatchEvent(new Event("change", { bubbles: true })); });
+    await act(async () => void document.querySelector("[data-task-dialog] form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
     expect(saved()[0]).toMatchObject({ trigger: { scheduleKind: "daily" }, prompt });
   });
 });

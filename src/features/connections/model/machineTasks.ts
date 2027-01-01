@@ -196,7 +196,7 @@ async function knowsAllOf(environmentId: string, onlyIf?: string) {
     throw new Error("The program on this machine is from an earlier Fibril and would keep only a part of this task. Update it under Settings, Machines.");
 }
 
-/** Makes a task in a project on a machine, or changes the one with this ID. */
+/** Makes a task in a project on a machine, or changes the one with this ID. Gives its ID. */
 export async function saveMachineTask(task: {
   id?: string;
   cwd: string;
@@ -220,7 +220,7 @@ export async function saveMachineTask(task: {
   timeZone?: string;
   /** The state it was changed from. The machine refuses it when there is a newer one. */
   madeFrom?: number;
-}): Promise<void> {
+}): Promise<string> {
   const project = remoteProjectFor(task.cwd);
   if (!project) throw new Error("This project’s machine details are missing.");
   const { id, cwd: _cwd, triggers, ...rest } = task;
@@ -235,7 +235,7 @@ export async function saveMachineTask(task: {
     if (id) throw new Error(`The instructions for this task can't be read now, so nothing was saved: ${reason instanceof Error ? reason.message : String(reason)}`);
     return undefined;
   });
-  await tell<HostTask>(project.environmentId, "tasks.save", {
+  const saved = await tell<HostTask>(project.environmentId, "tasks.save", {
     ...rest,
     trigger: triggers[0],
     ...(triggers.length > 1 ? { triggers } : {}),
@@ -245,6 +245,7 @@ export async function saveMachineTask(task: {
     enabled: task.enabled ?? true,
     ...(preamble ? { preamble } : {}),
   });
+  return idOf(project.environmentId, saved.id);
 }
 
 /**

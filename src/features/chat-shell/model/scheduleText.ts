@@ -187,7 +187,8 @@ export function scheduleRefusal(text: string, now = new Date()): string {
   return typeof read === "string" ? read : "";
 }
 
-function taskName(prompt: string): string {
+/** A short name from the first words of what to do. */
+export function taskName(prompt: string): string {
   const words = prompt.split(/[.!?\n]/)[0].split(/\s+/);
   let name = "";
   for (const word of words) {

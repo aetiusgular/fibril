@@ -24,6 +24,7 @@ import { HeadButton, type ShellProject } from "./ChatSidebar";
 import { HarnessMenu } from "./HarnessMenu";
 import { Switch } from "./SettingsPages";
 import { ShellIcon } from "./ShellIcon";
+import { TaskDialog } from "./TaskDialog";
 
 const labelOf = (task: Automation) => {
   const triggers = task.triggers?.length ? task.triggers : [task as never as NonNullable<Automation["triggers"]>[number]];
@@ -34,6 +35,8 @@ const labelOf = (task: Automation) => {
 };
 /** The field has one line, and would join the words at each break. */
 const flat = (text = "") => text.replace(/\s+/g, " ").trim();
+/** Longer than this, or with lines of its own, a task does not fit in the field. */
+const LINE_FITS = 300;
 /** For a task that was not made from a line. */
 const lineOf = (task: Automation) => `${labelOf(task)}, ${task.prompt}`;
 const goesOnBy = ({ byItself }: Automation) => !!(byItself?.limit || byItself?.restart);
@@ -77,6 +80,8 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
   const [tasks, setTasks] = useState<Automation[] | null>(peekAutomations);
   const [runs, setRuns] = useState<AutomationRun[]>([]);
   const [line, setLine] = useState("");
+  /** The form with a field for each thing: for a new task, or for one on a machine. */
+  const [form, setForm] = useState<{ prompt?: string; task?: Automation } | null>(null);
   const typed = useRef(line);
   typed.current = line;
   const [ifBusy, setIfBusy] = useState<IfBusy>("another");
@@ -180,6 +185,7 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
   };
   const add = () => {
     if (!path) return;
+    if (!line.trim()) return setForm({});
     const missing = changing && notHere(changing);
     if (missing) return setError(missing);
     if (!read) return setError(scheduleRefusal(line));
@@ -222,6 +228,9 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
     if (!machineTask(task.id)) return onEdit(task.id);
     const missing = notHere(task);
     if (missing) { stop(); return setError(missing); }
+    const words = machineTaskLine(task.id);
+    // One that was made in the form, or is too long for one line.
+    if (!words || words.length > LINE_FITS) { stop(); return setForm({ task }); }
     setChanging(task);
     setChosen({ of: task.cwd, harness: task.harness, model: task.model, settings: task.modelSettings });
     setIfBusy(task.ifBusy ?? "another");
@@ -302,12 +311,13 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
         <input value={line} onChange={(event) => { setLine(event.target.value); setError(""); }} aria-label="Schedule a task" placeholder="Every weekday at 8:40, check that main is green and tell me what broke" className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-cs-faint" />
         {only || changing || projects.length < 2 ? null : <Filter label="Project" value={path} options={projects.map((project) => [project.path, project.machine ? `${project.name} on ${machineName(project.machine)}` : project.name] as const)} onChange={setPicked} />}
         {changing ? <button type="button" onClick={stop} className="h-8 shrink-0 cursor-default rounded-lg px-2.5 text-[13px] text-cs-muted outline-none hover:text-cs-text focus-visible:ring-2 focus-visible:ring-cs-local">Cancel</button> : null}
-        <button type="submit" disabled={!line.trim()} className="h-8 shrink-0 cursor-default rounded-lg bg-cs-selected px-3.5 text-[13px] font-medium outline-none hover:brightness-110 focus-visible:ring-2 focus-visible:ring-cs-local disabled:opacity-60">{changing ? "Save" : "Schedule"}</button>
+        <button type="submit" className="h-8 shrink-0 cursor-default rounded-lg bg-cs-selected px-3.5 text-[13px] font-medium outline-none hover:brightness-110 focus-visible:ring-2 focus-visible:ring-cs-local">{changing ? "Save" : line.trim() ? "Schedule" : "New task"}</button>
       </form> : null}
       {path || error ? <div className="@container flex min-h-[44px] items-start gap-3 px-1 pb-3 pt-2">
         <p className="min-w-0 flex-1 pt-1 text-[13px] leading-[19px] text-cs-muted" role={error ? "alert" : "status"}>
           {error ? <span className="text-cs-wait">{error}</span> : read ? `${timesNow(read)}${machine ? `, started by ${machineName(machine)}, also while this computer is off` : ""}${repo ? `${machine ? "," : ""} in its own worktree` : ""}.${bot ? ` ${bot.name} does it in its chat and stays quiet when there is nothing to tell.` : ""} ${(changing?.runtimeMode ?? bot?.access ?? loadShellSettings().access) === "full-access" ? "It will not ask before it acts." : "It asks first, so it can wait for you."}${changing && choice.harness !== changing.harness && machineTaskHasChat(changing.id) ? ` With ${HARNESS_TITLE[choice.harness]} it goes on in a new chat. The one it had stays as it is.` : ""}` : line.trim() ? scheduleRefusal(line) : ""}
         </p>
+        {path && line.trim() && !read && !changing ? <button type="button" onClick={() => setForm({ prompt: line.trim() })} className="h-7 shrink-0 cursor-default rounded-md px-2 text-[13px] text-cs-text underline outline-none focus-visible:ring-1 focus-visible:ring-cs-local">Use the form</button> : null}
         {path && line.trim() && !bot ? (
           <ModelSourceContext.Provider value={source}>
             <HarnessMenu
@@ -371,6 +381,18 @@ export function ProjectSchedule({ path: only, projects: all, projectOf, start, s
             })}
           </ul>
         </section>
+      ) : null}
+      {form && (path || form.task) ? (
+        <TaskDialog
+          key={form.task?.id ?? "new"} projects={only ? projects.filter((project) => projectKey(project.path) === key) : projects} path={path ?? ""} prompt={form.prompt} task={form.task}
+          blocked={form.task && !theirs.tasks.some(({ id }) => id === form.task?.id) ? `${form.task.name} was deleted on its machine. Nothing can be saved to it any more.` : undefined}
+          workedIn={(project, on) => {
+            const cwd = theirs.tasks.find((task) => machineTask(task.id)?.environmentId === on && projectKey(shownIn[task.id] ?? "") === projectKey(project))?.cwd;
+            return cwd && parseRemotePath(cwd)?.hostPath;
+          }}
+          onClose={() => setForm(null)}
+          onDone={() => { setForm(null); stop(); refresh(); }}
+        />
       ) : null}
       {menu ? (
         <ExplorerMenu
