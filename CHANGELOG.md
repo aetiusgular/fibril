@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-31
+
 Much of this follows [T3 Code](https://github.com/pingdotgg/t3code), which does it well. Its price calculation and its detection of pasted keys are copied (MIT, see NOTICE).
 
 ### Added
