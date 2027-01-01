@@ -41,3 +41,13 @@ it("can have the whole window, and gives the sidebar back", async () => {
   await show({}, [], { onFill, full: true });
   expect(button("Show the sidebar")).not.toBeNull();
 });
+
+it("puts a chat under Needs you when its state says so, and nowhere else", async () => {
+  await show({ lead: "needs", asks: "needs", works: "working" }, [chat("lead"), chat("asks", { busy: true, blocks: [{ id: "a", role: "approval", text: "git clone", approval: { requestId: 1 } } as never] }), chat("works", { busy: true })]);
+  const cards = (column: string) => [...document.querySelectorAll<HTMLElement>(`[data-agents-column="${column}"] [data-agent-card]`)].map((one) => one.dataset.agentCard).sort();
+  expect(cards("needs")).toEqual(["asks", "lead"]);
+  expect(cards("working")).toEqual(["works"]);
+  expect(cards("done")).toEqual([]);
+  expect(card("lead")).toContain("Waits for your answer");
+  expect(card("asks")).toContain("Allow once");
+});

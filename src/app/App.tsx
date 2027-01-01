@@ -804,6 +804,7 @@ import {
   showMachineChats,
   useMachineChats,
 } from "../features/connections/model/machineChats";
+import { agentSessions } from "../features/connections/model/agentSessions";
 import { deleteMachineProject } from "../features/connections/model/machineProjects";
 import {
   loadRunsOn,
@@ -2261,6 +2262,10 @@ function Workspace({
   // Chats on other machines. They go on without this computer.
   const machineChats = useMachineChats(true);
   useEffect(() => showMachineChats(shownChats), [shownChats]);
+  const agentChats = useMemo(
+    () => agentSessions(sessions, machineChats.byId),
+    [sessions, machineChats],
+  );
   const openHere = sessions.map((session) => session.id).join("\n");
   // The ones with news that are not open here, for cards.
   const machineSessions = useMemo(() => {
@@ -10068,7 +10073,10 @@ function Workspace({
       }
       if (!session || session.worktreeRemoved) return;
       if (remoteProjectFor(session.cwd)) {
-        remoteSessionActions(sessionId)?.approve(requestId, decision);
+        const pane = remoteSessionActions(sessionId);
+        // Its tab can be there without its pane, and the answer must not be lost.
+        if (pane) pane.approve(requestId, decision);
+        else if (machineChat(sessionId)) void onItsMachine(answerMachineChat(sessionId, requestId, decision));
         return;
       }
       respondHarnessApproval(
@@ -13709,9 +13717,13 @@ function Workspace({
             : activeSessionId
         }
         needsCount={
-          approvalSessionIds.size +
-          [...busyElsewhere.values()].filter(Boolean).length +
-          machineSessions.filter(sessionNeedsInput).length
+          new Set([
+            ...approvalSessionIds,
+            ...[...busyElsewhere].flatMap(([id, asks]) => (asks ? [id] : [])),
+            ...[...machineChats.byId.values()].flatMap(({ row, state }) =>
+              state === "needs" && !row.archived ? [row.id] : [],
+            ),
+          ]).size
         }
         trafficLights={trafficLightsVisible}
         canGoBack={
@@ -14196,7 +14208,7 @@ sidebarOpener
       <SchedulePage {...scheduleProps} start={shellCurrentProject?.path} onAddProject={() => setNewProjectOpen({})} onExamples={() => { showExamplesNext(); onOpenAutomations(); }} />
     ) : shellPage?.kind === "agents" ? (
       <AgentsPage
-        sessions={sessions}
+        sessions={agentChats}
         stateOf={chatStateOf}
         projectOf={shellProjectOf}
         projects={shellProjects}

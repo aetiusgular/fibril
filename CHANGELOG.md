@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The Agents page shows the chats on your machines, with their questions to answer, also when they are open in a tab. The number beside Agents in the sidebar counts them too.
 - Another agent or model that you pick for a task on a machine is used from its next run. Before, the choice was saved, but a task with a chat of its own went on in that chat with the old agent. With another agent it now goes on in a new chat, and the old one stays. The machine needs the new program for it, under Settings, Machines.
 - The model menu says when a program is not signed in on the machine, and what to run there. Before, it showed an old list without a word.
 - The project you had not opened for the longest time fell off the list once you had more than 20. It now keeps 100.

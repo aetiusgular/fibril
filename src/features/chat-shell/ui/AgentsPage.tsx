@@ -39,10 +39,12 @@ export function AgentsPage({ sessions, stateOf, projectOf, projects, lineOf, ful
     return () => window.clearInterval(id);
   }, []);
   const agents = useMemo(() => {
-    const done = new Set(sessions.filter((entry) => ["done", "failed"].includes(stateOf(entry.id))).map((entry) => entry.id));
+    const done = new Set(sessions.filter((entry) => ["done", "failed", "needs"].includes(stateOf(entry.id))).map((entry) => entry.id));
     return liveAgentsFromSessions([...sessions], done);
   }, [sessions, stateOf]);
-  const lineFor = (agent: (typeof agents)[number]) => (!agent.done ? agent.activity : stateOf(agent.id) === "failed" ? "Stopped with an error" : lineOf(agent.id) || agent.activity);
+  /** A chat can rest while one of its workers waits for the person. */
+  const needs = (agent: (typeof agents)[number]) => agent.needsApproval || stateOf(agent.id) === "needs";
+  const lineFor = (agent: (typeof agents)[number]) => (needs(agent) && !agent.needsApproval ? "Waits for your answer" : !agent.done ? agent.activity : stateOf(agent.id) === "failed" ? "Stopped with an error" : lineOf(agent.id) || agent.activity);
   const shown = agents.filter((agent) => {
     const own = projectOf(agent.cwd);
     return (
@@ -72,7 +74,7 @@ export function AgentsPage({ sessions, stateOf, projectOf, projects, lineOf, ful
       </header>
       <div className="grid min-w-[720px] grid-cols-3 gap-6">
         {COLUMNS.map((column) => {
-          const cards = shown.filter((agent) => (column.id === "needs" ? agent.needsApproval : column.id === "done" ? agent.done : !agent.needsApproval && !agent.done));
+          const cards = shown.filter((agent) => (column.id === "needs" ? needs(agent) : column.id === "done" ? agent.done && !needs(agent) : !needs(agent) && !agent.done));
           return (
             <section key={column.id} aria-label={column.label} data-agents-column={column.id} className="flex min-w-0 flex-col gap-3">
               <h2 className="flex h-8 items-center gap-2 border-b border-cs-line text-[13px] font-medium">
