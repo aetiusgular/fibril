@@ -2,7 +2,7 @@
 
 <p align="center">A desktop app for coding agents, sorted by chat.</p>
 
-<p align="center"><b><a href="https://github.com/aetiusgular/fibril/releases/download/v0.1.3/Fibril-0.1.3-mac.dmg">Download for Mac</a></b> (Apple silicon, macOS 13 or newer)<br /><b>Download for Linux</b> (x86-64): <a href="https://github.com/aetiusgular/fibril/releases/download/v0.1.3/Fibril-0.1.3-linux-x86_64.deb">.deb</a>, <a href="https://github.com/aetiusgular/fibril/releases/download/v0.1.3/Fibril-0.1.3-linux-x86_64.rpm">.rpm</a>, <a href="https://github.com/aetiusgular/fibril/releases/download/v0.1.3/Fibril-0.1.3-linux-x86_64.AppImage">AppImage</a></p>
+<p align="center"><b><a href="https://github.com/aetiusgular/fibril/releases/download/v0.1.4/Fibril-0.1.4-mac.dmg">Download for Mac</a></b> (Apple silicon, macOS 13 or newer)<br /><b>Download for Linux</b> (x86-64): <a href="https://github.com/aetiusgular/fibril/releases/download/v0.1.4/Fibril-0.1.4-linux-x86_64.deb">.deb</a>, <a href="https://github.com/aetiusgular/fibril/releases/download/v0.1.4/Fibril-0.1.4-linux-x86_64.rpm">.rpm</a>, <a href="https://github.com/aetiusgular/fibril/releases/download/v0.1.4/Fibril-0.1.4-linux-x86_64.AppImage">AppImage</a></p>
 
 <p align="center">
   <img width="1280" alt="Fibril with chats from two projects side by side" src="docs/screenshot.png" />
@@ -11,7 +11,7 @@
 Fibril runs the coding agents you already have, with your own sign-ins or your own local models. Every chat from every project is in one list. You can switch the agent in the middle of a chat, put chats from different projects next to each other, and read the whole command or the whole change before you allow it.
 
 > [!NOTE]
-> Fibril is early, and the downloads are a first test version that does not update itself. The Mac app was tried on macOS 27 only. The Linux packages were installed and started on Ubuntu 22.04 and 24.04, Debian 13 and Fedora 45; the features were tested on Debian 13, from source. Computer use has been tried with Claude Code on macOS, and with Codex and Pi with a local model on Linux with X11, with calculators and Docker Desktop; Wayland has not. The iOS simulator tab works with an iPhone 18 Pro on iOS 27.3; the Android tab has only been tried with a stand-in for a phone. Voice input works on macOS; on Linux it has only been tried with a synthetic voice. Agents in the browser tab have been tried with Claude Code, Codex, Pi and OpenCode. Nobody has tried Windows.
+> Fibril is early, and the downloads are a test version. The Mac app was tried on macOS 27 only. The Linux packages were installed and started on Ubuntu 22.04 and 24.04, Debian 13 and Fedora 45; the features were tested on Debian 13, from source. Computer use has been tried with Claude Code on macOS, and with Codex and Pi with a local model on Linux with X11, with calculators and Docker Desktop; Wayland has not. The iOS simulator tab works with an iPhone 18 Pro on iOS 27.3; the Android tab has only been tried with a stand-in for a phone. Voice input works on macOS; on Linux it has only been tried with a synthetic voice. Agents in the browser tab have been tried with Claude Code, Codex, Pi and OpenCode. The app builds on Windows, but nobody has started it there.
 
 ## What it does
 
@@ -48,16 +48,16 @@ Fibril comes without an agent. It can install Claude Code, Codex, Pi, OpenCode a
 
 **Mac**
 
-1. [Download Fibril](https://github.com/aetiusgular/fibril/releases/download/v0.1.3/Fibril-0.1.3-mac.dmg), open the file and drag Fibril to Applications.
+1. [Download Fibril](https://github.com/aetiusgular/fibril/releases/download/v0.1.4/Fibril-0.1.4-mac.dmg), open the file and drag Fibril to Applications.
 2. Open it. macOS asks once because it came from the internet. Apple has checked this version for malware.
 
 **Linux**
 
-- Ubuntu 22.04 or newer, Debian 13: download the [.deb](https://github.com/aetiusgular/fibril/releases/download/v0.1.3/Fibril-0.1.3-linux-x86_64.deb), then `sudo apt install ./Fibril-0.1.3-linux-x86_64.deb`
-- Fedora: download the [.rpm](https://github.com/aetiusgular/fibril/releases/download/v0.1.3/Fibril-0.1.3-linux-x86_64.rpm), then `sudo dnf install ./Fibril-0.1.3-linux-x86_64.rpm`
-- Others: download the [AppImage](https://github.com/aetiusgular/fibril/releases/download/v0.1.3/Fibril-0.1.3-linux-x86_64.AppImage), make it executable and run it. It uses your system's WebKitGTK 4.1 and needs glibc 2.35 or newer.
+- Ubuntu 22.04 or newer, Debian 13: download the [.deb](https://github.com/aetiusgular/fibril/releases/download/v0.1.4/Fibril-0.1.4-linux-x86_64.deb), then `sudo apt install ./Fibril-0.1.4-linux-x86_64.deb`
+- Fedora: download the [.rpm](https://github.com/aetiusgular/fibril/releases/download/v0.1.4/Fibril-0.1.4-linux-x86_64.rpm), then `sudo dnf install ./Fibril-0.1.4-linux-x86_64.rpm`
+- Others: download the [AppImage](https://github.com/aetiusgular/fibril/releases/download/v0.1.4/Fibril-0.1.4-linux-x86_64.AppImage), make it executable and run it. It uses your system's WebKitGTK 4.1 and needs glibc 2.35 or newer.
 
-For a newer version, download it again and put it over the old one. Your chats stay. Tell us what went wrong in [an issue](https://github.com/aetiusgular/fibril/issues).
+The Mac app and the AppImage say when there is a newer version and install it when you press Update. For the `.deb` and `.rpm`, and for 0.1.3 or older, download the new one and put it over the old one. Your chats stay. Tell us what went wrong in [an issue](https://github.com/aetiusgular/fibril/issues).
 
 ## Run it from source
 
@@ -76,7 +76,7 @@ This opens Fibril Dev, which keeps its data apart from an installed Fibril.
 
 Fibril has no account, no server and no telemetry. Your agents talk to their own services, as they do without Fibril.
 
-Fibril itself looks up a few things: titles of links you send, your plan's usage, new versions of your agents, and your GitHub repositories through `gh`. Each has a switch in Settings, under General, More general settings, Outbound calls. It also reads the public list of agents when you open that list, downloads a speech model if you turn on voice input, and downloads Node from nodejs.org to a machine you add. Words you type into the address field of a browser tab go to the search engine you chose, Google at first.
+Fibril itself looks up a few things: titles of links you send, your plan's usage, new versions of your agents and of Fibril, and your GitHub repositories through `gh`. The one for Fibril's own updates is switched off in Settings, under General, the others there under More general settings, Outbound calls. It also reads the public list of agents when you open that list, downloads a speech model if you turn on voice input, and downloads Node from nodejs.org to a machine you add. Words you type into the address field of a browser tab go to the search engine you chose, Google at first.
 
 An agent can edit files and run commands on your computer. The approvals are there to be read. If you turn them off, you trust the agent as much as you would in a terminal.
 
