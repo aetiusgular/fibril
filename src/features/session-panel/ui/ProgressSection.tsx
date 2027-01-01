@@ -52,16 +52,26 @@ export function ProgressSection({
     const row = runningRow(scroller);
     following.current = !row || rowInView(scroller, row);
   }, [scroller, showEarlier]);
-  // The step that ran before, and whether it is in view now: the event of a
-  // scroll comes a frame later, and the next step can come before it.
-  const ranBefore = useRef<HTMLElement | null>(null);
+  // The place of the step that ran before, to see whether it is in view now:
+  // the event of a scroll comes a frame later, and the next step can come
+  // before it. Its row is another one by then, among the earlier steps.
+  const ranBefore = useRef(-1);
+  const at = items.findIndex((item) => item.status === "in_progress");
   useLayoutEffect(() => {
     if (!scroller) return;
-    const before = ranBefore.current;
+    const rows = scroller.querySelectorAll<HTMLElement>("ol > li");
+    // With the fold open its own row comes first, and then every step.
+    const before = showEarlier ? rows[ranBefore.current + 1] : undefined;
+    const follows =
+      ranBefore.current >= 0 && before
+        ? partInView(scroller, before)
+        : following.current;
+    ranBefore.current = at;
+    if (!follows) return;
     const row = runningRow(scroller);
-    ranBefore.current = row;
-    if (!following.current && !(before?.isConnected && rowInView(scroller, before))) return;
     if (row && !rowInView(scroller, row)) bringIntoView(scroller, row);
+    // `running` changes with the step; the rest is read as it is then.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scroller, running]);
 
   if (!taskList) {
@@ -162,6 +172,13 @@ function rowInView(scroller: HTMLElement, row: HTMLElement): boolean {
   const area = scroller.getBoundingClientRect();
   const box = row.getBoundingClientRect();
   return box.top >= area.top - 1 && box.bottom <= area.bottom + 1;
+}
+
+/** Whether any of it shows: a step that is done can be a little less high. */
+function partInView(scroller: HTMLElement, row: HTMLElement): boolean {
+  const area = scroller.getBoundingClientRect();
+  const box = row.getBoundingClientRect();
+  return box.bottom > area.top + 1 && box.top < area.bottom - 1;
 }
 
 /** Scrolls only this area; `scrollIntoView` would move the transcript too. */

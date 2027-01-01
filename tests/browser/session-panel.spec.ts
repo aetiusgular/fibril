@@ -28,9 +28,7 @@ test("the button opens the panel, counts outputs, and the choice is remembered",
   await open.click();
   await expect(panel).toBeVisible();
   expect(
-    await page.evaluate(() =>
-      localStorage.getItem("fibril.sessionPanelOpen"),
-    ),
+    await page.evaluate(() => localStorage.getItem("fibril.sessionPanelOpen")),
   ).toBe("1");
 
   await page.reload();
@@ -265,10 +263,9 @@ test("the step list follows the running step until scrolled away", async ({
     );
   };
 
-  // Mac retest R0.7: on Chromium 153 (Playwright build 1243) the follow
-  // below fails every time; on 149 (1228) and 141 (1194) it passes. Its cause
-  // is not found yet, so every scroll of the list is logged, and attached
-  // when the follow fails, to show what the list saw.
+  // On a Mac with Chromium 153 the event of a scroll comes after the next step
+  // is drawn. Every scroll of the list is logged, and attached when the follow
+  // below fails, to show what the list saw.
   await steps.evaluate((el) => {
     const log: unknown[] = [];
     (window as unknown as { __stepScrolls: unknown[] }).__stepScrolls = log;
