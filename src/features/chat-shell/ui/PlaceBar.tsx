@@ -27,6 +27,9 @@ export function PlaceBar({ sessionId, cwd, workCwd, branch, started, enabled, tr
 }) {
   const shell = useShell()!;
   const project = shell.projectOf(cwd);
+  // A task's runs, or a chat moved to another project: listed there, at work here.
+  const listed = started && project ? shell.listedIn(cwd, sessionId) : null;
+  const over = listed && listed.key !== project?.key ? listed : null;
   const [open, setOpen] = useState<"project" | "branch" | "machine" | null>(null);
   const { machines } = useRemoteMachines();
   const on = parseRemotePath(cwd)?.environmentId ?? "";
@@ -44,11 +47,12 @@ export function PlaceBar({ sessionId, cwd, workCwd, branch, started, enabled, tr
     <div data-place-bar className="flex min-w-0 items-center gap-1 px-2 pt-2">
       <button
         ref={place} type="button" className={PILL} disabled={!enabled} aria-haspopup="listbox" aria-expanded={open === "project"}
-        title={project ? prettyCwd(project.path) : "This chat has no project"} data-place-project
+        title={project ? `${over ? `Listed in ${over.name}. Works in ` : ""}${prettyCwd(project.path)}` : "This chat has no project"} data-place-project
         onMouseDown={(event) => event.preventDefault()}
         onClick={() => setOpen(open === "project" ? null : "project")}
       >
-        {project ? <ProjectIcon project={project} size={14} /> : <ShellIcon name="chat" size={14} />}
+        {project ? <ProjectIcon project={over ?? project} size={14} /> : <ShellIcon name="chat" size={14} />}
+        {over ? <><span className="max-w-40 truncate text-cs-text">{over.name}</span><span aria-hidden className="text-cs-faint">›</span></> : null}
         <span className="max-w-52 truncate">{project?.name ?? "No project"}</span>
         <ShellIcon name="down" size={12} className="text-cs-faint" />
       </button>

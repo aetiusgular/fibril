@@ -13624,16 +13624,27 @@ function Workspace({
       startChat,
     ],
   );
+  /** The project a chat is listed under. One that is a project here itself stays its own. */
+  const chatProjectOf = useMemo(() => {
+    const under = shownFolders(machineTaskList, shownTaskProjects);
+    const own = new Set(shellProjects.map(({ key }) => key));
+    return (cwd: string) => {
+      const key = projectKey(cwd);
+      const other = own.has(key) ? undefined : under.get(key);
+      return shellProjectOf(other && own.has(projectKey(other)) ? other : cwd);
+    };
+  }, [machineTaskList, shownTaskProjects, shellProjects, shellProjectOf]);
   const shellValue = useMemo<ShellContextValue | null>(
     () =>
       ({
             projects: shellProjects,
             projectOf: shellProjectOf,
+            listedIn: chatProjectOf,
             chats: allChats,
             stateOf: chatStateOf,
             ...shellActions,
           }),
-    [shellProjects, shellProjectOf, allChats, chatStateOf, shellActions],
+    [shellProjects, shellProjectOf, chatProjectOf, allChats, chatStateOf, shellActions],
   );
   const newMarkdownFile = useCallback(
     async (folder: string) => {
@@ -13689,16 +13700,6 @@ function Workspace({
               !notesViewOpen
             ? "new"
             : "chat";
-  /** The project a chat is listed under. One that is a project here itself stays its own. */
-  const chatProjectOf = useMemo(() => {
-    const under = shownFolders(machineTaskList, shownTaskProjects);
-    const own = new Set(shellProjects.map(({ key }) => key));
-    return (cwd: string) => {
-      const key = projectKey(cwd);
-      const other = own.has(key) ? undefined : under.get(key);
-      return shellProjectOf(other && own.has(projectKey(other)) ? other : cwd);
-    };
-  }, [machineTaskList, shownTaskProjects, shellProjects, shellProjectOf]);
   const shellCurrentProject = shellProjectOf(sidebarCwd);
   // From a bot's chat it is an ordinary one: a bot has one chat.
   newChatRef.current = () => void startChat(botAt(shellCurrentProject?.path) ? null : (shellCurrentProject?.path ?? null));

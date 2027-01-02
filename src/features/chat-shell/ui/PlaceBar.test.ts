@@ -23,7 +23,7 @@ const there = project("remote://rig/home/node/kit", { machine: "rig" });
 
 let host: HTMLDivElement;
 let root: Root;
-const shell = { projects: [] as ShellProject[], projectOf: (cwd: string) => [here, there].find((entry) => entry.path === cwd) ?? null, moveChat: vi.fn(), runChatOn: vi.fn(), addProject: vi.fn() };
+const shell = { projects: [] as ShellProject[], projectOf: (cwd: string) => [here, there].find((entry) => entry.path === cwd) ?? null, listedIn: vi.fn((cwd: string): ShellProject | null => shell.projectOf(cwd)), moveChat: vi.fn(), runChatOn: vi.fn(), addProject: vi.fn() };
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   for (const mock of [shell.moveChat, shell.runChatOn, shell.addProject]) mock.mockClear();
@@ -101,4 +101,23 @@ it("marks a machine that can’t be reached, and names no branch it can’t know
   expect(chip()!.title).toBe("The rig can’t be reached right now");
   expect(host.querySelector("[data-place-branch]")).toBeNull();
   shell.projectOf = (cwd: string) => [here, there].find((entry) => entry.path === cwd) ?? null;
+});
+
+const label = () => host.querySelector<HTMLButtonElement>("[data-place-project]")!;
+
+it("names the project a chat is listed under before the folder it works in", async () => {
+  shell.listedIn.mockReturnValue(project("/code/derm"));
+  await show(there.path, true);
+  expect(shell.listedIn).toHaveBeenCalledWith(there.path, "s");
+  expect(label().textContent).toBe("derm›kit");
+  expect(label().title).toMatch(/^Listed in derm\. Works in .*~\/kit$/);
+});
+
+it("names the folder alone when the chat stands under its own project, or under none", async () => {
+  shell.listedIn.mockReturnValue(there);
+  await show(there.path, true);
+  expect(label().textContent).toBe("kit");
+  shell.listedIn.mockReturnValue(null);
+  await show(there.path, true);
+  expect(label().textContent).toBe("kit");
 });

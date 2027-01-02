@@ -9,6 +9,8 @@ import type { NewProjectStart } from "./NewProjectDialog";
 export type ShellContextValue = {
   projects: readonly ShellProject[];
   projectOf: (cwd: string) => ShellProject | null;
+  /** The project a chat is listed under, which need not be the folder it works in. */
+  listedIn: (cwd: string, chatId: string) => ShellProject | null;
   chats: readonly SessionSummary[];
   stateOf: (id: string) => ChatState;
   /** Moves an unused chat to a project, or to no project. */
