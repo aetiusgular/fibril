@@ -7,6 +7,7 @@ import { matchInboxAutomations } from "../features/automations/model/automationE
 import { COMPARE_NEEDS_GIT, compareProblem, consumeCompareCommand, modelsIn, type NamedModel, namedModels, withoutModels } from "../features/model-handoff/model/modelMentions";
 import { lastUserTurnBlock } from "../features/sessions/model/editLastTurn";
 import { consumeOperatorCommand } from "../features/sessions/model/operatorCommand";
+import { resetHarnessModelOverlays, saveLastModelSettings, setHarnessModels } from "../features/sessions/model/models";
 import { type Block, newSession, type Session } from "../features/sessions/model/session";
 
 /**
@@ -63,7 +64,7 @@ function launcher(chat: Session | null, { check = () => {}, ifBusy }: { check?: 
     ensureOpenSession: async (id: string) => sessionsRef.current.find((one) => one.id === id) ?? null,
     submitWithSettlement: async ({ submit }: { submit: (settle: () => void) => unknown }) => submit(() => undefined),
     formatSessionTitle: () => "Look", newTab: () => ({ id: "tab" }), looksLikeProject: () => true,
-    taskOwnChrome: () => false, modelSettingsOnly: () => ({}), linkedWorkItemFromAutomationEvent: () => undefined,
+    taskOwnChrome: () => false, modelSettingsOnly: (settings?: Record<string, string>) => settings ?? {}, linkedWorkItemFromAutomationEvent: () => undefined,
     appendTab: () => {}, setSessions: () => {}, setOwnChrome: () => {}, announceApp: () => {}, changeBot: () => {},
   });
   return { launch, automation, sessionsRef, submitSession, updateAutomationRun, keepChatHome };
@@ -85,6 +86,21 @@ it("puts the folder of a task without a project back before its check runs in it
   await all.launch(all.automation, { id: "r", trigger: "scheduled" });
   expect(all.keepChatHome).toHaveBeenCalledWith(all.automation.cwd);
   expect(seen).toEqual([1]);
+});
+
+it.each([["with the list of models", true], ["before the list of models is there", false]])("starts a task's new chat with the task's own effort, not the one last picked elsewhere, %s", async (_, listed) => {
+  const options = ["medium", "high"].map((value) => ({ value, label: value }));
+  if (listed) setHarnessModels("claude", [{ id: "claude:opus", harness: "claude", name: "Opus", settings: [{ id: "effort", label: "Effort", kind: "select", value: "high", options }] }]);
+  saveLastModelSettings({ effort: "high" });
+  try {
+    const { launch, automation, sessionsRef } = launcher(null);
+    Object.assign(automation, { model: "claude:opus", modelSettings: { effort: "medium" } });
+    await launch(automation, { id: "r", trigger: "scheduled" });
+    expect(sessionsRef.current[0].modelSettings).toEqual({ effort: "medium" });
+  } finally {
+    resetHarnessModelOverlays();
+    localStorage.clear();
+  }
 });
 
 it("skips the run when the bot's chat became busy while the check ran", async () => {

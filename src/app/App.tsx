@@ -8195,14 +8195,17 @@ function Workspace({
             : undefined;
 
         if (!session) {
+          const fresh = newSession(
+            automation.harness,
+            automation.cwd,
+            automation.model,
+            automation.runtimeMode,
+            taskSettings,
+          );
           session = {
-            ...newSession(
-              automation.harness,
-              automation.cwd,
-              automation.model,
-              automation.runtimeMode,
-              taskSettings,
-            ),
+            ...fresh,
+            // newSession puts what was last picked anywhere first; a task keeps its own.
+            modelSettings: { ...fresh.modelSettings, ...taskSettings },
             ...(bot ? { harness: bot.harness, model: bot.model, modelSettings: bot.settings ?? {}, runtimeMode: bot.access } : {}),
             title: bot && !botChat ? bot.name : eventRun
               ? HARNESS_LABEL[automation.harness]
